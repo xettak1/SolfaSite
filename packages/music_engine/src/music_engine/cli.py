@@ -12,6 +12,7 @@ If tonic/mode are omitted the engine infers them from the score and says so
 from __future__ import annotations
 
 import argparse
+import contextlib
 import sys
 
 from music_engine.exceptions import MusicEngineError
@@ -45,20 +46,20 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=("rich", "ascii"),
         help="octave mark style: rich (d subscript/superscript) or ascii (d, d')",
     )
-    return sub.choices[  # type: ignore[index]
-        "convert"
-    ] and parser or parser
+    return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     # Windows consoles default to cp1252; our rich octave marks need UTF-8.
     for stream_name in ("stdout", "stderr"):
-        stream = getattr(sys, stream_name, None)
+        stream = getattr(
+            sys,
+            stream_name,
+            None,
+        )
         if stream is not None and hasattr(stream, "reconfigure"):
-            try:
+            with contextlib.suppress(OSError, ValueError):  # pragma: no cover
                 stream.reconfigure(encoding="utf-8", errors="replace")
-            except (OSError, ValueError):  # pragma: no cover
-                pass
     parser = _build_parser()
     args = parser.parse_args(argv)
 
