@@ -1,0 +1,5 @@
+metre: 4/4
+S: |:  d':r':m':f' | s':m':d':s |[1]  m':f':s':l'  :||[2]  s:l:t:d'
+A: |:  s:l:t:d' | m':r':d':t |[1]  d':r':m':r'  :||[2]  d':t:l:s
+T: |:  m:f:s:l | s:f:m:r |[1]  m:f:s:f  :||[2]  m:r:d:m
+B: |:  d,:s,,:d,:m, | d,:r,:m,:f, |[1]  s,:f,:m,:r,  :||[2]  d,:d,:s,,:d,

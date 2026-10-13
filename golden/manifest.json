@@ -206,6 +206,422 @@
       ],
       "profile": "curwen_la_minor_v1",
       "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g11_b_flat_major_satb",
+      "title": "Golden 11 - B-flat major, flat-side key signature",
+      "musicxml": "musicxml/g11_b_flat_major_satb.musicxml",
+      "expected_solfa": "expected_solfa/g11_b_flat_major_satb.txt",
+      "features": [
+        "2-flat key signature",
+        "flat keys read as diatonic"
+      ],
+      "key": [
+        -2,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g12_e_flat_major_satb",
+      "title": "Golden 12 - E-flat major, three flats diatonic",
+      "musicxml": "musicxml/g12_e_flat_major_satb.musicxml",
+      "expected_solfa": "expected_solfa/g12_e_flat_major_satb.txt",
+      "features": [
+        "3-flat key signature",
+        "flat keys read as diatonic"
+      ],
+      "key": [
+        -3,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g13_waltz_3_4",
+      "title": "Golden 13 - simple triple metre (3/4 waltz)",
+      "musicxml": "musicxml/g13_waltz_3_4.musicxml",
+      "expected_solfa": "expected_solfa/g13_waltz_3_4.txt",
+      "features": [
+        "3/4 time",
+        "three beats per bar",
+        "whole-bar holds"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        3,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g14_dotted_rhythms",
+      "title": "Golden 14 - dotted-quarter plus eighth figures across the beat",
+      "musicxml": "musicxml/g14_dotted_rhythms.musicxml",
+      "expected_solfa": "expected_solfa/g14_dotted_rhythms.txt",
+      "features": [
+        "dotted rhythm",
+        "half-beat subdivision with -",
+        "divisions=2"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g15_d_minor_melodic_la_based",
+      "title": "Golden 15 - D minor (la-based), melodic ascent fi/si",
+      "musicxml": "musicxml/g15_d_minor_melodic_la_based.musicxml",
+      "expected_solfa": "expected_solfa/g15_d_minor_melodic_la_based.txt",
+      "features": [
+        "minor with flat signature",
+        "raised 6th -> fi",
+        "raised 7th -> si"
+      ],
+      "key": [
+        -1,
+        "minor"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g16_lyrics_hyphenation",
+      "title": "Golden 16 - lyric rows with syllabic hyphenation",
+      "musicxml": "musicxml/g16_lyrics_hyphenation.musicxml",
+      "expected_solfa": "expected_solfa/g16_lyrics_hyphenation.txt",
+      "features": [
+        "lyrics",
+        "syllabic begin/end hyphenation",
+        "lyric row under voice"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g17_lyrics_melisma_extend",
+      "title": "Golden 17 - melisma via lyric <extend/> rendered as _",
+      "musicxml": "musicxml/g17_lyrics_melisma_extend.musicxml",
+      "expected_solfa": "expected_solfa/g17_lyrics_melisma_extend.txt",
+      "features": [
+        "melisma",
+        "extend continuation _",
+        "lyric row"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g18_compound_9_8",
+      "title": "Golden 18 - 9/8 compound meter, three dotted-quarter beats",
+      "musicxml": "musicxml/g18_compound_9_8.musicxml",
+      "expected_solfa": "expected_solfa/g18_compound_9_8.txt",
+      "features": [
+        "9/8 meter",
+        "three beats per bar",
+        "eighth subdivision"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        9,
+        8
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g19_time_change_3_4_to_4_4",
+      "title": "Golden 19 - mid-score time-signature change 3/4 to 4/4",
+      "musicxml": "musicxml/g19_time_change_3_4_to_4_4.musicxml",
+      "expected_solfa": "expected_solfa/g19_time_change_3_4_to_4_4.txt",
+      "features": [
+        "time-signature change",
+        "metre changes header",
+        "bar 3: 4/4"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        3,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g20_repeat_endings",
+      "title": "Golden 20 - repeat with first and second endings",
+      "musicxml": "musicxml/g20_repeat_endings.musicxml",
+      "expected_solfa": "expected_solfa/g20_repeat_endings.txt",
+      "features": [
+        "repeat forward/backward",
+        "ending 1",
+        "ending 2"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g21_a_minor_chromatic",
+      "title": "Golden 21 - A minor chromatic ascent fi/si plus bass si",
+      "musicxml": "musicxml/g21_a_minor_chromatic.musicxml",
+      "expected_solfa": "expected_solfa/g21_a_minor_chromatic.txt",
+      "features": [
+        "chromatic in la-based minor",
+        "fi and si",
+        "bass leading tone"
+      ],
+      "key": [
+        0,
+        "minor"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g22_raised_chromatics_c_major",
+      "title": "Golden 22 - raised chromatic colours di/ri/fi/si/li in C major",
+      "musicxml": "musicxml/g22_raised_chromatics_c_major.musicxml",
+      "expected_solfa": "expected_solfa/g22_raised_chromatics_c_major.txt",
+      "features": [
+        "raise table coverage",
+        "di ri fi si li"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g23_lowered_chromatics_c_major",
+      "title": "Golden 23 - lowered chromatic colours te le se me ra in C major",
+      "musicxml": "musicxml/g23_lowered_chromatics_c_major.musicxml",
+      "expected_solfa": "expected_solfa/g23_lowered_chromatics_c_major.txt",
+      "features": [
+        "lower table coverage",
+        "descending chromatic line"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g24_d_minor_doh_natural",
+      "title": "Golden 24 - D minor natural, doh-based profile (le/te)",
+      "musicxml": "musicxml/g24_d_minor_doh_natural.musicxml",
+      "expected_solfa": "expected_solfa/g24_d_minor_doh_natural.txt",
+      "features": [
+        "doh-based minor",
+        "profile movable_do_doh_minor_v1",
+        "natural minor"
+      ],
+      "key": [
+        -1,
+        "minor"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "movable_do_doh_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g25_d_minor_doh_melodic",
+      "title": "Golden 25 - D minor melodic, doh-based raised 6th/7th = la/ti (D12)",
+      "musicxml": "musicxml/g25_d_minor_doh_melodic.musicxml",
+      "expected_solfa": "expected_solfa/g25_d_minor_doh_melodic.txt",
+      "features": [
+        "doh-based minor melodic",
+        "raised 6th -> la",
+        "raised 7th -> ti",
+        "descending natural"
+      ],
+      "key": [
+        -1,
+        "minor"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "movable_do_doh_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g26_c_minor_doh_harmonic",
+      "title": "Golden 26 - C minor harmonic, doh-based raised 7th = ti",
+      "musicxml": "musicxml/g26_c_minor_doh_harmonic.musicxml",
+      "expected_solfa": "expected_solfa/g26_c_minor_doh_harmonic.txt",
+      "features": [
+        "doh-based minor harmonic",
+        "raised 7th -> ti",
+        "3-flat signature"
+      ],
+      "key": [
+        -3,
+        "minor"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "movable_do_doh_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g27_e_minor_la_harmonic",
+      "title": "Golden 27 - E minor harmonic (la-based), raised 7th D# -> si",
+      "musicxml": "musicxml/g27_e_minor_la_harmonic.musicxml",
+      "expected_solfa": "expected_solfa/g27_e_minor_la_harmonic.txt",
+      "features": [
+        "1-sharp minor",
+        "harmonic minor si",
+        "la-based diatonic"
+      ],
+      "key": [
+        1,
+        "minor"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g28_modulation_c_to_f",
+      "title": "Golden 28 - modulation C major to F major at bar 2 (d = f)",
+      "musicxml": "musicxml/g28_modulation_c_to_f.musicxml",
+      "expected_solfa": "expected_solfa/g28_modulation_c_to_f.txt",
+      "features": [
+        "flat-side modulation",
+        "key-change marker d = f",
+        "post-change doh shift"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g29_d_major_2_sharps",
+      "title": "Golden 29 - D major, two-sharp key signature diatonic",
+      "musicxml": "musicxml/g29_d_major_2_sharps.musicxml",
+      "expected_solfa": "expected_solfa/g29_d_major_2_sharps.txt",
+      "features": [
+        "2-sharp key signature",
+        "sharp keys read as diatonic"
+      ],
+      "key": [
+        2,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g30_modulation_c_to_e_flat",
+      "title": "Golden 30 - modulation C major to E-flat major at bar 2 (d = m)",
+      "musicxml": "musicxml/g30_modulation_c_to_e_flat.musicxml",
+      "expected_solfa": "expected_solfa/g30_modulation_c_to_e_flat.txt",
+      "features": [
+        "flat-side modulation",
+        "key-change marker d = m",
+        "3-flat post-change"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
     }
   ]
 }

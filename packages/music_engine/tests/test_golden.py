@@ -17,8 +17,16 @@ def test_golden_manifest_exists_and_nonempty():
     assert MANIFEST["pieces"], "golden set must not be empty"
 
 
+def test_golden_set_meets_m4_benchmark_size():
+    assert len(MANIFEST["pieces"]) >= 30, "M4 benchmark target is 30 golden pieces"
+
+
+# metre/metre-changes headers, key-change markers, voice rows and lyric rows.
+_RELEVANT_PREFIXES = ("metre", "key changes:", "S:", "A:", "T:", "B:", "Sl:", "Al:", "Tl:", "Bl:")
+
+
 def _relevance(line: str) -> bool:
-    return line.startswith(("S:", "A:", "T:", "B:", "key changes:"))
+    return line.startswith(_RELEVANT_PREFIXES)
 
 
 def _run_piece(entry: dict) -> tuple[list[str], list[str]]:

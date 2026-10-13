@@ -6,7 +6,7 @@
 # Install (uv workspace; Python >=3.11 <3.13)
 uv sync                     # creates .venv, installs music-engine editable
 
-# Tests (all 46 pass as of M2; see report of actual results)
+# Tests (all 57 pass as of M4; see report of actual results)
 uv run pytest packages/music_engine/tests -q
 
 # Lint and type check
@@ -18,6 +18,9 @@ uv run python scripts/check_import_boundary.py
 
 # Regenerate the golden fixture files (never needed except when editing specs)
 uv run python scripts/build_golden_fixtures.py
+
+# M4 golden benchmark gate: full pipeline over all 30 golden pieces + coverage report
+uv run python scripts/evaluate_solfa.py
 
 # CLI demo
 uv run solfa-cli convert golden/musicxml/g01_c_major_scale_satb.musicxml

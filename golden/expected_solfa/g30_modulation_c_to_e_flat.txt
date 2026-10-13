@@ -1,0 +1,6 @@
+metre: 4/4
+key changes: bar 2: d = m
+S: d':r':m':s' | f':m':r':d'
+A: s:l:t:d' | l:s:f:m
+T: d:r:m:f | d:r:m:d
+B: d,:s,,:d,:m, | d,:s,,:d,:d,

@@ -39,7 +39,14 @@ This file records the current milestone checklist, updated at each stage.
 - [x] Independent recomputation verifier (`verification/recompute.py`): re-derives every syllable from explicit scale-interval tables and diffs against the conversion (`E_RECOMPUTE_*` findings); wired into CLI
 - [x] All engine tests pass; every unsupported case yields an explicit finding (double accidental -> `E_DOUBLE_ACCIDENTAL` error)
 
-## M4+ (NOT STARTED)
+## M4 - Golden benchmark evaluation (DONE)
 
-M4 golden benchmark evaluation (grow to 30 reviewed pieces, evaluate_solfa.py, CI gating),
+- [x] Golden set grown to 30 reviewed pieces (g01-g30; expected outputs hand-derived from the Appendix A/B convention tables): flat/sharp keys (Bb, Eb, D major), 3/4 and 9/8 meters, dotted rhythms, la-based minor chromatics (D minor, A minor, E minor), doh-based natural/melodic/harmonic minor (D, C minor; raised 6th/7th = `la`/`ti` per D12), raised+lowered chromatic tables, lyrics (hyphenation and melisma `<extend/>`), mid-score metre change, repeats with first/second endings, modulations to F and Eb (`d = f`, `d = m`)
+- [x] Expected outputs now include the `metre:`/`metre changes:` header and lyric rows for every piece (renderer output since M3)
+- [x] Per-piece convention profile recorded in `golden/manifest.json` (`curwen_la_minor_v1` or `movable_do_doh_minor_v1`)
+- [x] `scripts/evaluate_solfa.py`: runs import -> convert -> render over the whole golden set, reports pass rate + coverage metrics (measures, modes, profiles, distinct feature labels); exits non-zero on any mismatch or a set below the 30-piece target
+- [x] CI gate: "Golden benchmark (M4 evaluate_solfa)" step in `.github/workflows/ci.yml`
+
+## M5+ (NOT STARTED)
+
 M5 API/persistence/queue/storage, M6 frontend, M7 MIDI, M8 OMR, M9 AI review, M10 production hardening.

@@ -17,7 +17,7 @@ text layout + CLI. No API, frontend, MIDI, OMR or AI yet (M5+). See
 ```bash
 # Prereqs: Python >=3.11 <3.13, uv (pip install uv), Git.
 uv sync                                              # install engine + dev tooling
-uv run pytest packages/music_engine/tests -q         # 56 tests expected green
+uv run pytest packages/music_engine/tests -q         # 57 tests expected green
 uv run solfa-cli convert golden/musicxml/g01_c_major_scale_satb.musicxml
 ```
 
@@ -45,8 +45,8 @@ Enforced by `scripts/check_import_boundary.py` (CI gate).
 ```
 packages/music_engine/    canonical models, importers, theory, solfa, render, verification, CLI
   src/music_engine/conventions/*.json   versioned sol-fa profiles (no hard-coded syllables)
-golden/                   synthetic SATB fixtures + agent-authored expected sol-fa (pending human review)
-scripts/                  build_golden_fixtures.py, check_import_boundary.py
+golden/                   30 synthetic SATB fixtures + agent-authored expected sol-fa (pending human review)
+scripts/                  build_golden_fixtures.py, check_import_boundary.py, evaluate_solfa.py
 docs/                     IMPLEMENTATION_PLAN, DECISIONS, OPEN_QUESTIONS, OPERATIONS, DEPENDENCIES
 services/ workers/ packages/omr/ apps/web/   scaffolded, populated in later milestones
 ```

@@ -1,3 +1,4 @@
+metre: 4/4
 S: di':di':ra':ra' | d':r':m':f'
 A: ra':ra':di':di' | s:l:t:d'
 T: m:r:d:r | d:d:r:r

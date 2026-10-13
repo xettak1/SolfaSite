@@ -1,0 +1,6 @@
+metre: 4/4
+S: d':r':m':f' | s':l':s':f'
+Sl: Glo- ry ho- ly | sing- ing praise now
+A: m:f:s:l | s:f:m:r
+T: d:r:m:f | m:r:d:t,
+B: d,:s,,:d,:s,, | d,:f,:s,,:d,

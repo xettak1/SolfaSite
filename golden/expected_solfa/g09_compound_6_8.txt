@@ -1,3 +1,4 @@
+metre: 6/8
 S: d'.r'.m':f'.s'.l'
 A: s.s.d':l.s.s
 T: m.s.s:d.s.s
