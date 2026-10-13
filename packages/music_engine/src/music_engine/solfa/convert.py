@@ -84,7 +84,6 @@ def _chromatic_name(
     direction: int,
 ) -> str | None:
     """Profile lookup for a raised (direction=+1) or lowered (-1) colour."""
-    table_kind = "raise" if direction > 0 else "lower"
     if direction > 0:
         if minor:
             override = profile.minor_raise_overrides.get(str(offset))
@@ -111,13 +110,10 @@ def _active_fifths(measure: Measure, fallback: int) -> int:
 def _mode_of(measure: Measure, context: KeyContext) -> str:
     """The operative mode for a measure.
 
-    The conversion honours the context mode; a measure-level mode that
-    contradicts it is a review finding the user must resolve (M2 keeps one
-    mode per conversion run; mode changes are an M3 feature).
+    The requested context mode always governs; a file-declared mode that
+    contradicts it only surfaces later as the R_MODE_CONFLICT review finding
+    (M2 keeps one mode per conversion run; mode changes are an M3 feature).
     """
-    declared = measure.key_signature.mode if measure.key_signature else None
-    if declared in ("major", "minor") and declared != context.mode:
-        return declared
     return context.mode
 
 
@@ -210,14 +206,17 @@ def _trace_text(
         return "rest"
     pitch = event.pitch
     assert pitch is not None
-    key_name = "major" if mode == "major" else f"minor (la-based)"
+    key_name = "major" if mode == "major" else "minor (la-based)"
     syllable_text = result.syllable or "(no syllable)"
+    colour = "diatonic" if result.chromatic_alteration == 0 else (
+        "raised" if result.chromatic_alteration > 0 else "lowered"
+    )
     octave_text = "unmarked" if rank == 0 else (
         "above reference" if rank > 0 else "below reference"
     )
     return (
         f"{pitch.step}{pitch.alter:+d}{pitch.octave} in {doh.name()} {key_name} -> "
-        f"{result.diatonic_degree}, alteration {result.chromatic_alteration:+d} -> "
+        f"{colour} {result.diatonic_degree}, alteration {result.chromatic_alteration:+d} -> "
         f"{syllable_text!r}, octave: {octave_text}"
     )
 
@@ -264,7 +263,7 @@ def convert_score(
     if (
         measures[0].key_signature is not None
         and measures[0].key_signature.mode in ("major", "minor")
-        and measures[0].key_signature.mode != key_context.mode  # type: ignore[literal-required]
+        and measures[0].key_signature.mode != key_context.mode
     ):
         findings.append(
             VerificationFinding(
@@ -281,11 +280,12 @@ def convert_score(
 
     prev_fifths: int | None = None
     prev_doh: TonicPitch | None = None
-    doh = _doh_tonic(
-        first_fifths,
-        _mode_of(measures[0], key_context) if measures[0].key_signature is not None else key_context.mode,  # type: ignore[arg-type]
-        profile,
+    first_mode = (
+        _mode_of(measures[0], key_context)
+        if measures[0].key_signature is not None
+        else key_context.mode
     )
+    doh = _doh_tonic(first_fifths, first_mode, profile)
 
     # The doh from the signature must agree with the requested tonic; otherwise
     # the requested tonic governs (user override) and we say so.
@@ -373,7 +373,7 @@ def convert_score(
             result = _convert_note(event, doh, _key_tonic(doh, mode_here, profile), mode_here, fifths, profile, opts)
             rank = octave_rank(event.pitch.sounding_midi, doh_reference_midi(doh.pc))
             result.trace = _trace_text(event, doh, mode_here, result, rank)
-            if result.syllable is None:
+            if result.syllable is None or result.letter is None:
                 double = abs(result.chromatic_alteration) >= 2
                 findings.append(
                     VerificationFinding(

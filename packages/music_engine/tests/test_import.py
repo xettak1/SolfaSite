@@ -8,7 +8,6 @@ from pydantic import ValidationError
 from music_engine.models.score import (
     KeyContext,
     MusicEvent,
-    TimeSignature,
     WrittenPitch,
     format_fraction,
     parse_fraction,

@@ -13,7 +13,7 @@ from fractions import Fraction
 
 from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import Measure, NormalizedScore, TimeSignature
-from music_engine.models.solfa import ConversionResult
+from music_engine.models.solfa import ConversionResult, SolfaResult
 from music_engine.solfa.profiles import ConventionProfile
 
 _ROLE_ORDER = ("S", "A", "T", "B")
@@ -86,7 +86,6 @@ def render_measure_cells(
             covered_to = max(covered_to, beat_end)
             continue
 
-        starts_here = [e for e in window if e.onset_f >= beat_start]
         if len(window) == 1 and window[0].onset_f == beat_start and window[0].duration_f >= blen:
             event = window[0]
             result = by_event.get(event.event_id)
@@ -118,6 +117,10 @@ def render_measure_cells(
                 sub_cells.append("")
                 continue
             event = min(covering, key=lambda e: e.onset_f)
+            if event.kind == "rest":
+                # A rest never carries a held mark; a rest is simply silent.
+                sub_cells.append(profile.rest_symbol if options_rest(profile) else "")
+                continue
             if event.tie in ("stop", "continue") and event.onset_f <= beat_start:
                 sub_cells.append(profile.hold_symbol)
                 continue
@@ -154,16 +157,10 @@ def options_rest(profile: ConventionProfile) -> bool:
     return False
 
 
-def _syl_text(result: object, profile: ConventionProfile, ascii_mode: bool) -> str:  # type: ignore[type-arg]
-    from music_engine.models.solfa import SolfaResult
-
-    assert isinstance(result, SolfaResult)
+def _syl_text(result: SolfaResult, profile: ConventionProfile, ascii_mode: bool) -> str:
     marker = result.octave_marker
-    if result.letter:
-        text = result.letter
-    else:
-        text = result.syllable or ""
-    _ = profile, ascii_mode  # marker text is already rendered per options at conversion time
+    text = result.letter or (result.syllable or "")
+    _ = profile, ascii_mode  # marker text was already rendered per options at conversion time
     return f"{text}{marker}"
 
 
@@ -178,7 +175,6 @@ def render_score_text(
     roles: dict[str, str] = {p.part_id: p.voice_role for p in score.parts}
     lines: list[str] = []
 
-    bar = profile.bar_symbol
     beat_sep = profile.beat_separator
 
     keys = list(roles)

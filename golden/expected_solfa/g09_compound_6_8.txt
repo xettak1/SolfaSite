@@ -1,0 +1,4 @@
+S: d'.r'.m':f'.s'.l'
+A: s.s.d':l.s.s
+T: m.s.s:d.s.s
+B: d,.s,,.d,:d,.s,,.d,

@@ -4,16 +4,10 @@ import io
 import zipfile
 
 import pytest
-
 from conftest import measure, rests, score_xml
+
 from music_engine.exceptions import ImportError_
 from music_engine.importers.musicxml import musicxml_to_score
-
-
-def _one(dur=1, **kw):
-    return [note_kw(dur, **kw)]
-
-
 
 
 def q2(step, octave, dur=1, **kw):
@@ -89,13 +83,13 @@ def test_two_staff_piano_split_into_satb(imports):
           "measures": [measure([
               q2("C", 5, voice=1, staff=1), q2("D", 5, voice=1, staff=1),
               q2("E", 5, voice=1, staff=1), q2("F", 5, voice=1, staff=1),
-          ] + [f"<backup><duration>4</duration></backup>"]
+          ] + ["<backup><duration>4</duration></backup>"]
              + [q2("G", 4, voice=2, staff=1), q2("G", 4, voice=2, staff=1),
                 q2("G", 4, voice=2, staff=1), q2("G", 4, voice=2, staff=1)]
-             + [f"<backup><duration>4</duration></backup>"]
+             + ["<backup><duration>4</duration></backup>"]
              + [q2("E", 4, voice=3, staff=2), q2("F", 4, voice=3, staff=2),
                 q2("G", 4, voice=3, staff=2), q2("A", 4, voice=3, staff=2)]
-             + [f"<backup><duration>4</duration></backup>"]
+             + ["<backup><duration>4</duration></backup>"]
              + [q2("C", 3, voice=4, staff=2), q2("G", 2, voice=4, staff=2),
                 q2("C", 3, voice=4, staff=2), q2("G", 2, voice=4, staff=2)]
           )]}],

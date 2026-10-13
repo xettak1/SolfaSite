@@ -76,8 +76,10 @@ def check_measure_sums(score: NormalizedScore) -> list[VerificationFinding]:
                             origin="deterministic",
                         )
                     )
-        expected_streams = len({(e.part_id, e.voice_id) for e in score.measures[0].events}) if score.measures else part_count
-        _ = expected_streams  # informational only in M2
+        expected_streams = (
+            len({(e.part_id, e.voice_id) for e in score.measures[0].events}) if score.measures else part_count
+        )  # informational only in M2
+        _ = expected_streams
     return findings
 
 

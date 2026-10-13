@@ -1,0 +1,4 @@
+S: s | d':r':t:d'
+A: m | s:l:s:s
+T: d | m:f:s:m
+B: s,, | d,:d,:s,,:d,

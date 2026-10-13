@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import pytest
+from conftest import measure, score_xml
 from pydantic import ValidationError
 
-from conftest import measure, score_xml
 from music_engine.exceptions import UnsupportedTheoryError
 from music_engine.models.score import KeyContext
 from music_engine.solfa.convert import ConversionOptions, convert_score
-from music_engine.solfa.profiles import ProfileRegistry
 
 
 def q2(step, octave, dur=1, **kw):
@@ -71,6 +70,7 @@ SCORE_G = score_xml(
         measure([q2("G", 4), q2("A", 4), q2("B", 4), q2("C", 5)]),
         measure([q2("D", 5), q2("F", 5, alter=1), q2("G", 5)]),
     ]}],
+    key=(1, "major"),
 )
 SCORE_G_MAJOR_MARKER = SCORE_G
 
@@ -78,11 +78,12 @@ SCORE_G_MAJOR_MARKER = SCORE_G
 def test_g_major_key_signature_not_a_chromatic():
     _, result = _convert(SCORE_G, "G", "major")
     letters = [r.letter for r in result.results]
-    # G A B C | D F# G  ->  s l t d | r t s'  (F# is ti of the key, not a colour)
-    assert letters[:4] == ["s", "l", "t", "d"]
-    assert letters[5] == "t"
+    # G is the tonic: G A B C | D F# G -> d r m f | s t d''
+    assert letters[:4] == ["d", "r", "m", "f"]
+    assert letters[4:] == ["s", "t", "d"]
+    assert [r.octave_marker for r in result.results][4] == "'"
+    assert [r.octave_marker for r in result.results][6] == "''"
     assert not any(f.code in ("E_DOUBLE_ACCIDENTAL", "E_NO_SYLLABLE") for f in result.findings)
-
 
 def test_lowered_leading_tone_in_g_major_is_te():
     xml = score_xml(
@@ -90,10 +91,10 @@ def test_lowered_leading_tone_in_g_major_is_te():
         [{"name": "Soprano", "measures": [
             measure([q2("G", 4), q2("F", 4)]),
         ]}],
+        key=(1, "major"),
     )
     _, result = _convert(xml, "G", "major")
-    assert [r.letter for r in result.results] == ["s", "te"]
-    _ = None
+    assert [r.letter for r in result.results] == ["d", "te"]
 
 
 def test_enharmonics_csharp_vs_dflat_in_c_major():
@@ -116,6 +117,7 @@ A_MINOR = score_xml(
         measure([q2("A", 4), q2("B", 4), q2("C", 5), q2("D", 5)]),
         measure([q2("E", 5), q2("F", 5), q2("G", 5, alter=1), q2("A", 5)]),
     ]}],
+    key=(0, "minor"),
 )
 
 
@@ -123,14 +125,20 @@ def test_a_minor_la_based_with_raised_seventh():
     _, result = _convert(A_MINOR, "A", "minor")
     letters = [r.letter for r in result.results]
     assert letters == ["l", "t", "d", "r", "m", "f", "si", "l"]
-    assert [r.octave_marker for r in result.results][:4] == ["'", "'", "'", "'"]
+    # doh = C: A4/B4 are in the unmarked window; C5 and above carry marks.
+    assert [r.octave_marker for r in result.results][:4] == ["", "", "'", "'"]
 
 
 def test_a_minor_doh_based_profile_uses_me():
     _, result = _convert(A_MINOR, "A", "minor", profile_id="movable_do_doh_minor_v1")
-    letters = [r.letter for r in result.results]
-    # la becomes 'd'; scale: d t te?? -> A minor in doh-based: d r me fa so le te
-    assert letters == ["d", "r", "me", "fa", "so", "le", "te", "d"]
+    syllables = [r.syllable for r in result.results]
+    # Doh-based minor: the tonic is do; natural minor degrees are me/le/te.
+    assert syllables[:6] == ["do", "re", "me", "fa", "so", "le"]
+    # The raised 7th (G#) has no conventional name in this profile yet: it is
+    # rendered with a fallback mark and flagged for review (harmonic minor is
+    # an M3 feature pending the owner's answer to OPEN_QUESTIONS Q3).
+    assert syllables[6] == "te^"
+    assert any(f.code == "E_NO_SYLLABLE" for f in result.findings)
 
 
 def test_inferred_context_emits_review_finding():

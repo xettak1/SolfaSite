@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from conftest import measure, score_xml
+from conftest import measure, rests, score_xml
+
 from music_engine.models.score import KeyContext, TimeSignature
 from music_engine.render.text import beat_length, render_score_text
 from music_engine.solfa.convert import ConversionOptions, convert_score

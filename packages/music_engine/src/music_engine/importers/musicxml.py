@@ -21,9 +21,15 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
-from xml.etree.ElementTree import Element, ParseError  # type: ignore[import-untyped]
+from typing import Literal, cast
+from xml.etree.ElementTree import Element, ParseError
 
 from defusedxml import ElementTree as DefusedET
+from defusedxml.common import (
+    DTDForbidden,
+    EntitiesForbidden,
+    ExternalReferenceForbidden,
+)
 
 from music_engine.exceptions import ImportError_
 from music_engine.models.findings import VerificationFinding
@@ -46,6 +52,9 @@ except PackageNotFoundError:  # pragma: no cover
     _ENGINE_VERSION = "0.0.0+"
 
 IMPORTER_ID = f"musicxml@{_ENGINE_VERSION}"
+
+LiteralStep = Literal["C", "D", "E", "F", "G", "A", "B"]
+LiteralTie = Literal["none", "start", "stop", "continue"]
 MAX_XML_BYTES = 25 * 1024 * 1024
 MAX_MXL_MEMBERS = 64
 MAX_DECOMPRESSED_BYTES = 100 * 1024 * 1024
@@ -100,7 +109,7 @@ def _int(el: Element, path: str, default: int | None = None) -> int:
     child = el.find(path)
     if child is None or (child.text or "").strip() == "":
         if default is None:
-            raise ImportError_("missing required integer element <{0}>".format(path))
+            raise ImportError_(f"missing required integer element <{path}>")
         return default
     try:
         return int((child.text or "").strip())
@@ -115,6 +124,11 @@ def _parse_xml_root(raw: bytes, origin: str) -> Element:
         root = DefusedET.parse(io.BytesIO(raw)).getroot()
     except ParseError as exc:
         raise ImportError_(f"{origin}: invalid XML: {exc}") from exc
+    except (DTDForbidden, EntitiesForbidden, ExternalReferenceForbidden) as exc:
+        raise ImportError_(
+            f"{origin}: rejected hardened-XML parse ({type(exc).__name__}): "
+            "DOCTYPEs and external entities are not allowed"
+        ) from exc
     if root.tag != "score-partwise":
         raise ImportError_(
             f"{origin}: unsupported root element <{root.tag}>; only "
@@ -287,9 +301,11 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
 
         events_here: list[MusicEvent] = []
 
-        def _get_cursor(voice: str, staff: int) -> Fraction:
+        def _get_cursor(
+            voice: str, staff: int, _cursors: dict[tuple[str, int], Fraction] = cursors
+        ) -> Fraction:
             key = (voice, staff)
-            return cursors.get(key, Fraction(0, 1))
+            return _cursors.get(key, Fraction(0, 1))
 
         for child in measure_el:
             if child.tag == "backup":
@@ -327,6 +343,7 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
 
                 pitch: WrittenPitch | None = None
                 kind = "note"
+                tie_literal = cast(LiteralTie, _tie_state(child))
                 if child.find("rest") is not None:
                     kind = "rest"
                 else:
@@ -338,8 +355,9 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
                     octave = _int(child, "pitch/octave", default=0)
                     alter = _resolve_alter(child, pstep, octave, staff, bar_accidentals, label_m, pid)
                     shift = state.octave_shift_by_staff.get(staff, 0)
+                    step_literal = cast(LiteralStep, pstep)
                     pitch = WrittenPitch(
-                        step=pstep, alter=alter, octave=octave, sounding_octave_shift=shift
+                        step=step_literal, alter=alter, octave=octave, sounding_octave_shift=shift
                     )
                 lyric_text, lyric_syllabic = _lyric(child)
                 events_here.append(
@@ -351,7 +369,7 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
                         duration=format_fraction(duration),
                         kind=kind,  # type: ignore[arg-type]
                         pitch=pitch,
-                        tie=_tie_state(child),
+                        tie=tie_literal,
                         lyric=lyric_text,
                         lyric_syllabic=None if lyric_syllabic is None else lyric_syllabic,  # type: ignore[arg-type]
                         voice_id=voice or None,
@@ -471,7 +489,9 @@ def _separate_voices_and_roles(
                 voice_role=role if role in ("S", "A", "T", "B") else "unknown",  # type: ignore
                 voice_role_source="explicit" if role else "inferred",
             )
-            part.clef = walk.clef_by_staff.get(1, "") or (next(iter(walk.clef_by_staff.values()), "") if walk.clef_by_staff else "")
+            part.clef = walk.clef_by_staff.get(1, "") or (
+                next(iter(walk.clef_by_staff.values()), "") if walk.clef_by_staff else ""
+            )
             new_parts.append(part)
             continue
 
@@ -484,8 +504,11 @@ def _separate_voices_and_roles(
         staves = sorted({k[1] for k in voice_keys})
         key_order: list[tuple[str, int]] = list(voice_keys)
         # Deterministic order: staff-major, then by average pitch, descending.
-        def _sort_key(k: tuple[str, int]) -> tuple[int, float]:
-            avg = _avg_pitch(by_key[k])
+        def _sort_key(
+            k: tuple[str, int],
+            _by_key: dict[tuple[str, int], list[MusicEvent]] = by_key,
+        ) -> tuple[int, float]:
+            avg = _avg_pitch(_by_key[k])
             return (k[1], -(float(avg) if avg is not None else 0.0))
 
         key_order.sort(key=_sort_key)
@@ -566,14 +589,16 @@ def _separate_voices_and_roles(
     # Unknown role(s) always become a review item the user must confirm.
     remaining_unknown = [p for p in score.parts if p.voice_role == "unknown"]
     if remaining_unknown:
+        unassigned = [p.part_id for p in remaining_unknown]
         findings.append(
             VerificationFinding(
                 code="R_VOICE_UNASSIGNED",
                 severity="review",
-                message="Parts {0} need SATB assignment; confirm in the voice-assignment panel.".format(
-                    [p.part_id for p in remaining_unknown]
+                message=(
+                    f"Parts {unassigned} need SATB assignment; "
+                    "confirm in the voice-assignment panel."
                 ),
-                affected=[p.part_id for p in remaining_unknown],
+                affected=unassigned,
                 origin="deterministic",
             )
         )
@@ -759,7 +784,7 @@ def infer_key_context(score: NormalizedScore) -> tuple[KeyContext, list[Verifica
         minor = tonic_for(first.fifths, "minor")
         context = KeyContext(
             tonic=major.name(),
-            mode="major",  # type: ignore[arg-type]
+            mode="major",
             source="inferred",
             candidates=[
                 {"tonic": major.name(), "mode": "major"},

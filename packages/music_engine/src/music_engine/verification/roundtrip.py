@@ -8,13 +8,21 @@ source score exactly (spec 8.1 'round trip').
 
 from __future__ import annotations
 
+from typing import Literal, cast
+
 from music_engine.exceptions import MusicEngineError
 from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import NormalizedScore, WrittenPitch, format_fraction
 from music_engine.models.solfa import ConversionResult, SolfaResult
 from music_engine.solfa.octave import doh_reference_midi
 from music_engine.solfa.profiles import DEFAULT_PROFILE_ID, ConventionProfile, ProfileRegistry
-from music_engine.theory.keys import STEPS, major_tonic_of_fifths, signature_alter, tonic_for
+from music_engine.theory.keys import (
+    STEPS,
+    TonicPitch,
+    major_tonic_of_fifths,
+    signature_alter,
+    tonic_for,
+)
 
 _PC: dict[str, int] = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
@@ -22,8 +30,10 @@ _MARK_VALUES: dict[str, int] = {"₁": 1, "₂": 2, "₃": 3, "¹": 1, "²": 2, 
 
 
 def _marker_rank(marker: str) -> int:
-    """Octave count from a marker: unicode digit marks carry their value;
-    ascii marks (',' and "'") count characters."""
+    """Octave *count* from a marker (always positive or zero).
+
+    The sign comes from result.octave_direction, applied by result_to_pitch.
+    """
     if not marker:
         return 0
     if all(ch in _MARK_VALUES for ch in marker):
@@ -31,11 +41,13 @@ def _marker_rank(marker: str) -> int:
     if set(marker) == {"'"}:
         return len(marker)
     if set(marker) == {","}:
-        return -len(marker)
+        return len(marker)
     return 0
 
 
-def _doh_for_mode(fifths: int, mode: str, profile: ConventionProfile):
+def _doh_for_mode(
+    fifths: int, mode: str, profile: ConventionProfile
+) -> TonicPitch:
     if profile.minor_basis == "la":
         return major_tonic_of_fifths(fifths)
     return tonic_for(fifths, mode)
@@ -111,7 +123,23 @@ def result_to_pitch(
             break
     if octave is None:
         return None
-    return WrittenPitch(step=letter, alter=alter, octave=octave)
+    return WrittenPitch(
+        step=cast(Literal["C", "D", "E", "F", "G", "A", "B"], letter),
+        alter=alter,
+        octave=octave,
+    )
+
+
+def _active_fifths_by_event(score: NormalizedScore, first_fifths: int) -> dict[str, int]:
+    """event_id -> key-signature fifths in effect for that event's measure."""
+    mapping: dict[str, int] = {}
+    current = first_fifths
+    for measure in score.measures:
+        if measure.key_signature is not None:
+            current = measure.key_signature.fifths
+        for event in measure.events:
+            mapping[event.event_id] = current
+    return mapping
 
 
 def roundtrip_check(
@@ -135,11 +163,14 @@ def roundtrip_check(
             )
         ]
     events_by_id = {e.event_id: e for m in score.measures for e in m.events}
+    fifths_by_event = _active_fifths_by_event(score, fifths)
     for result in conversion.results:
         event = events_by_id.get(result.event_id)
         if event is None or event.kind == "rest" or event.pitch is None:
             continue
-        rebuilt = result_to_pitch(result, fifths, mode, profile)
+        rebuilt = result_to_pitch(
+            result, fifths_by_event.get(result.event_id, fifths), mode, profile
+        )
         pitch = event.pitch
         if rebuilt is None:
             findings.append(

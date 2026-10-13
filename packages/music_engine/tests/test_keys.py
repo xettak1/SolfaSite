@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from music_engine.exceptions import MusicEngineError
 from music_engine.theory.keys import (
     major_tonic_of_fifths,
     minor_tonic_of_fifths,
@@ -9,7 +10,6 @@ from music_engine.theory.keys import (
     signature_alter,
     tonic_for,
 )
-from music_engine.exceptions import MusicEngineError
 
 
 def test_signature_alter():
@@ -36,8 +36,9 @@ def test_parse_tonic():
     assert parse_tonic("Bb").alter == -1
     with pytest.raises(ValueError):
         parse_tonic("X")
+    assert parse_tonic("C##").alter == 2  # a double-sharp tonic is accepted; C### is not
     with pytest.raises(ValueError):
-        parse_tonic("C##")
+        parse_tonic("C###")
 
 
 def test_unsupported_mode_fails_loud():

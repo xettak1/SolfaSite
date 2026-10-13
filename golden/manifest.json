@@ -1,0 +1,211 @@
+{
+  "schema_version": "1",
+  "note": "Expected sol-fa values are agent-authored from the convention tables (AGENTS.md Appendix A/B) and PENDING HUMAN REVIEW. Do not cite these as measured accuracy until a choirmaster/teacher has reviewed them (OPEN_QUESTIONS Q10). MusicXML inputs are synthetic, composed for this test set; not transcriptions of copyrighted works.",
+  "pieces": [
+    {
+      "id": "g01_c_major_scale_satb",
+      "title": "Golden 01 - C major scale, SATB",
+      "musicxml": "musicxml/g01_c_major_scale_satb.musicxml",
+      "expected_solfa": "expected_solfa/g01_c_major_scale_satb.txt",
+      "features": [
+        "major key",
+        "diatonic scale",
+        "octave marks above/below reference"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g02_g_major_key_signature",
+      "title": "Golden 02 - G major: F# is ti, not a chromatic",
+      "musicxml": "musicxml/g02_g_major_key_signature.musicxml",
+      "expected_solfa": "expected_solfa/g02_g_major_key_signature.txt",
+      "features": [
+        "1-sharp key signature read as scale notes"
+      ],
+      "key": [
+        1,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g03_a_minor_raised_seventh",
+      "title": "Golden 03 - A minor (la-based) with written G#",
+      "musicxml": "musicxml/g03_a_minor_raised_seventh.musicxml",
+      "expected_solfa": "expected_solfa/g03_a_minor_raised_seventh.txt",
+      "features": [
+        "natural minor",
+        "la-based syllables",
+        "raised leading tone -> si"
+      ],
+      "key": [
+        0,
+        "minor"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g04_enharmonic_pair",
+      "title": "Golden 04 - C# vs Db preserved as di vs ra",
+      "musicxml": "musicxml/g04_enharmonic_pair.musicxml",
+      "expected_solfa": "expected_solfa/g04_enharmonic_pair.txt",
+      "features": [
+        "enharmonic spellings kept distinct",
+        "chromatic syllables di/ra"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g05_modulation_c_to_g",
+      "title": "Golden 05 - modulation C major to G major at bar 2",
+      "musicxml": "musicxml/g05_modulation_c_to_g.musicxml",
+      "expected_solfa": "expected_solfa/g05_modulation_c_to_g.txt",
+      "features": [
+        "key-signature change",
+        "key-change marker d = s"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g06_pickup_bar",
+      "title": "Golden 06 - anacrusis (upbeat quarter) into a full bar",
+      "musicxml": "musicxml/g06_pickup_bar.musicxml",
+      "expected_solfa": "expected_solfa/g06_pickup_bar.txt",
+      "features": [
+        "pickup measure",
+        "short first bar accepted"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g07_ties_and_rests",
+      "title": "Golden 07 - ties within/across bars, rests",
+      "musicxml": "musicxml/g07_ties_and_rests.musicxml",
+      "expected_solfa": "expected_solfa/g07_ties_and_rests.txt",
+      "features": [
+        "held notes -> -",
+        "tied note across barline",
+        "whole and quarter rests"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g08_two_staff_piano_satb",
+      "title": "Golden 08 - two-staff piano-style SATB split by voices",
+      "musicxml": "musicxml/g08_two_staff_piano_satb.musicxml",
+      "expected_solfa": "expected_solfa/g08_two_staff_piano_satb.txt",
+      "features": [
+        "2-staff layout",
+        "4 voices in one part",
+        "staff/voice auto-separation"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g09_compound_6_8",
+      "title": "Golden 09 - compound meter, eighths subdivided with '.'",
+      "musicxml": "musicxml/g09_compound_6_8.musicxml",
+      "expected_solfa": "expected_solfa/g09_compound_6_8.txt",
+      "features": [
+        "6/8 meter",
+        "dotted-quarter beats",
+        "eighth subdivision"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        6,
+        8
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g10_tenor_clef_transposition",
+      "title": "Golden 10 - treble-8 tenor clef sounds an octave lower",
+      "musicxml": "musicxml/g10_tenor_clef_transposition.musicxml",
+      "expected_solfa": "expected_solfa/g10_tenor_clef_transposition.txt",
+      "features": [
+        "octave-transposing clef",
+        "sounding pitch governs octave marks",
+        "holds"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    }
+  ]
+}
