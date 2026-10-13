@@ -100,6 +100,7 @@ class MusicEvent(BaseModel):
     tie: Literal["none", "start", "stop", "continue"] = "none"
     lyric: str | None = None
     lyric_syllabic: Literal["single", "begin", "middle", "end"] | None = None
+    lyric_extend: bool = False  # <extend/>: melisma continues over this note
     voice_id: str | None = None  # MusicXML voice within the part
     confidence: float | None = Field(default=None, ge=0, le=1)
     provenance: Provenance | None = None

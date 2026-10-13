@@ -152,6 +152,92 @@ def render_measure_cells(
     return cells, findings
 
 
+def _metre_changes_line(score: NormalizedScore) -> str:
+    """'metre: 4/4' or 'metre changes: metre 4/4; bar 5: 6/8'."""
+    current: tuple[int, int] | None = None
+    changes: list[str] = []
+    for measure in score.measures:
+        ts = measure.time_signature
+        if ts is None:
+            continue
+        pair = (ts.numerator, ts.denominator)
+        if current is None:
+            current = pair
+            changes.append(f"metre {pair[0]}/{pair[1]}")
+        elif pair != current:
+            current = pair
+            changes.append(f"bar {measure.label}: {pair[0]}/{pair[1]}")
+    if not changes:
+        return ""
+    if len(changes) == 1:
+        return f"metre: {changes[0].split()[1]}"
+    return "metre changes: " + "; ".join(changes)
+
+
+def _lyric_cells_by_measure(
+    score: NormalizedScore,
+) -> dict[str, dict[str, list[str]]]:
+    """part_id -> measure_id -> lyric cell strings on the voice's beat grid.
+
+    Hyphenation follows MusicXML ``syllabic`` (begin -> ``text-``, middle ->
+    ``-text-``, end/single -> ``text``). A note marked ``<extend/>`` renders
+    ``_`` and keeps the melisma open until the next note with a real lyric.
+    """
+    result: dict[str, dict[str, list[str]]] = {}
+    for part in score.parts:
+        per_measure: dict[str, list[str]] = {}
+        melisma_open = False
+        for measure in score.measures:
+            events = sorted(
+                (e for e in measure.events if e.part_id == part.part_id),
+                key=lambda e: e.onset_f,
+            )
+            if not events:
+                continue
+            blen = beat_length(measure.time_signature)
+            start = measure.start_offset_f
+            content_extent = max(e.onset_f + e.duration_f for e in events) - start
+            length = measure.total_length_f
+            if content_extent > 0:
+                length = min(length, content_extent) if length is not None else content_extent
+            if length is None or length <= 0:
+                continue
+            n_beats = int((length + blen - Fraction(1, 64)) // blen)
+            cells: list[str] = []
+            for beat_index in range(n_beats):
+                beat_start = start + blen * beat_index
+                text = ""
+                for event in events:
+                    if event.onset_f != beat_start:
+                        continue
+                    if event.lyric:
+                        syllabic = event.lyric_syllabic or "single"
+                        if syllabic == "begin":
+                            text = f"{event.lyric}-"
+                        elif syllabic == "middle":
+                            text = f"-{event.lyric}-"
+                        else:
+                            text = event.lyric
+                        melisma_open = event.lyric_syllabic == "single" and event.lyric_extend
+                        break
+                    if event.lyric_extend and melisma_open:
+                        text = "_"
+                        break
+                if text == "" and melisma_open:
+                    covering = [
+                        e
+                        for e in events
+                        if e.onset_f <= beat_start < e.onset_f + e.duration_f
+                        and e.lyric_extend
+                    ]
+                    if covering:
+                        text = "_"
+                cells.append(text)
+            per_measure[measure.measure_id] = cells
+        result[part.part_id] = per_measure
+    return result
+
+
 def options_rest(profile: ConventionProfile) -> bool:
     del profile
     return False
@@ -169,8 +255,15 @@ def render_score_text(
     conversion: ConversionResult,
     profile: ConventionProfile,
     ascii_mode: bool = False,
+    show_lyrics: bool = True,
 ) -> tuple[str, list[VerificationFinding]]:
-    """Full SATB text layout: one line per voice, measures separated by bars."""
+    """Full SATB text layout: one line per voice, measures separated by bars.
+
+    With ``show_lyrics`` a lyrics line follows each voice line, aligned to the
+    same beat grid (hyphenated syllables per MusicXML ``syllabic``, ``_`` for
+    melisma continuation). Repeat barlines (``|:`` / ``:|``), volta endings
+    (``[n]``) and metre changes are annotated.
+    """
     findings: list[VerificationFinding] = []
     roles: dict[str, str] = {p.part_id: p.voice_role for p in score.parts}
     lines: list[str] = []
@@ -180,6 +273,8 @@ def render_score_text(
     keys = list(roles)
     keys.sort(key=lambda pid: (_ROLE_ORDER.index(roles[pid]) if roles[pid] in _ROLE_ORDER else 4, pid))
 
+    lyrics_by_part = _lyric_cells_by_measure(score) if show_lyrics else {}
+
     for part_id in keys:
         measure_texts: list[str] = []
         for measure in score.measures:
@@ -187,9 +282,23 @@ def render_score_text(
                 measure, part_id, conversion, profile, ascii_mode
             )
             findings.extend(cell_findings)
-            measure_texts.append(f" {beat_sep.join(cells)} ")
+            body = f" {beat_sep.join(cells)} "
+            left = "|: " if measure.repeat_start else ""
+            if measure.repeat_ending is not None:
+                left = f"[{measure.repeat_ending}] {left}"
+            right = " :|" if measure.repeat_end else ""
+            measure_texts.append(f"{left}{body}{right}")
         role_label = roles[part_id] if roles[part_id] in _ROLE_ORDER else "?"
         lines.append(f"{role_label}: {'|'.join(measure_texts).strip()}")
+
+        lyric_cells = lyrics_by_part.get(part_id)
+        if lyric_cells is not None:
+            lyric_texts: list[str] = []
+            for measure in score.measures:
+                lyric_texts.append(" " + " ".join(lyric_cells.get(measure.measure_id, [])) + " ")
+            joined = "|".join(lyric_texts).strip()
+            if joined.strip("| :"):
+                lines.append(f"{role_label}l: {joined}")
 
     if conversion.key_changes:
         change_texts = [
@@ -197,5 +306,9 @@ def render_score_text(
             for change in conversion.key_changes
         ]
         lines.insert(0, f"key changes: {'; '.join(change_texts)}")
+
+    metre_line = _metre_changes_line(score)
+    if metre_line:
+        lines.insert(0, metre_line)
 
     return "\n".join(lines), findings

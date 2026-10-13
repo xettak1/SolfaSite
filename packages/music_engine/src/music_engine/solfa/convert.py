@@ -160,7 +160,26 @@ def _convert_note(
         letter = None
         trace_parts.append(f"double alteration ({'+' if diff > 0 else '-'}2): unsupported")
     else:
-        name = _chromatic_name(profile, minor, offset, diff)
+        name = None
+        if (
+            minor
+            and profile.minor_basis == "doh"
+            and diff > 0
+            and offset in (5, 6)
+            and signature_alter(pitch.step, fifths + 3) == pitch.alter
+        ):
+            # Harmonic/melodic minor (doh-based): the raised 6th/7th coincide
+            # with the parallel-major diatonic tones (C minor: A natural -> la,
+            # B natural -> ti), so they take the major-table name before any
+            # chromatic colour. La-based minor resolves its 6th/7th through the
+            # raise table instead. Q3 decision (D12): A.2 names, no overrides.
+            name = profile.syllables[offset]
+            trace_parts.append(
+                f"raised to the parallel-major scale tone ({name}); "
+                "harmonic/melodic minor"
+            )
+        if name is None:
+            name = _chromatic_name(profile, minor, offset, diff)
         if name is None:
             base = profile.diatonic_syllable(offset, minor)
             arrow = "raised" if diff > 0 else "lowered"

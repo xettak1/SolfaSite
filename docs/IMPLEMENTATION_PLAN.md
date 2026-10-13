@@ -27,8 +27,19 @@ This file records the current milestone checklist, updated at each stage.
 - [x] Deterministic verification: duplicate ids, orphan parts, roles, voice ranges, tie balance, measure sums, round-trip
 - [x] Golden set v0: 10 synthetic SATB pieces with agent-authored expected sol-fa (PENDING HUMAN REVIEW, manifest records this)
 
-## M3+ (NOT STARTED)
+## M3 - Full engine (DONE)
 
-M3 full engine (harmonic/melodic minor, repeats/expansion, lyrics alignment, independent recomputation),
-M4 golden benchmark evaluation, M5 API/persistence/queue/storage, M6 frontend, M7 MIDI, M8 OMR,
-M9 AI review, M10 production hardening.
+- [x] Harmonic and melodic minor: la-based raised 6th/7th via the A.2 raise table (`fi`/`si`); doh-based raised 6th/7th named as the parallel-major scale tones (`la`/`ti`, D12); descending melodic = natural minor, automatic
+- [x] Q3 closed with the owner (A.2 names, no overrides) — see DECISIONS D12, OPEN_QUESTIONS Q3
+- [x] Bugfix D13: `minor_tonic_of_fifths` recomputes the accidental (Eb major -> C minor, not Cb)
+- [x] Repeats & endings: `<barline>` repeat directions and `<ending>` volta numbers imported; renderers annotate `|:`, `:|`, `[n]`
+- [x] Time-signature changes mid-score annotated (`metre changes:` header); compound meters use dotted-quarter beats (6/8 -> two beats per bar)
+- [x] Lyrics alignment: syllabic hyphenation (`Glo-`, `-ry-`) and melisma `<extend/>` continuation (`_`) rendered under each voice; `--no-lyrics` opt-out
+- [x] HTML renderer (`render/html.py`): full Part 4.5 layout, measure-aligned systems of 4 bars, repeat/ending/metre/key-change annotations, HTML-escaped; `solfa-cli ... --format html`
+- [x] Independent recomputation verifier (`verification/recompute.py`): re-derives every syllable from explicit scale-interval tables and diffs against the conversion (`E_RECOMPUTE_*` findings); wired into CLI
+- [x] All engine tests pass; every unsupported case yields an explicit finding (double accidental -> `E_DOUBLE_ACCIDENTAL` error)
+
+## M4+ (NOT STARTED)
+
+M4 golden benchmark evaluation (grow to 30 reviewed pieces, evaluate_solfa.py, CI gating),
+M5 API/persistence/queue/storage, M6 frontend, M7 MIDI, M8 OMR, M9 AI review, M10 production hardening.

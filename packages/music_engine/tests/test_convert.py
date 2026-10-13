@@ -134,11 +134,10 @@ def test_a_minor_doh_based_profile_uses_me():
     syllables = [r.syllable for r in result.results]
     # Doh-based minor: the tonic is do; natural minor degrees are me/le/te.
     assert syllables[:6] == ["do", "re", "me", "fa", "so", "le"]
-    # The raised 7th (G#) has no conventional name in this profile yet: it is
-    # rendered with a fallback mark and flagged for review (harmonic minor is
-    # an M3 feature pending the owner's answer to OPEN_QUESTIONS Q3).
-    assert syllables[6] == "te^"
-    assert any(f.code == "E_NO_SYLLABLE" for f in result.findings)
+    # The raised 7th (G#) coincides with the parallel-major scale tone: it is
+    # named ti (D12/Q3 decision: A.2 names, harmonic minor supported in M3).
+    assert syllables[6] == "ti"
+    assert not any(f.code == "E_NO_SYLLABLE" for f in result.findings)
 
 
 def test_inferred_context_emits_review_finding():

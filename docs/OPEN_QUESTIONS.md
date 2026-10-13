@@ -7,7 +7,7 @@ until the owner answers.
 |---|---|---|---|
 | 1 | Chromatic syllable set for your choirs (Appendix A.2 or another tradition?) | A.2: di ri fi si li / ra me se le te | profile JSON tables |
 | 2 | Minor-key convention: la-based or doh-based? | la-based (`curwen_la_minor_v1`) as default profile; doh-based available as second profile | profile selection per revision |
-| 3 | Names for the raised 6th/7th in minor (provisional A.3 names "ba"/"se" collide with the A.2 table) | **undefined in profile**; raised colours in minor use the A.2 names (raised 7th -> `si`), stale "ba"/"se" removed on purpose | minor-key chromatics; doh-minor profile raised 7th renders `te^` + review finding |
+| 3 | Names for the raised 6th/7th in minor (provisional A.3 names "ba"/"se" collide with the A.2 table) | **ANSWERED (2026-10-13)**: keep A.2 names, no overrides (DECISIONS D12). La-based minor: raised 7th -> `si`, raised 6th -> `fi`. Doh-based minor: raised 6th/7th that coincide with the parallel-major scale tone are `la`/`ti` | solfa/convert.py, solfa/profiles JSON |
 | 4 | Octave reference: unmarked octave = doh nearest middle C; ties resolve upward - correct for tenor/bass reading? | yes (nearest_middle_c, upward) | solfa/octave.py |
 | 5 | Want `!` secondary-accent marks inside bars? which bar/beat symbols match your printed sheets? | symbols defined in profiles; `!` supported but OFF | renderer |
 | 6 | Authentication required before first public beta? | not built in M1/M2; OPERATIONS.md states local MVP is NOT safe for public deployment | services/api (M5+) |

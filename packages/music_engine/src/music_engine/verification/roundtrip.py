@@ -99,12 +99,27 @@ def result_to_pitch(
     minor = mode == "minor"
     doh = _doh_for_mode(fifths, mode, profile)
     resolved = _name_index(name, profile, minor)
-    if resolved is None:
+    parallel_major: tuple[str, int] | None = None
+    if (
+        resolved is None
+        and minor
+        and profile.minor_basis == "doh"
+        and name in profile.syllables
+    ):
+        # Doh-based minor, harmonic/melodic form: la/ti are the parallel-major
+        # diatonic names for the raised 6th/7th (D12/Q3). Their alter comes from
+        # the parallel-major signature, not the minor one.
+        offset = profile.syllables.index(name)
+        letter = STEPS[(doh.letter_index + offset) % 7]
+        parallel_major = (letter, signature_alter(letter, fifths + 3))
+    if parallel_major is not None:
+        letter, alter = parallel_major
+    elif resolved is None:
         return None
-    offset, diff = resolved
-    letter = STEPS[(doh.letter_index + offset) % 7]
-    expected = signature_alter(letter, fifths)
-    alter = expected + diff
+    else:
+        offset, diff = resolved
+        letter = STEPS[(doh.letter_index + offset) % 7]
+        alter = signature_alter(letter, fifths) + diff
 
     rank = _marker_rank(result.octave_marker)
     if result.octave_direction not in ("", "below", "above"):

@@ -20,6 +20,17 @@
 - **Decision:** `curwen_la_minor_v1` currently defines no `minor_raise_overrides`; raised colours in minor use the standard major-context table (raised 7th -> `si`, raised 6th -> `fi`).
 - **Reason:** AGENTS.md A.3's provisional names collide with the A.2 table (`se` = lowered so). The profile validator rejects duplicated chromatic names on purpose - so a single score cannot render two different pitches with the same syllable. This is exactly OPEN_QUESTIONS Q3; the owner must confirm (or provide a tradition-specific table) before M3 closes.
 
+## D12. Minor raised 6th/7th names: A.2 confirmed; doh-minor raised 6th/7th = parallel-major `la`/`ti` (M3)
+
+- **Decision:** The owner answered OPEN_QUESTIONS Q3: keep the A.2 chromatic set with **no** `minor_raise_overrides`. For **doh-based** minor, a raised 6th/7th whose pitch coincides with the parallel-major scale tone is named from the major diatonic table before any chromatic colour: C minor A natural -> `la`, B natural -> `ti` (melodic/harmonic minor reads as the parallel major scale). La-based minor keeps resolving its raised 6th/7th through the raise table (`fi`/`si`).
+- **Alternatives:** (a) the provisional A.3 `ba`/`se` (rejected in D4: collision with A.2 `se`); (b) always use the raw raise-table colours for doh-minor too (rejected: would render melodic minor as `li`-`ti`, inconsistent with the same scale's `ti` and with the round-trip verifier's scale-interval reading).
+- **Reason:** The melodic-minor ascent *is* the parallel major scale of the tonic, so syllables must match it; the round-trip checker and the independent recomputation verifier (M3) both derive `la`/`ti` from scale intervals, and the forward converter now agrees.
+
+## D13. `minor_tonic_of_fifths` accidental recomputed (M3 bugfix)
+
+- **Bug:** the relative-minor tonic inherited the relative major's alter verbatim: Eb major (fifths -3) yielded "Cb" minor instead of C minor, silently shifting the octave reference window for every doh-based minor conversion in flat keys.
+- **Fix:** the tonic letter drops two letters and its alter is recomputed so the pitch class sits a minor third below the major tonic. Regression: `test_m3.py::test_doh_minor_harmonic_seventh_is_ti` exercises fifths -3 end to end (conversion + round-trip + recompute).
+
 ## D5. Mode authority: requested KeyContext governs, file mode conflicts are review findings
 
 - If the MusicXML `<mode>` disagrees with the requested tonic/mode, the requested mode is used and finding `R_MODE_CONFLICT` (severity review) names both. Mode changes mid-piece are not supported in M2.

@@ -22,6 +22,8 @@ uv run python scripts/build_golden_fixtures.py
 # CLI demo
 uv run solfa-cli convert golden/musicxml/g01_c_major_scale_satb.musicxml
 uv run solfa-cli convert golden/musicxml/g10_tenor_clef_transposition.musicxml --marks ascii
+uv run solfa-cli convert golden/musicxml/g05_modulation_c_to_g.musicxml --format html   # full HTML layout (M3)
+# M3 flags: --format text|html, --no-lyrics; repeat/ending/metre/lyrics annotations on by default
 ```
 
 ## Environment limitations in this workspace (recorded, per working rule 8)

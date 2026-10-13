@@ -91,12 +91,19 @@ def major_tonic_of_fifths(fifths: int) -> TonicPitch:
 
 
 def minor_tonic_of_fifths(fifths: int) -> TonicPitch:
-    """The relative-minor tonic: two letters below the major tonic, same alter.
+    """The relative-minor tonic: two letters below the major tonic.
 
-    C major (fifths=0) -> A minor.
+    The accidental is recomputed so the pitch class sits a minor third below
+    the major tonic (Eb major -> C minor, not 'Cb' minor).
     """
     major = major_tonic_of_fifths(fifths)
-    return TonicPitch(letter=STEPS[(STEPS.index(major.letter) - 2) % 7], alter=major.alter)
+    letter = STEPS[(STEPS.index(major.letter) - 2) % 7]
+    needed_pc = (major.pc - 3) % 12
+    raw = (needed_pc - STEP_TO_SEMITONE[letter]) % 12
+    alter = raw if raw <= 2 else raw - 12
+    if not -2 <= alter <= 2:
+        raise MusicEngineError(f"no spellable minor tonic for fifths {fifths}")
+    return TonicPitch(letter=letter, alter=alter)
 
 
 def tonic_for(fifths: int, mode: str) -> TonicPitch:

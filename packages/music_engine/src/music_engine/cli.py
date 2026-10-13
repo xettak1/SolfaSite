@@ -18,9 +18,11 @@ import sys
 from music_engine.exceptions import MusicEngineError
 from music_engine.importers.musicxml import infer_key_context, musicxml_to_score
 from music_engine.models.score import KeyContext
+from music_engine.render.html import render_score_html
 from music_engine.render.text import render_score_text
 from music_engine.solfa.convert import ConversionOptions, convert_score
 from music_engine.solfa.profiles import DEFAULT_PROFILE_ID, ProfileRegistry
+from music_engine.verification.recompute import recompute_check
 from music_engine.verification.roundtrip import roundtrip_check
 from music_engine.verification.rules import run_all_checks
 
@@ -45,6 +47,17 @@ def _build_parser() -> argparse.ArgumentParser:
         default="rich",
         choices=("rich", "ascii"),
         help="octave mark style: rich (d subscript/superscript) or ascii (d, d')",
+    )
+    convert.add_argument(
+        "--format",
+        default="text",
+        choices=("text", "html"),
+        help="output format (text = SATB grid, html = full page layout)",
+    )
+    convert.add_argument(
+        "--no-lyrics",
+        action="store_true",
+        help="omit lyrics lines from the rendered layout",
     )
     return parser
 
@@ -102,11 +115,19 @@ def main(argv: list[str] | None = None) -> int:
         findings
         + range_findings
         + roundtrip_check(score, conversion, first_fifths, context.mode, profile_id)
+        + recompute_check(score, conversion, first_fifths, context.mode, profile_id)
     )
 
-    text, render_findings = render_score_text(
-        score, conversion, ProfileRegistry().get(profile_id), ascii_mode=ascii_mode
-    )
+    show_lyrics = not getattr(args, "no_lyrics", False)
+    profile = ProfileRegistry().get(profile_id)
+    if getattr(args, "format", "text") == "html":
+        text, render_findings = render_score_html(
+            score, conversion, profile, ascii_mode=ascii_mode, show_lyrics=show_lyrics
+        )
+    else:
+        text, render_findings = render_score_text(
+            score, conversion, profile, ascii_mode=ascii_mode, show_lyrics=show_lyrics
+        )
     findings = find_dedupe(findings + render_findings)
 
     title = score.movement_title or args.file

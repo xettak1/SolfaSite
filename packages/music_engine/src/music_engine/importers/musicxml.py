@@ -98,6 +98,9 @@ class _MeasureRecord:
     is_pickup: bool
     key_signature: KeySignature | None
     time_signature: TimeSignature | None
+    repeat_start: bool = False  # <repeat direction="forward"/>
+    repeat_end: bool = False  # <repeat direction="backward"/>
+    ending: int | None = None  # first volta number of an <ending> bracket
 
 
 def _text(el: Element, path: str) -> str:
@@ -235,17 +238,19 @@ def _tie_state(note_el: Element) -> str:
     return "none"
 
 
-def _lyric(note_el: Element) -> tuple[str | None, str | None]:
+def _lyric(note_el: Element) -> tuple[str | None, str | None, bool]:
+    """(text, syllabic, extends) from a note's <lyric>; extends = melisma <extend/>."""
     lyric = note_el.find("lyric")
     if lyric is None:
-        return None, None
+        return None, None, False
     text_el = lyric.find("text")
     text = (text_el.text or "").strip() if text_el is not None else ""
     syllabic_el = lyric.find("syllabic")
     syllabic = (syllabic_el.text or "").strip() if syllabic_el is not None else None
     if syllabic not in ("single", "begin", "middle", "end"):
         syllabic = None
-    return (text or None), syllabic
+    extends = lyric.find("extend") is not None
+    return (text or None), syllabic, extends
 
 
 @dataclass
@@ -281,6 +286,25 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
         cursors: dict[tuple[str, int], Fraction] = {}
         last_onset: dict[tuple[str, int], Fraction] = {}
         cursor_max = Fraction(0, 1)
+
+        repeat_start_here = False
+        repeat_end_here = False
+        ending_here: int | None = None
+        for barline in measure_el.findall("barline"):
+            for rep in barline.findall("repeat"):
+                direction = (rep.get("direction") or "").strip()
+                if direction == "forward":
+                    repeat_start_here = True
+                elif direction == "backward":
+                    repeat_end_here = True
+            for ending_el in barline.findall("ending"):
+                numbers = (ending_el.get("number") or "").replace(",", " ").split()
+                for token in numbers:
+                    if token.isdigit():
+                        ending_here = int(token)
+                        break
+                if ending_here is not None:
+                    break
 
         attrs_in_measure = measure_el.findall("attributes")
         if attrs_in_measure:
@@ -359,7 +383,7 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
                     pitch = WrittenPitch(
                         step=step_literal, alter=alter, octave=octave, sounding_octave_shift=shift
                     )
-                lyric_text, lyric_syllabic = _lyric(child)
+                lyric_text, lyric_syllabic, lyric_extends = _lyric(child)
                 events_here.append(
                     MusicEvent(
                         event_id=event_id,
@@ -372,6 +396,7 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
                         tie=tie_literal,
                         lyric=lyric_text,
                         lyric_syllabic=None if lyric_syllabic is None else lyric_syllabic,  # type: ignore[arg-type]
+                        lyric_extend=lyric_extends,
                         voice_id=voice or None,
                         source_staff=staff,
                     )
@@ -398,6 +423,9 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
                 is_pickup=implicit,
                 key_signature=state.key_signature,
                 time_signature=state.time_signature,
+                repeat_start=repeat_start_here,
+                repeat_end=repeat_end_here,
+                ending=ending_here,
             )
         )
         walk.events_by_measure[clean_label] = events_here
@@ -651,8 +679,9 @@ def _merge_measures(
             if time_sig is None:
                 time_sig = rec.time_signature
         events: list[MusicEvent] = []
-        repeat_start = False
-        repeat_end = False
+        repeat_start = any(w.records[idx].repeat_start for w in walks)
+        repeat_end = any(w.records[idx].repeat_end for w in walks)
+        ending: int | None = next((w.records[idx].ending for w in walks if w.records[idx].ending is not None), None)
         for w in walks:
             events.extend(w.events_by_measure.get(label, []))
         events.sort(key=lambda e: (e.onset_f, e.part_id))
@@ -666,6 +695,7 @@ def _merge_measures(
                 is_pickup=any(w.records[idx].is_pickup for w in walks),
                 repeat_start=repeat_start,
                 repeat_end=repeat_end,
+                repeat_ending=ending,
                 start_offset=format_fraction(start),
                 events=events,
             )
