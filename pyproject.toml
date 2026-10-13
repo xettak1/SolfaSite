@@ -21,7 +21,8 @@ dev = [
 ]
 
 [tool.ruff]
-line-length = 100
+# 120 keeps message f-strings for importer findings on one line.
+line-length = 120
 target-version = "py311"
 src = ["packages/music_engine/src", "services/api", "workers"]
 

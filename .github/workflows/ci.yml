@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: uv sync
+      - name: Lint (ruff)
+        run: uv run ruff check packages/music_engine/src packages/music_engine/tests scripts
+      - name: Types (mypy strict per tool config)
+        run: uv run mypy packages/music_engine/src scripts
+      - name: Import boundary
+        run: uv run python scripts/check_import_boundary.py
+      - name: Tests with coverage
+        run: uv run pytest packages/music_engine/tests -q --cov=music_engine --cov-report=term-missing
+      - name: Golden runner (regression gate)
+        run: uv run pytest packages/music_engine/tests/test_golden.py -q

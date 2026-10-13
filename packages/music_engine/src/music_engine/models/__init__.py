@@ -1,5 +1,6 @@
 """Canonical score models (spec Part 5). All models are versioned."""
 
+from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import (
     KeyContext,
     KeySignature,
@@ -14,7 +15,6 @@ from music_engine.models.score import (
     parse_fraction,
 )
 from music_engine.models.solfa import ConversionResult, SolfaResult
-from music_engine.models.findings import VerificationFinding
 
 __all__ = [
     "ConversionResult",
