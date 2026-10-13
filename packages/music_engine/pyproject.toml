@@ -1,0 +1,22 @@
+[project]
+name = "music-engine"
+version = "0.1.0"
+description = "Pure-Python movable-do sol-fa engine: models, importers, conversion, rendering, deterministic verification"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "pydantic>=2.7,<3",
+    "defusedxml>=0.7",
+]
+
+[project.scripts]
+solfa-cli = "music_engine.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/music_engine"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

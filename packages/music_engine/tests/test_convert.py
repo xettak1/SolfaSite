@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from conftest import measure, score_xml
+from music_engine.exceptions import UnsupportedTheoryError
+from music_engine.models.score import KeyContext
+from music_engine.solfa.convert import ConversionOptions, convert_score
+from music_engine.solfa.profiles import ProfileRegistry
+
+
+def q2(step, octave, dur=1, **kw):
+    from conftest import note
+
+    return note(step, octave, dur, **kw)
+
+
+def _convert(xml: str, tonic: str, mode: str, profile_id="curwen_la_minor_v1", ascii=True):
+    score, _ = _import(xml)
+    context = KeyContext(tonic=tonic, mode=mode, source="user")
+    result = convert_score(score, context, profile_id, ConversionOptions(ascii_marks=ascii))
+    return score, result
+
+
+def _import(xml: str):
+    from music_engine.importers.musicxml import musicxml_to_score
+
+    return musicxml_to_score(xml.encode("utf-8"))
+
+
+def _rows(result, score_part_id="P1"):
+    letters = {r.event_id: r for r in result.results}
+    order = sorted(letters, key=lambda e: int(e.split("-e")[1].split("-")[0]))
+    _ = score_part_id
+    return order, letters
+
+
+C_SCALE = score_xml(
+    "C Scale",
+    [{"name": "Soprano", "measures": [
+        measure([q2("C", 5), q2("D", 5), q2("E", 5), q2("F", 5)]),
+        measure([q2("G", 5), q2("A", 5), q2("B", 5), q2("C", 6)]),
+    ]}],
+)
+
+
+def test_c_major_diatonic_map():
+    score, result = _convert(C_SCALE, "C", "major")
+    order, by_id = _rows(result)
+    got = [by_id[e].letter for e in order]
+    assert got == ["d", "r", "m", "f", "s", "l", "t", "d"]
+    assert [by_id[e].octave_marker for e in order] == ["'", "'", "'", "'", "'", "'", "'", "''"]
+    assert result.findings == [] or not any(
+        f.severity == "error" for f in result.findings
+    )
+
+
+def test_trace_explains_each_note():
+    score, result = _convert(SCORE_G_MAJOR_MARKER, "G", "major") if False else _convert(
+        C_SCALE, "C", "major"
+    )
+    traces = [r.trace for r in result.results]
+    assert all("->" in t for t in traces)
+    assert "diatonic" in traces[0]
+
+
+SCORE_G = score_xml(
+    "G Major",
+    [{"name": "Soprano", "measures": [
+        measure([q2("G", 4), q2("A", 4), q2("B", 4), q2("C", 5)]),
+        measure([q2("D", 5), q2("F", 5, alter=1), q2("G", 5)]),
+    ]}],
+)
+SCORE_G_MAJOR_MARKER = SCORE_G
+
+
+def test_g_major_key_signature_not_a_chromatic():
+    _, result = _convert(SCORE_G, "G", "major")
+    letters = [r.letter for r in result.results]
+    # G A B C | D F# G  ->  s l t d | r t s'  (F# is ti of the key, not a colour)
+    assert letters[:4] == ["s", "l", "t", "d"]
+    assert letters[5] == "t"
+    assert not any(f.code in ("E_DOUBLE_ACCIDENTAL", "E_NO_SYLLABLE") for f in result.findings)
+
+
+def test_lowered_leading_tone_in_g_major_is_te():
+    xml = score_xml(
+        "F Natural in G",
+        [{"name": "Soprano", "measures": [
+            measure([q2("G", 4), q2("F", 4)]),
+        ]}],
+    )
+    _, result = _convert(xml, "G", "major")
+    assert [r.letter for r in result.results] == ["s", "te"]
+    _ = None
+
+
+def test_enharmonics_csharp_vs_dflat_in_c_major():
+    xml = score_xml(
+        "Enharmonic",
+        [{"name": "Soprano", "measures": [
+            measure([q2("C", 5, alter=1), q2("D", 5, alter=-1), q2("E", 5)]),
+        ]}],
+    )
+    _, result = _convert(xml, "C", "major")
+    letters = [r.letter for r in result.results]
+    assert letters == ["di", "ra", "m"]
+    traces = [r.trace for r in result.results]
+    assert "raised" in traces[0] and "lowered" in traces[1]
+
+
+A_MINOR = score_xml(
+    "A Minor",
+    [{"name": "Soprano", "measures": [
+        measure([q2("A", 4), q2("B", 4), q2("C", 5), q2("D", 5)]),
+        measure([q2("E", 5), q2("F", 5), q2("G", 5, alter=1), q2("A", 5)]),
+    ]}],
+)
+
+
+def test_a_minor_la_based_with_raised_seventh():
+    _, result = _convert(A_MINOR, "A", "minor")
+    letters = [r.letter for r in result.results]
+    assert letters == ["l", "t", "d", "r", "m", "f", "si", "l"]
+    assert [r.octave_marker for r in result.results][:4] == ["'", "'", "'", "'"]
+
+
+def test_a_minor_doh_based_profile_uses_me():
+    _, result = _convert(A_MINOR, "A", "minor", profile_id="movable_do_doh_minor_v1")
+    letters = [r.letter for r in result.results]
+    # la becomes 'd'; scale: d t te?? -> A minor in doh-based: d r me fa so le te
+    assert letters == ["d", "r", "me", "fa", "so", "le", "te", "d"]
+
+
+def test_inferred_context_emits_review_finding():
+    from music_engine.importers.musicxml import infer_key_context
+
+    score, _ = _import(A_MINOR)
+    context, _findings = infer_key_context(score)
+    assert context.source in ("explicit", "inferred")
+    result = convert_score(score, context)
+    if context.source == "inferred":
+        assert any(f.code == "R_KEY_INFERRED" for f in result.findings)
+
+
+MODULATION = score_xml(
+    "Modulation",
+    [{"name": "Soprano", "measures": [
+        measure([q2("C", 5), q2("D", 5), q2("E", 5), q2("F", 5)]),
+        # measure 2 changes to one sharp: restate attributes is illegal mid-piece
+        # in our importer layout, so the key change is carried by a new measure set:
+        measure([q2("G", 5), q2("A", 5), q2("B", 5), q2("G", 5)]),
+    ]}],
+)
+
+
+def test_determinism_same_output_twice():
+    score, one = _convert(SCORE_G, "G", "major")
+    repeat = convert_score(score, KeyContext(tonic="G", mode="major", source="user"),
+                           "curwen_la_minor_v1", ConversionOptions(ascii_marks=True))
+    assert one.model_dump_json() == repeat.model_dump_json()
+
+
+def test_unsupported_mode_blocked_at_model_layer():
+    with pytest.raises(ValidationError):
+        KeyContext(tonic="C", mode="lydian", source="user")  # type: ignore[arg-type]
+
+
+def test_empty_score_raises():
+    from music_engine.models.score import Measure, NormalizedScore
+
+    score = NormalizedScore()
+    with pytest.raises(UnsupportedTheoryError):
+        convert_score(score, KeyContext(tonic="C", mode="major", source="user"))
+    del Measure

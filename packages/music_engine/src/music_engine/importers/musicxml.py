@@ -1,0 +1,790 @@
+"""Hardened MusicXML importer.
+
+Security (spec 7.1):
+- Parsing uses ``defusedxml`` (DOCTYPE/entity expansion and external entities rejected).
+- Content is validated by bytes, not extension.
+- Raw size, decompressed size, archive member count are capped (practical DoS
+  protection; see docs/DECISIONS.md on the element-cap note).
+
+Scope (M2): partwise scores; multiple parts/staves/voices; clefs including
+octave-transposing; key/time signatures fixed at the measure level; rests,
+ties, chords, lyrics; pickup bars; backup/forward. Compressed .mxl works.
+Grace notes are skipped with a warning. Transposing parts import at written
+pitch and are flagged (no concert-pitch rewriting).
+"""
+
+from __future__ import annotations
+
+import io
+import zipfile
+from dataclasses import dataclass, field
+from fractions import Fraction
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _pkg_version
+from xml.etree.ElementTree import Element, ParseError  # type: ignore[import-untyped]
+
+from defusedxml import ElementTree as DefusedET
+
+from music_engine.exceptions import ImportError_
+from music_engine.models.findings import VerificationFinding
+from music_engine.models.score import (
+    KeyContext,
+    KeySignature,
+    Measure,
+    MusicEvent,
+    NormalizedScore,
+    Part,
+    TimeSignature,
+    WrittenPitch,
+    format_fraction,
+)
+from music_engine.theory.keys import STEPS
+
+try:  # keep a stable provenance string for whatever install state we are in
+    _ENGINE_VERSION = _pkg_version("music-engine")
+except PackageNotFoundError:  # pragma: no cover
+    _ENGINE_VERSION = "0.0.0+"
+
+IMPORTER_ID = f"musicxml@{_ENGINE_VERSION}"
+MAX_XML_BYTES = 25 * 1024 * 1024
+MAX_MXL_MEMBERS = 64
+MAX_DECOMPRESSED_BYTES = 100 * 1024 * 1024
+
+_ACCIDENTAL_ALTER: dict[str, int] = {
+    "sharp": 1,
+    "natural": 0,
+    "flat": -1,
+    "double-sharp": 2,
+    "sharp-sharp": 2,
+    "flat-flat": -2,
+    "natural-sharp": 1,
+    "natural-flat": -1,
+}
+
+# Role assignment by part label for straightforward 4-part scores.
+_ROLE_KEYWORDS: list[tuple[str, str]] = [
+    ("soprano", "S"),
+    ("alto", "A"),
+    ("coro alto", "A"),
+    ("tenor", "T"),
+    ("bass", "B"),
+    ("basso", "B"),
+]
+
+
+@dataclass
+class _AttrState:
+    divisions: Fraction = Fraction(1, 1)
+    key_signature: KeySignature | None = None
+    time_signature: TimeSignature | None = None
+    clef_by_staff: dict[int, str] = field(default_factory=dict)
+    octave_shift_by_staff: dict[int, int] = field(default_factory=dict)
+
+
+@dataclass
+class _MeasureRecord:
+    label: str
+    start: Fraction
+    length: Fraction
+    is_pickup: bool
+    key_signature: KeySignature | None
+    time_signature: TimeSignature | None
+
+
+def _text(el: Element, path: str) -> str:
+    child = el.find(path)
+    return (child.text or "").strip() if child is not None else ""
+
+
+def _int(el: Element, path: str, default: int | None = None) -> int:
+    child = el.find(path)
+    if child is None or (child.text or "").strip() == "":
+        if default is None:
+            raise ImportError_("missing required integer element <{0}>".format(path))
+        return default
+    try:
+        return int((child.text or "").strip())
+    except ValueError as exc:
+        raise ImportError_(f"non-integer content for <{path}>: {(child.text or '').strip()!r}") from exc
+
+
+def _parse_xml_root(raw: bytes, origin: str) -> Element:
+    if len(raw) > MAX_XML_BYTES:
+        raise ImportError_(f"{origin}: file exceeds the {MAX_XML_BYTES // (1024 * 1024)} MB cap")
+    try:
+        root = DefusedET.parse(io.BytesIO(raw)).getroot()
+    except ParseError as exc:
+        raise ImportError_(f"{origin}: invalid XML: {exc}") from exc
+    if root.tag != "score-partwise":
+        raise ImportError_(
+            f"{origin}: unsupported root element <{root.tag}>; only "
+            "<score-partwise> MusicXML is supported in M2"
+        )
+    return root
+
+
+def _extract_mxl(raw: bytes, origin: str) -> bytes:
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw))
+    except (zipfile.BadZipFile, zipfile.LargeZipFile) as exc:
+        raise ImportError_(f"{origin}: cannot open compressed .mxl: {exc}") from exc
+    members = zf.infolist()
+    if len(members) > MAX_MXL_MEMBERS:
+        raise ImportError_(f"{origin}: .mxl has too many members ({len(members)})")
+    total = sum(m.file_size for m in members if not m.is_dir())
+    if total > MAX_DECOMPRESSED_BYTES:
+        raise ImportError_(
+            f"{origin}: .mxl total decompressed size {total} exceeds the cap "
+            f"({MAX_DECOMPRESSED_BYTES} bytes); possible zip bomb"
+        )
+    rootfile: str | None = None
+    container = zf.read("META-INF/container.xml") if "META-INF/container.xml" in zf.namelist() else None
+    if container is not None:
+        croot = _parse_xml_root(container, f"{origin}/META-INF/container.xml")
+        for rf in croot.iter("rootfile"):
+            ph = rf.get("full-path")
+            if ph:
+                rootfile = ph
+                break
+    if rootfile is None:
+        candidates = [
+            m
+            for m in members
+            if not m.is_dir()
+            and not m.filename.lower().startswith("meta-inf/")
+            and m.filename.lower().endswith((".xml", ".musicxml"))
+        ]
+        rootfile = max(candidates, key=lambda m: m.file_size).filename if candidates else None
+    if rootfile is None:
+        raise ImportError_(f"{origin}: .mxl contains no MusicXML part")
+    return zf.read(rootfile)
+
+
+def _clef_string(sign: str, line: str, octave_change: int) -> str:
+    base = f"{sign}-{line}" if line else sign
+    if octave_change:
+        return f"{base}(oct {octave_change:+d})"
+    return base
+
+
+def _apply_attributes(attributes_el: Element, state: _AttrState, origin: str) -> None:
+    for child in attributes_el:
+        if child.tag == "divisions":
+            text = (child.text or "").strip()
+            try:
+                value = Fraction(int(text), 1)
+            except (ValueError, ZeroDivisionError) as exc:
+                raise ImportError_(f"{origin}: invalid divisions {text!r}") from exc
+            if value <= 0:
+                raise ImportError_(f"{origin}: divisions must be positive, got {text!r}")
+            state.divisions = value
+        elif child.tag == "key":
+            fifths = _int(child, "fifths", default=0)
+            mode_text = _text(child, "mode") or None
+            state.key_signature = KeySignature(fifths=fifths, mode=mode_text)
+        elif child.tag == "time":
+            state.time_signature = TimeSignature(
+                numerator=_int(child, "beats"), denominator=_int(child, "beat-type")
+            )
+        elif child.tag == "clef":
+            staff_num = int(child.get("number") or 1)
+            sign = _text(child, "sign")
+            line = _text(child, "line")
+            try:
+                oct_change = _int(child, "clef-octave-change", default=0)
+            except ImportError_:
+                oct_change = 0
+            state.clef_by_staff[staff_num] = _clef_string(sign, line, oct_change)
+            state.octave_shift_by_staff[staff_num] = oct_change if oct_change in (-1, 1) else 0
+        elif child.tag == "transpose":
+            pass  # handled by the caller (part-level warning)
+
+
+def _transpose_total(attributes_el: Element) -> int:
+    child = attributes_el.find("transpose")
+    if child is None:
+        return 0
+    try:
+        return _int(child, "chromatic", default=0)
+    except ImportError_:
+        return 0
+
+
+def _tie_state(note_el: Element) -> str:
+    ties = {t.get("type") for t in note_el.findall("tie")}
+    if ties == {"start", "stop"}:
+        return "continue"
+    if "start" in ties:
+        return "start"
+    if "stop" in ties:
+        return "stop"
+    return "none"
+
+
+def _lyric(note_el: Element) -> tuple[str | None, str | None]:
+    lyric = note_el.find("lyric")
+    if lyric is None:
+        return None, None
+    text_el = lyric.find("text")
+    text = (text_el.text or "").strip() if text_el is not None else ""
+    syllabic_el = lyric.find("syllabic")
+    syllabic = (syllabic_el.text or "").strip() if syllabic_el is not None else None
+    if syllabic not in ("single", "begin", "middle", "end"):
+        syllabic = None
+    return (text or None), syllabic
+
+
+@dataclass
+class _PartWalk:
+    """Everything the walker produces for one MusicXML part."""
+
+    part_id: str
+    label: str
+    records: list[_MeasureRecord] = field(default_factory=list)
+    events_by_measure: dict[str, list[MusicEvent]] = field(default_factory=dict)
+    clef_by_staff: dict[int, str] = field(default_factory=dict)
+    octave_shift_by_staff: dict[int, int] = field(default_factory=dict)
+    transpose_semitones: int = 0
+    grace_skipped: int = 0
+
+
+def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
+    pid = part_el.get("id") or label
+    walk = _PartWalk(part_id=pid, label=label)
+    state = _AttrState()
+    measure_start = Fraction(0, 1)
+
+    measure_els = part_el.findall("measure")
+    if not measure_els:
+        raise ImportError_(f"part {pid!r}: contains no measures")
+
+    for m_index, measure_el in enumerate(measure_els, start=1):
+        label_m = measure_el.get("number") or str(m_index)
+        m_key: tuple[str, str] = (import_fp, label_m)
+        _ = m_key
+
+        bar_accidentals: dict[tuple[int, str, int], int] = {}
+        cursors: dict[tuple[str, int], Fraction] = {}
+        last_onset: dict[tuple[str, int], Fraction] = {}
+        cursor_max = Fraction(0, 1)
+
+        attrs_in_measure = measure_el.findall("attributes")
+        if attrs_in_measure:
+            _apply_attributes(attrs_in_measure[0], state, f"part {pid!r} measure {label_m}")
+            for extra in attrs_in_measure[1:]:
+                probe = _AttrState(
+                    divisions=state.divisions,
+                    key_signature=state.key_signature,
+                    time_signature=state.time_signature,
+                )
+                _apply_attributes(extra, probe, f"part {pid!r} measure {label_m}")
+                if probe.key_signature != state.key_signature or probe.time_signature != state.time_signature:
+                    raise ImportError_(
+                        f"part {pid!r} measure {label_m!r}: mid-measure key/time change "
+                        "is not supported by this importer (restate it at a measure start)"
+                    )
+            walk.transpose_semitones = max(walk.transpose_semitones, _transpose_total(attrs_in_measure[0]))
+
+        events_here: list[MusicEvent] = []
+
+        def _get_cursor(voice: str, staff: int) -> Fraction:
+            key = (voice, staff)
+            return cursors.get(key, Fraction(0, 1))
+
+        for child in measure_el:
+            if child.tag == "backup":
+                step = Fraction(_int(child, "duration"), state.divisions)
+                for key in list(cursors):
+                    cursors[key] -= step
+            elif child.tag == "forward":
+                step = Fraction(_int(child, "duration"), state.divisions)
+                voice = _text(child, "voice") or ""
+                staff = _int(child, "staff", default=1)
+                key = (voice, staff)
+                cursors[key] = cursors.get(key, Fraction(0, 1)) + step
+            elif child.tag == "note":
+                is_chord = child.find("chord") is not None
+                if child.find("grace") is not None:
+                    walk.grace_skipped += 1
+                    continue
+                voice = _text(child, "voice") or ""
+                staff = _int(child, "staff", default=1)
+                key = (voice, staff)
+                duration = Fraction(_int(child, "duration"), state.divisions)
+                if duration <= 0:
+                    raise ImportError_(
+                        f"part {pid!r} measure {label_m!r}: non-positive duration"
+                    )
+                if is_chord:
+                    onset_local = last_onset.get(key, Fraction(0, 1))
+                else:
+                    onset_local = _get_cursor(voice, staff)
+                    last_onset[key] = onset_local
+                    cursors[key] = onset_local + duration
+                cursor_max = max(cursor_max, onset_local + duration)
+                onset = measure_start + onset_local
+                event_id = f"{pid}-e{m_index}-{len(events_here) + 1}"
+
+                pitch: WrittenPitch | None = None
+                kind = "note"
+                if child.find("rest") is not None:
+                    kind = "rest"
+                else:
+                    pstep = _text(child, "pitch/step").upper()
+                    if pstep not in STEPS:
+                        raise ImportError_(
+                            f"part {pid!r} measure {label_m!r}: invalid pitch step {pstep!r}"
+                        )
+                    octave = _int(child, "pitch/octave", default=0)
+                    alter = _resolve_alter(child, pstep, octave, staff, bar_accidentals, label_m, pid)
+                    shift = state.octave_shift_by_staff.get(staff, 0)
+                    pitch = WrittenPitch(
+                        step=pstep, alter=alter, octave=octave, sounding_octave_shift=shift
+                    )
+                lyric_text, lyric_syllabic = _lyric(child)
+                events_here.append(
+                    MusicEvent(
+                        event_id=event_id,
+                        part_id=pid,
+                        measure_id=f"{pid}#m{m_index}",
+                        onset=format_fraction(onset),
+                        duration=format_fraction(duration),
+                        kind=kind,  # type: ignore[arg-type]
+                        pitch=pitch,
+                        tie=_tie_state(child),
+                        lyric=lyric_text,
+                        lyric_syllabic=None if lyric_syllabic is None else lyric_syllabic,  # type: ignore[arg-type]
+                        voice_id=voice or None,
+                        source_staff=staff,
+                    )
+                )
+            elif child.tag == "harmony" or child.tag == "print" or child.tag == "direction":
+                continue
+
+        clean_label = (
+            label_m
+            if all(ch.isdigit() or (ch == "-" or ch == "X") for ch in label_m)
+            else f"m{m_index}"
+        )
+        length = cursor_max
+        implicit = (measure_el.get("implicit") or "no") == "yes"
+        if state.time_signature is not None and not implicit and m_index == 1:
+            expected = Fraction(4 * state.time_signature.numerator, state.time_signature.denominator)
+            if length < expected and length > 0:
+                implicit = True  # anacrusis inferred when the first bar is under-full
+        walk.records.append(
+            _MeasureRecord(
+                label=clean_label,
+                start=measure_start,
+                length=length,
+                is_pickup=implicit,
+                key_signature=state.key_signature,
+                time_signature=state.time_signature,
+            )
+        )
+        walk.events_by_measure[clean_label] = events_here
+        measure_start += length
+
+    # Clef state might be set after the first measure if attributes appear later;
+    # merge whatever was collected so roles can use it.
+    walk.clef_by_staff = dict(state.clef_by_staff)
+    walk.octave_shift_by_staff = dict(dict(state.octave_shift_by_staff))
+    return walk
+
+
+def _resolve_alter(
+    note_el: Element,
+    step: str,
+    octave: int,
+    staff: int,
+    bar_accidentals: dict[tuple[int, str, int], int],
+    measure_label: str,
+    pid: str,
+) -> int:
+    alter_el = note_el.find("pitch/alter")
+    if alter_el is not None and (alter_el.text or "").strip():
+        try:
+            return int((alter_el.text or "").strip())
+        except ValueError as exc:
+            raise ImportError_(
+                f"part {pid!r} measure {measure_label!r}: invalid alter text "
+                f"{(alter_el.text or '').strip()!r}"
+            ) from exc
+    acc = note_el.find("accidental")
+    if acc is not None:
+        sign = (acc.text or "").strip() or (acc.get("type") or "")
+        if not sign:
+            return 0
+        if sign not in _ACCIDENTAL_ALTER:
+            raise ImportError_(
+                f"part {pid!r} measure {measure_label!r}: unsupported accidental {sign!r}"
+            )
+        alter = _ACCIDENTAL_ALTER[sign]
+        bar_accidentals[(staff, step, octave)] = alter
+        return alter
+    # No alter and no accidental: bar-scope inheritance within the same octave.
+    return bar_accidentals.get((staff, step, octave), 0)
+
+
+def _role_from_label(label: str) -> str | None:
+    low = label.lower()
+    for keyword, role in _ROLE_KEYWORDS:
+        if keyword in low:
+            return role
+    return None
+
+
+def _avg_pitch(events: list[MusicEvent]) -> Fraction | None:
+    pitches = [
+        Fraction(e.pitch.sounding_midi, 1) for e in events if e.kind == "note" and e.pitch is not None
+    ]
+    if not pitches:
+        return None
+    total = sum(pitches, Fraction(0))
+    return total / len(pitches)
+
+
+def _separate_voices_and_roles(
+    score: NormalizedScore,
+    walks: list[_PartWalk],
+    findings: list[VerificationFinding],
+) -> None:
+    """Assign voice roles and split multi-voice parts into virtual parts (7.1)."""
+    role_sequence: list[str] = ["S", "A", "T", "B"]
+
+    # Case A: a part with multiple voices/staves is split
+    # (2-staff piano-style SATB, per MusicXML <voice> elements).
+    new_parts: list[Part] = []
+    for walk in walks:
+        pid = walk.part_id
+        voice_keys: set[tuple[str, int]] = set()
+        for events in walk.events_by_measure.values():
+            for e in events:
+                voice_keys.add((e.voice_id or "", e.source_staff or 1))
+        if len(voice_keys) <= 1:
+            # single-voice part (voice text like "1" still counts): keep the
+            # original part id and let the score-part name decide the role.
+            role = _role_from_label(walk.label)
+            part = Part(
+                part_id=pid,
+                label=walk.label,
+                voice_role=role if role in ("S", "A", "T", "B") else "unknown",  # type: ignore
+                voice_role_source="explicit" if role else "inferred",
+            )
+            part.clef = walk.clef_by_staff.get(1, "") or (next(iter(walk.clef_by_staff.values()), "") if walk.clef_by_staff else "")
+            new_parts.append(part)
+            continue
+
+        # Collect events per voice-key with the register used for role choice.
+        by_key: dict[tuple[str, int], list[MusicEvent]] = {k: [] for k in voice_keys}
+        for events in walk.events_by_measure.values():
+            for e in events:
+                by_key[(e.voice_id or "", e.source_staff or 1)].append(e)
+
+        staves = sorted({k[1] for k in voice_keys})
+        key_order: list[tuple[str, int]] = list(voice_keys)
+        # Deterministic order: staff-major, then by average pitch, descending.
+        def _sort_key(k: tuple[str, int]) -> tuple[int, float]:
+            avg = _avg_pitch(by_key[k])
+            return (k[1], -(float(avg) if avg is not None else 0.0))
+
+        key_order.sort(key=_sort_key)
+
+        roles_for_staves: dict[int, list[str]] = {}
+        if len(staves) >= 2:
+            roles_for_staves[staves[0]] = ["S", "A"]
+            roles_for_staves[staves[1]] = ["T", "B"]
+        else:
+            roles_for_staves[staves[0]] = list(role_sequence)
+
+        used: set[str] = set()
+        assigned: list[tuple[tuple[str, int], str]] = []
+        for key in key_order:
+            staff = key[1]
+            pool = roles_for_staves.get(staff, list(role_sequence))
+            role = next((r for r in pool if r not in used), None)
+            if role is None:
+                assigned.append((key, "unknown"))
+                findings.append(
+                    VerificationFinding(
+                        code="W_EXTRA_VOICE",
+                        severity="review",
+                        message=(
+                            f"Part {pid!r} has more voices than SATB slots allow "
+                            "(voice {!r} on staff {}); it is imported, unassigned.".format(
+                                key[0] or "?", key[1]
+                            )
+                        ),
+                        affected=[pid],
+                        origin="deterministic",
+                    )
+                )
+            else:
+                used.add(role)
+                assigned.append((key, role))
+
+        for idx, (key, role) in enumerate(assigned, start=1):
+            pseudo_id = pid if (len(assigned) == 1 and key[0] == "") else f"{pid}-v{idx}"
+            label_text = walk.label if len(assigned) == 1 else f"{walk.label} (voice {key[0] or idx})"
+            new_parts.append(
+                Part(
+                    part_id=pseudo_id,
+                    label=label_text,
+                    voice_role=role if role in ("S", "A", "T", "B") else "unknown",  # type: ignore
+                    voice_role_source="inferred",
+                    clef=walk.clef_by_staff.get(key[1], "") or walk.clef_by_staff.get(1, ""),
+                    staff_index=key[1],
+                )
+            )
+            # Re-point the events.
+            for events in walk.events_by_measure.values():
+                for e in events:
+                    if (e.voice_id or "", e.source_staff or 1) == key:
+                        e.part_id = pseudo_id
+    score.parts = new_parts
+
+    # Case B: fill any remaining 'unknown' roles in a 4-part score by document order.
+    if len(score.parts) == 4:
+        unresolved = [p for p in score.parts if p.voice_role == "unknown"]
+        if len(unresolved) == len(score.parts):
+            # Only infer blindly when no label hinted at a role.
+            for part, role in zip(score.parts, role_sequence, strict=True):
+                part.voice_role = role  # type: ignore
+                part.voice_role_source = "inferred"
+            findings.append(
+                VerificationFinding(
+                    code="R_VOICE_ORDER_GUESS",
+                    severity="review",
+                    message=(
+                        "SATB roles were assigned by document order (S, A, T, B). "
+                        "Confirm the assignment in the voice-assignment panel."
+                    ),
+                    origin="deterministic",
+                )
+            )
+
+    # Unknown role(s) always become a review item the user must confirm.
+    remaining_unknown = [p for p in score.parts if p.voice_role == "unknown"]
+    if remaining_unknown:
+        findings.append(
+            VerificationFinding(
+                code="R_VOICE_UNASSIGNED",
+                severity="review",
+                message="Parts {0} need SATB assignment; confirm in the voice-assignment panel.".format(
+                    [p.part_id for p in remaining_unknown]
+                ),
+                affected=[p.part_id for p in remaining_unknown],
+                origin="deterministic",
+            )
+        )
+
+
+def _all_events(walk: _PartWalk) -> list[MusicEvent]:
+    out: list[MusicEvent] = []
+    for events in walk.events_by_measure.values():
+        out.extend(events)
+    return out
+
+
+def _merge_measures(
+    walks: list[_PartWalk],
+) -> tuple[list[Measure], list[VerificationFinding]]:
+    findings: list[VerificationFinding] = []
+    base = walks[0]
+    if len({len(w.records) for w in walks}) != 1:
+        counts = {w.part_id: len(w.records) for w in walks}
+        raise ImportError_(
+            f"parts disagree on measure count: {counts}; SATB rendering requires aligned bars"
+        )
+    measures: list[Measure] = []
+    for idx, base_record in enumerate(base.records):
+        label = base_record.label
+        start = base_record.start
+        length = base_record.length
+        for other in walks[1:]:
+            rec = other.records[idx]
+            if rec.start != start or rec.length != length:
+                findings.append(
+                    VerificationFinding(
+                        code="E_MEASURE_GRID_MISMATCH",
+                        severity="error",
+                        message=(
+                            f"measure {label!r}: part {other.part_id!r} spans "
+                            f"{rec.length} quarters from {rec.start}, part {base.part_id!r} "
+                            f"spans {length} from {start}"
+                        ),
+                        affected=[label, other.part_id, base.part_id],
+                        origin="deterministic",
+                    )
+                )
+        key_sig = base_record.key_signature
+        time_sig = base_record.time_signature
+        for other in walks[1:]:
+            rec = other.records[idx]
+            if key_sig is None:
+                key_sig = rec.key_signature
+            if time_sig is None:
+                time_sig = rec.time_signature
+        events: list[MusicEvent] = []
+        repeat_start = False
+        repeat_end = False
+        for w in walks:
+            events.extend(w.events_by_measure.get(label, []))
+        events.sort(key=lambda e: (e.onset_f, e.part_id))
+        measures.append(
+            Measure(
+                measure_id=label,
+                number=_safe_int(label),
+                label=label,
+                time_signature=time_sig,
+                key_signature=key_sig,
+                is_pickup=any(w.records[idx].is_pickup for w in walks),
+                repeat_start=repeat_start,
+                repeat_end=repeat_end,
+                start_offset=format_fraction(start),
+                events=events,
+            )
+        )
+    return measures, findings
+
+
+def _safe_int(text: str) -> int | None:
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def musicxml_to_score(
+    raw: bytes, origin: str = "<bytes>"
+) -> tuple[NormalizedScore, list[VerificationFinding]]:
+    """Import MusicXML bytes into a typed NormalizedScore plus importer findings.
+
+    Raises :class:`music_engine.exceptions.ImportError_` with file/location
+    context on any structural problem. Findings cover warnings the importer
+    itself generates (skipped grace notes, transposing parts, guessed roles).
+    """
+    if raw[:2] == b"PK":
+        raw = _extract_mxl(raw, origin)
+    root = _parse_xml_root(raw, origin)
+
+    part_els = root.findall("part")
+    if not part_els:
+        raise ImportError_(f"{origin}: score contains no <part> elements")
+
+    labels: dict[str, str] = {}
+    part_list = root.find("part-list")
+    if part_list is not None:
+        for sp in part_list.iter("score-part"):
+            pid = sp.get("id")
+            if pid:
+                labels[pid] = _text(sp, "part-name") or f"Part {pid}"
+
+    title = _text(root, "movement-title") or None
+
+    walks: list[_PartWalk] = []
+    findings: list[VerificationFinding] = []
+    for idx, part_el in enumerate(part_els, start=1):
+        pid_named = part_el.get("id") or f"P{idx}"
+        walk = _walk_part(part_el, labels.get(pid_named, f"Part {idx}"), IMPORTER_ID)
+        walks.append(walk)
+        if walk.grace_skipped:
+            findings.append(
+                VerificationFinding(
+                    code="W_GRACE_NOTES_SKIPPED",
+                    severity="warning",
+                    message=(
+                        f"{walk.grace_skipped} grace note(s) in part {pid_named!r} were "
+                        "skipped by the importer."
+                    ),
+                    affected=[pid_named],
+                    origin="deterministic",
+                )
+            )
+        if walk.transpose_semitones != 0:
+            findings.append(
+                VerificationFinding(
+                    code="W_TRANSPOSING_PART",
+                    severity="warning",
+                    message=(
+                        f"Part {pid_named!r} declares instrument transposition "
+                        f"({walk.transpose_semitones:+d} semitones). The engine converts "
+                        "*written* pitch; the part is not a concert-pitch vocal line."
+                    ),
+                    affected=[pid_named],
+                    origin="deterministic",
+                )
+            )
+
+    measures, grid_findings = _merge_measures(walks)
+    findings.extend(grid_findings)
+
+    score = NormalizedScore(movement_title=title, parts=[], measures=measures)
+    _separate_voices_and_roles(score, walks, findings)
+
+    if not score.measures:
+        raise ImportError_(f"{origin}: no measures could be imported")
+    return score, findings
+
+
+def infer_key_context(score: NormalizedScore) -> tuple[KeyContext, list[VerificationFinding]]:
+    """Infer tonic/mode from the first key signature.
+
+    - If the MusicXML <mode> is present, the context is 'explicit' (from the file).
+    - If only the signature is known, candidates are the relative major/minor pair
+      and the context is 'inferred'; the UI must confirm.
+    """
+    sigs = [m.key_signature for m in score.measures if m.key_signature is not None]
+    if not sigs:
+        return (
+            KeyContext(tonic="C", mode="major", source="inferred"),
+            [
+                VerificationFinding(
+                    code="R_NO_KEY_SIGNATURE",
+                    severity="review",
+                    message="No key signature in the score; tonic/mode must be confirmed by the user.",
+                    origin="deterministic",
+                )
+            ],
+        )
+    first = sigs[0]
+    from music_engine.theory.keys import tonic_for
+
+    findings: list[VerificationFinding] = []
+    if first.mode in ("major", "minor"):
+        tonic = tonic_for(first.fifths, first.mode)
+        context = KeyContext(tonic=tonic.name(), mode=first.mode, source="explicit")  # type: ignore[arg-type]
+    else:
+        major = tonic_for(first.fifths, "major")
+        minor = tonic_for(first.fifths, "minor")
+        context = KeyContext(
+            tonic=major.name(),
+            mode="major",  # type: ignore[arg-type]
+            source="inferred",
+            candidates=[
+                {"tonic": major.name(), "mode": "major"},
+                {"tonic": minor.name(), "mode": "minor"},
+            ],
+        )
+        findings.append(
+            VerificationFinding(
+                code="R_MODE_AMBIGUOUS",
+                severity="review",
+                message=(
+                    f"Key of {first.fifths} fifths without a stated mode: candidates are "
+                    f"{major.name()} major or {minor.name()} minor. Confirm tonic and mode."
+                ),
+                origin="deterministic",
+            )
+        )
+
+    if len({(s.fifths, s.mode) for s in sigs}) > 1:
+        findings.append(
+            VerificationFinding(
+                code="R_KEY_CHANGE",
+                severity="review",
+                message="The score changes key signature mid-piece; key-change markers will be emitted.",
+                origin="deterministic",
+            )
+        )
+    return context, findings

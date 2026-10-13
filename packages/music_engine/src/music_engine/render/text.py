@@ -1,0 +1,205 @@
+"""Plain-text SATB sol-fa renderer.
+
+Punctuation comes from the convention profile: ``|`` bars, ``:`` beats,
+``.`` half-beats, ``-`` held notes, blank cells for rests. The syllables and
+octave marks come from the ConversionResult; the renderer only lays them out
+on the SATB beat grid. A gap with no event at all renders as ``?`` and raises
+a finding (uncertainty is surfaced, never silently smoothed).
+"""
+
+from __future__ import annotations
+
+from fractions import Fraction
+
+from music_engine.models.findings import VerificationFinding
+from music_engine.models.score import Measure, NormalizedScore, TimeSignature
+from music_engine.models.solfa import ConversionResult
+from music_engine.solfa.profiles import ConventionProfile
+
+_ROLE_ORDER = ("S", "A", "T", "B")
+
+
+def beat_length(ts: TimeSignature | None) -> Fraction:
+    """The length of one *beat* in quarters for the given time signature."""
+    if ts is None:
+        return Fraction(1)
+    if ts.denominator == 8 and ts.numerator % 3 == 0:
+        return Fraction(3, 2)  # compound meter: dotted-quarter beat
+    if ts.denominator in (2, 4):
+        return Fraction(1)
+    if ts.denominator == 8:
+        return Fraction(1, 2)
+    if ts.denominator == 16:
+        return Fraction(1, 4)
+    return Fraction(1)
+
+
+def render_measure_cells(
+    measure: Measure,
+    part_id: str,
+    conversion: ConversionResult,
+    profile: ConventionProfile,
+    ascii_mode: bool,
+) -> tuple[list[str], list[VerificationFinding]]:
+    """Render one measure for one part into beat cells (with sub-cells dotted in)."""
+    by_event = {r.event_id: r for r in conversion.results}
+    events = [e for e in measure.events if e.part_id == part_id]
+    findings: list[VerificationFinding] = []
+    cells: list[str] = []
+
+    start = measure.start_offset_f
+    ts = measure.time_signature
+    blen = beat_length(ts)
+    length = measure.total_length_f
+    if events:
+        content_extent = max(e.onset_f + e.duration_f for e in events) - start
+        if content_extent > 0:
+            # Pickup bars (and any under-full bar) render only the real grid.
+            length = min(length, content_extent) if length is not None else content_extent
+    if length is None:
+        return [], findings
+    if length <= 0:
+        return [], findings
+
+    n_beats = int((length + blen - Fraction(1, 64)) // blen)
+    covered_to = start
+
+    for beat_index in range(n_beats):
+        beat_start = start + blen * beat_index
+        beat_end = beat_start + blen
+        window = [e for e in events if e.onset_f < beat_end and e.onset_f + e.duration_f > beat_start]
+        if not window:
+            cells.append("?")
+            findings.append(
+                VerificationFinding(
+                    code="W_RENDER_GAP",
+                    severity="review",
+                    message=(
+                        f"measure {measure.measure_id!r}: part {part_id!r} has no event "
+                        f"covering beat {beat_index + 1}; render shows '?'. Add a rest "
+                        "or note in a correction."
+                    ),
+                    affected=[measure.measure_id, part_id],
+                    origin="deterministic",
+                )
+            )
+            covered_to = max(covered_to, beat_end)
+            continue
+
+        starts_here = [e for e in window if e.onset_f >= beat_start]
+        if len(window) == 1 and window[0].onset_f == beat_start and window[0].duration_f >= blen:
+            event = window[0]
+            result = by_event.get(event.event_id)
+            if result is None:
+                cells.append("?")
+                continue
+            if event.tie in ("stop", "continue"):
+                cells.append(profile.hold_symbol)
+            else:
+                if event.kind == "rest":
+                    cells.append(profile.rest_symbol if options_rest(profile) else "")
+                else:
+                    cells.append(_syl_text(result, profile, ascii_mode))
+            covered_to = max(covered_to, beat_end)
+            continue
+
+        # Sub-divided beat: lay the smallest common grid out across the window.
+        min_dur = min(e.duration_f for e in window if e.duration_f >= 0) or blen
+        n_sub = max(1, int(blen / min_dur)) if blen >= min_dur else 1
+        n_sub = min(n_sub, 4)
+        sub_len = blen / n_sub
+        sub_cells: list[str] = []
+        for sub in range(n_sub):
+            win_start = beat_start + sub_len * sub
+            covering = [
+                e for e in window if e.onset_f <= win_start and e.onset_f + e.duration_f > win_start
+            ]
+            if not covering:
+                sub_cells.append("")
+                continue
+            event = min(covering, key=lambda e: e.onset_f)
+            if event.tie in ("stop", "continue") and event.onset_f <= beat_start:
+                sub_cells.append(profile.hold_symbol)
+                continue
+            if event.onset_f < beat_start:
+                sub_cells.append(profile.hold_symbol)
+                continue
+            result = by_event.get(event.event_id)
+            if result is None or result.syllable is None:
+                if result is not None and result.syllable is None and event.kind == "rest":
+                    sub_cells.append(profile.rest_symbol if options_rest(profile) else "")
+                else:
+                    sub_cells.append("?")
+                    findings.append(
+                        VerificationFinding(
+                            code="W_RENDER_NO_RESULT",
+                            severity="review",
+                            message=(
+                                f"event {event.event_id!r} has no sol-fa result to render."
+                            ),
+                            affected=[event.event_id],
+                            origin="deterministic",
+                        )
+                    )
+                continue
+            sub_cells.append(_syl_text(result, profile, ascii_mode))
+        cells.append(profile.half_beat_separator.join(sub_cells))
+
+    del covered_to
+    return cells, findings
+
+
+def options_rest(profile: ConventionProfile) -> bool:
+    del profile
+    return False
+
+
+def _syl_text(result: object, profile: ConventionProfile, ascii_mode: bool) -> str:  # type: ignore[type-arg]
+    from music_engine.models.solfa import SolfaResult
+
+    assert isinstance(result, SolfaResult)
+    marker = result.octave_marker
+    if result.letter:
+        text = result.letter
+    else:
+        text = result.syllable or ""
+    _ = profile, ascii_mode  # marker text is already rendered per options at conversion time
+    return f"{text}{marker}"
+
+
+def render_score_text(
+    score: NormalizedScore,
+    conversion: ConversionResult,
+    profile: ConventionProfile,
+    ascii_mode: bool = False,
+) -> tuple[str, list[VerificationFinding]]:
+    """Full SATB text layout: one line per voice, measures separated by bars."""
+    findings: list[VerificationFinding] = []
+    roles: dict[str, str] = {p.part_id: p.voice_role for p in score.parts}
+    lines: list[str] = []
+
+    bar = profile.bar_symbol
+    beat_sep = profile.beat_separator
+
+    keys = list(roles)
+    keys.sort(key=lambda pid: (_ROLE_ORDER.index(roles[pid]) if roles[pid] in _ROLE_ORDER else 4, pid))
+
+    for part_id in keys:
+        measure_texts: list[str] = []
+        for measure in score.measures:
+            cells, cell_findings = render_measure_cells(
+                measure, part_id, conversion, profile, ascii_mode
+            )
+            findings.extend(cell_findings)
+            measure_texts.append(f" {beat_sep.join(cells)} ")
+        role_label = roles[part_id] if roles[part_id] in _ROLE_ORDER else "?"
+        lines.append(f"{role_label}: {'|'.join(measure_texts).strip()}")
+
+    if conversion.key_changes:
+        change_texts = [
+            f"bar {change['measure_id']}: {change['marker']}"
+            for change in conversion.key_changes
+        ]
+        lines.insert(0, f"key changes: {'; '.join(change_texts)}")
+
+    return "\n".join(lines), findings
