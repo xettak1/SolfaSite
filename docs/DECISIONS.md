@@ -45,3 +45,9 @@
 ## D10. ruff line-length = 120
 
 - Importer finding messages (user-visible sentences) read better on one line; 120 keeps them within limits without `# noqa`.
+
+## D11. Compose MinIO image: `bitnamilegacy/minio:latest` (Docker verification update)
+
+- **Decision:** `docker-compose.yml` uses `bitnamilegacy/minio:latest` with `user: root`, not the plan's Appendix D `minio/minio`.
+- **Reason:** MinIO removed its Docker Hub images in 2025 (`minio/minio` pulls fail with "pull access denied"), and anonymous pulls from `quay.io/minio/minio` returned 401 in this environment. `bitnamilegacy/minio` is the last free Bitnami build and keeps the `MINIO_ROOT_*` env contract; `user: root` is required so it can write the root-owned named volume. Dev-only stack; revisit the tag choice at M5.
+- **Verification:** `docker compose up -d` brings up postgres, redis, and minio all `(healthy)` — Docker Desktop 29.8.2.

@@ -28,7 +28,11 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio
+    # MinIO removed its Docker Hub images (2025); bitnamilegacy carries the last
+    # free Bitnami build. Environment variables match MINIO_ROOT_* convention.
+    image: bitnamilegacy/minio:latest
+    # named volume is root-owned; upstream image defaults to a non-root user
+    user: root
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin

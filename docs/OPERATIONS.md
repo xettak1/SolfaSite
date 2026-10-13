@@ -26,9 +26,15 @@ uv run solfa-cli convert golden/musicxml/g10_tenor_clef_transposition.musicxml -
 
 ## Environment limitations in this workspace (recorded, per working rule 8)
 
-- **Docker is not available in this environment**, so `docker compose up postgres redis minio`
-  could NOT be verified locally. The Compose file matches Appendix D of the plan;
-  verify on a machine with Docker before M5 (M1's "done when" clause lists it).
+- **Docker verified (updated 2026-10-13)**: Docker Desktop 29.8.2 runs in this
+  environment and `docker compose up -d` brings up postgres (healthy),
+  redis (healthy) and minio (healthy). Notes:
+  - `docker.exe` was not on PATH initially; Docker Desktop had to be started.
+  - `minio/minio` no longer exists on Docker Hub (MinIO removed its images in
+    2025) and anonymous pulls from quay.io returned 401 here, so the Compose
+    file uses `bitnamilegacy/minio:latest` (with `user: root` for the named
+    volume). This deviates from the plan's Appendix D image tag — recorded in
+    docs/DECISIONS.md.
 - pnpm was installed via npm corepack-enabling fallback (`npm i -g pnpm`); the Node
   workspace root is not needed for M1/M2 (frontend starts at M6) and package.json
   for pnpm workspaces is deferred to M6 rather than half-scaffolded now.
