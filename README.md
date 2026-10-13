@@ -17,7 +17,7 @@ text layout + CLI. No API, frontend, MIDI, OMR or AI yet (M5+). See
 ```bash
 # Prereqs: Python >=3.11 <3.13, uv (pip install uv), Git.
 uv sync                                              # install engine + dev tooling
-uv run pytest packages/music_engine/tests -q         # 46 tests expected green
+uv run pytest packages/music_engine/tests -q         # 56 tests expected green
 uv run solfa-cli convert golden/musicxml/g01_c_major_scale_satb.musicxml
 ```
 
