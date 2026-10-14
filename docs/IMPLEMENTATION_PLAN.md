@@ -56,17 +56,19 @@ This file records the current milestone checklist, updated at each stage.
 - [x] Bearer-token authentication, project ownership checks, pagination, Redis upload/processing rate limit
 - [x] MusicXML project/upload/process/job/revision/interpretation API and OpenAPI docs
 - [x] Focused API checks for cross-user access denial and no-duplicate revisions (isolated SQLite/local storage)
-- [ ] Run integration gates against Postgres, Redis, and MinIO; exercise Redis rate limits and service recovery
-- [ ] Add correction, verification, and export endpoints from Part 9 (follow-on M5 work)
-- [ ] Add automated retention cleanup (planned 30 days after last access)
+- [x] Pitch correction endpoint creates immutable parent-linked revisions and reconverts without re-import
+- [x] Verification endpoint independently reruns structure, round-trip, and recomputation checks
+- [x] JSON/CSV/HTML export; PDF explicitly returns 501 until implemented
+- [x] Automated retention cleanup (30 days after last access), scheduled daily by Celery Beat
+- [ ] Run integration gates against Postgres, Redis, and MinIO; exercise Redis rate limits and service recovery (Docker engine unavailable 2026-10-14)
 
 ## Product direction (owner-approved 2026-10-14)
 
 Owner clarification of scope: **the app converts staff notation - mostly in PDF
 format - to tonic sol-fa, and optionally tonic sol-fa (also supplied as PDF)
 back to staff notation. Nothing is generated from scratch.** M5 (API/
-persistence/queue/storage) is **paused** after its foundation work; its
-remaining checkboxes stay above but are not active work.
+persistence/queue/storage) resumed on 2026-10-14 to complete its routes and
+retention work; the service integration gate remains open above.
 
 Approved phase sequence:
 
@@ -98,7 +100,9 @@ Approved phase sequence:
 - [ ] **Phase 5 - minimal local UI:** single-page local upload -> sol-fa
   result; no DB, no auth, no queue (not M5).
 
-Explicitly deferred: M5 completion, M7 MIDI, M9 AI review, packaging.
+Explicitly deferred: M7 MIDI, M9 AI review, packaging. M5 was resumed on
+2026-10-14 to finish the specified routes and cleanup; only its live-service
+integration gates remain open.
 Out of scope entirely: music generation from scratch.
 
 Risks: OMR accuracy on scanned sheets (de-risked by the Phase 2 spike);

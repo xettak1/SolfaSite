@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal, cast
 
+from celery import Task
 from sqlalchemy import func, select
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "api"))
 
+from app.config import settings
 from app.db import SessionLocal
-from app.models import Job, Revision, Upload
+from app.models import Job, Project, Revision, Upload
 from app.queue import celery_app
 from app.storage import storage
 from music_engine.exceptions import MusicEngineError
 
 
 @celery_app.task(bind=True, name="solfasite.process_musicxml", max_retries=3, default_retry_delay=10)
-def process_musicxml(self, job_id: str, options: dict[str, str | None]) -> dict[str, str | int]:
+def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) -> dict[str, str | int]:
     db = SessionLocal()
     try:
         job = db.get(Job, job_id)
@@ -45,7 +49,7 @@ def process_musicxml(self, job_id: str, options: dict[str, str | None]) -> dict[
         mode = options.get("mode") or inferred.mode
         context = KeyContext(
             tonic=tonic,
-            mode=mode,
+            mode=cast(Literal["major", "minor"], mode),
             source="user" if options.get("tonic") or options.get("mode") else inferred.source,
             candidates=inferred.candidates,
         )
@@ -107,5 +111,27 @@ def process_musicxml(self, job_id: str, options: dict[str, str | None]) -> dict[
         if self.request.retries >= self.max_retries:
             raise
         raise self.retry(exc=exc) from exc
+    finally:
+        db.close()
+
+
+@celery_app.task(name="solfasite.cleanup_expired_projects")
+def cleanup_expired_projects() -> dict[str, int]:
+    """Delete projects not accessed within configured retention; remove private blobs first."""
+    db = SessionLocal()
+    deleted = 0
+    cutoff = datetime.now(UTC) - timedelta(days=settings.retention_days)
+    try:
+        projects = db.scalars(select(Project).where(Project.last_accessed_at < cutoff)).all()
+        for project in projects:
+            for key in db.scalars(select(Upload.storage_key).where(Upload.project_id == project.id)).all():
+                storage.delete(key)
+            db.delete(project)
+            deleted += 1
+        db.commit()
+        return {"deleted_projects": deleted}
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()

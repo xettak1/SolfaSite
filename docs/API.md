@@ -28,20 +28,23 @@ Pass an `Authorization: Bearer <token>` header to all project/job routes.
 | GET | `/api/v1/projects/{project_id}/revisions/{revision_number}` | Read immutable result revision |
 | GET | `/api/v1/projects/{project_id}/solfa` | Read latest revision |
 | POST | `/api/v1/projects/{project_id}/interpretation` | Queue reconversion with confirmed key/profile from stored source |
+| POST | `/api/v1/projects/{project_id}/corrections` | Apply pitch edits as a new revision linked to its parent |
+| POST | `/api/v1/projects/{project_id}/verify` | Independently recompute conversion, round-trip, and structure checks |
+| POST | `/api/v1/projects/{project_id}/exports` | Download JSON, CSV, or HTML (`{"format":"json"}`); PDF returns 501 |
 
 Repeated identical process/interpretation requests share an idempotency key.
-Revisions are numbered per project and identical upload/key/mode/profile outputs
-are reused. Uploaded originals are retained unchanged. Upload and processing
+Corrections create immutable child revisions and retain the original upload.
+Upload and processing
 requests share the configured Redis per-account hourly limit
 (`RATE_LIMIT_UPLOADS_PER_HOUR`, 20 by default).
 
 FastAPI's OpenAPI schema is served at `/openapi.json` and Swagger UI at `/docs`.
 
-## M5 scope still in progress
+## M5 status
 
-The API currently supports authenticated MusicXML project creation, upload,
-processing, interpretation, and reading results. Correction, verification, and
-export routes from the full product specification are not implemented yet; nor
-is automated 30-day retention cleanup. This service is intended for local or
-private development. Production deployment still needs operational review,
-secret management, backups, and integration coverage.
+The API also supports pitch corrections, deterministic verification, JSON/CSV/
+HTML exports, and the daily `solfasite.cleanup_expired_projects` Celery Beat task.
+Projects untouched for `RETENTION_DAYS` (30 by default) are deleted with their
+stored files. PDF export is not implemented. Postgres/Redis/MinIO integration
+gates still need a running Compose stack. Production deployment still needs
+operational review, secret management, and backups.

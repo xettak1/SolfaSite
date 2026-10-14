@@ -21,6 +21,10 @@ jobs:
         run: uv run ruff check packages/music_engine/src packages/music_engine/tests scripts
       - name: Types (mypy strict per tool config)
         run: uv run mypy packages/music_engine/src scripts
+      - name: M5 types (API, worker, migrations)
+        run: uv run mypy services/api/app services/api/tests workers migrations
+        env:
+          MYPYPATH: packages/music_engine/src
       - name: Import boundary
         run: uv run python scripts/check_import_boundary.py
       - name: Tests with coverage

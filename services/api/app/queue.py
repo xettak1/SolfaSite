@@ -14,4 +14,10 @@ celery_app.conf.update(
     result_serializer="json",
     task_track_started=True,
     broker_connection_retry_on_startup=True,
+    beat_schedule={
+        "daily-project-retention-cleanup": {
+            "task": "solfasite.cleanup_expired_projects",
+            "schedule": 86400.0,
+        }
+    },
 )

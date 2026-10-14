@@ -18,7 +18,7 @@ os.environ["STORAGE_ROOT"] = str(_tmp_path / "uploads")
 os.environ["SECRET_KEY"] = "api-test-secret-key-long-enough-for-tests"
 
 
-def pytest_sessionfinish(session, exitstatus):
+def pytest_sessionfinish(session: object, exitstatus: int) -> None:
     """Release SQLite's file handle before the temporary directory is removed."""
     from app.db import engine
 

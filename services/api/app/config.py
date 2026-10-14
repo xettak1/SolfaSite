@@ -25,6 +25,7 @@ class Settings:
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "25"))
     rate_limit_uploads_per_hour: int = int(os.getenv("RATE_LIMIT_UPLOADS_PER_HOUR", "20"))
     token_ttl_seconds: int = int(os.getenv("TOKEN_TTL_SECONDS", "86400"))
+    retention_days: int = int(os.getenv("RETENTION_DAYS", "30"))
 
 
 settings = Settings()

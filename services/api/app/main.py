@@ -5,20 +5,24 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 import logging
 import os
 import re
 import time
 import uuid
+from collections.abc import Mapping
 from contextlib import asynccontextmanager, suppress
+from typing import Any, Literal, cast
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -26,9 +30,16 @@ from app.auth import current_user, hash_password, issue_token, verify_password
 from app.config import settings
 from app.db import Base, engine, get_db
 from app.limits import upload_rate_limit
-from app.models import Job, Project, Revision, Upload, User
+from app.models import Job, Project, Revision, Upload, User, now_utc
 from app.queue import celery_app
-from app.schemas import Credentials, InterpretationRequest, ProcessRequest, ProjectCreate
+from app.schemas import (
+    CorrectionRequest,
+    Credentials,
+    ExportRequest,
+    InterpretationRequest,
+    ProcessRequest,
+    ProjectCreate,
+)
 from app.storage import storage
 
 logging.basicConfig(level=logging.INFO)
@@ -36,7 +47,7 @@ logger = logging.getLogger("solfasite.api")
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(_: FastAPI) -> Any:
     if settings.database_url.startswith("sqlite"):
         Base.metadata.create_all(engine)
     yield
@@ -57,7 +68,7 @@ app.add_middleware(
 
 
 @app.middleware("http")
-async def request_id_middleware(request: Request, call_next):
+async def request_id_middleware(request: Request, call_next: Any) -> Response:
     request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
     if not re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", request_id):
         request_id = str(uuid.uuid4())
@@ -95,7 +106,7 @@ def error_response(
     code: str,
     message: str,
     details: dict | None = None,
-    headers: dict[str, str] | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     return JSONResponse(
         status_code=status,
@@ -112,7 +123,7 @@ def error_response(
 
 
 @app.exception_handler(HTTPException)
-async def http_error(request: Request, exc: HTTPException):
+async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
     code = {
         401: "unauthorized",
         403: "forbidden",
@@ -133,14 +144,14 @@ async def http_error(request: Request, exc: HTTPException):
 
 
 @app.exception_handler(RequestValidationError)
-async def validation_error(request: Request, exc: RequestValidationError):
+async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
     return error_response(
         request, 422, "validation_error", "Request validation failed", {"errors": jsonable_encoder(exc.errors())}
     )
 
 
 @app.exception_handler(Exception)
-async def internal_error(request: Request, exc: Exception):
+async def internal_error(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("request_id=%s unhandled API error", getattr(request.state, "request_id", "unknown"))
     return error_response(request, 500, "internal_error", "An internal error occurred")
 
@@ -149,16 +160,18 @@ def owned_project(db: Session, project_id: str, user: User) -> Project:
     project = db.scalar(select(Project).where(Project.id == project_id, Project.owner_id == user.id))
     if project is None:
         raise HTTPException(404, "Project not found")
+    project.last_accessed_at = now_utc()
+    db.commit()
     return project
 
 
 @app.get("/health")
-def health():
+def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
 @app.get("/ready")
-def ready(db: Session = Depends(get_db)):
+def ready(db: Session = Depends(get_db)) -> JSONResponse:
     checks = {"database": False, "queue": False, "storage": False}
     try:
         db.execute(select(1))
@@ -179,7 +192,7 @@ def ready(db: Session = Depends(get_db)):
 
 
 @app.post("/api/v1/auth/register", status_code=201)
-def register(body: Credentials, db: Session = Depends(get_db)):
+def register(body: Credentials, db: Session = Depends(get_db)) -> dict[str, Any]:
     email = body.email.lower()
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(409, "Email is already registered")
@@ -191,7 +204,7 @@ def register(body: Credentials, db: Session = Depends(get_db)):
 
 
 @app.post("/api/v1/auth/token")
-def login(body: Credentials, db: Session = Depends(get_db)):
+def login(body: Credentials, db: Session = Depends(get_db)) -> dict[str, Any]:
     user = db.scalar(select(User).where(User.email == body.email.lower()))
     if user is None or not verify_password(body.password, user.password_hash):
         raise HTTPException(401, "Invalid email or password")
@@ -199,7 +212,9 @@ def login(body: Credentials, db: Session = Depends(get_db)):
 
 
 @app.post("/api/v1/projects", status_code=201)
-def create_project(body: ProjectCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create_project(
+    body: ProjectCreate, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     project = Project(owner_id=user.id, name=body.name.strip())
     db.add(project)
     db.commit()
@@ -208,7 +223,9 @@ def create_project(body: ProjectCreate, user: User = Depends(current_user), db: 
 
 
 @app.get("/api/v1/projects")
-def list_projects(limit: int = 50, offset: int = 0, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def list_projects(
+    limit: int = 50, offset: int = 0, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     if limit < 1 or limit > 100 or offset < 0:
         raise HTTPException(422, "limit must be 1-100 and offset non-negative")
     items = db.scalars(
@@ -226,7 +243,7 @@ def list_projects(limit: int = 50, offset: int = 0, user: User = Depends(current
 
 
 @app.get("/api/v1/projects/{project_id}")
-def get_project(project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def get_project(project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
     project = owned_project(db, project_id, user)
     return {
         "id": project.id,
@@ -237,7 +254,7 @@ def get_project(project_id: str, user: User = Depends(current_user), db: Session
 
 
 @app.delete("/api/v1/projects/{project_id}", status_code=204)
-def delete_project(project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def delete_project(project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> None:
     project = owned_project(db, project_id, user)
     keys = db.scalars(select(Upload.storage_key).where(Upload.project_id == project_id)).all()
     for key in keys:
@@ -254,7 +271,7 @@ async def upload_file(
     user: User = Depends(current_user),
     _: None = Depends(upload_rate_limit),
     db: Session = Depends(get_db),
-):
+) -> dict[str, Any]:
     project = owned_project(db, project_id, user)
     filename = (file.filename or "upload").replace("\\", "/").split("/")[-1]
     if not filename.lower().endswith((".xml", ".musicxml", ".mxl")):
@@ -293,7 +310,7 @@ def process_project(
     user: User = Depends(current_user),
     _: None = Depends(upload_rate_limit),
     db: Session = Depends(get_db),
-):
+) -> dict[str, str]:
     project = owned_project(db, project_id, user)
     upload = db.scalar(select(Upload).where(Upload.id == body.file_id, Upload.project_id == project.id))
     if upload is None:
@@ -321,7 +338,7 @@ def process_project(
 
 
 @app.get("/api/v1/jobs/{job_id}")
-def job_status(job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def job_status(job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
     job = db.scalar(select(Job).join(Project).where(Job.id == job_id, Project.owner_id == user.id))
     if job is None:
         raise HTTPException(404, "Job not found")
@@ -337,7 +354,7 @@ def job_status(job_id: str, user: User = Depends(current_user), db: Session = De
 @app.get("/api/v1/projects/{project_id}/revisions/{revision_number}")
 def get_revision(
     project_id: str, revision_number: int, user: User = Depends(current_user), db: Session = Depends(get_db)
-):
+) -> dict[str, Any]:
     project = owned_project(db, project_id, user)
     revision = db.scalar(select(Revision).where(Revision.project_id == project.id, Revision.number == revision_number))
     if revision is None:
@@ -347,13 +364,14 @@ def get_revision(
         "tonic": revision.tonic,
         "mode": revision.mode,
         "profile": revision.profile_id,
+        "score": json.loads(revision.score_json),
         "conversion": json.loads(revision.conversion_json),
         "findings": json.loads(revision.findings_json),
     }
 
 
 @app.get("/api/v1/projects/{project_id}/solfa")
-def latest_solfa(project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def latest_solfa(project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
     project = owned_project(db, project_id, user)
     revision = db.scalar(
         select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
@@ -370,7 +388,7 @@ def interpretation(
     user: User = Depends(current_user),
     _: None = Depends(upload_rate_limit),
     db: Session = Depends(get_db),
-):
+) -> dict[str, str]:
     """Re-convert the immutable source upload under confirmed key/profile; no OMR rerun."""
     project = owned_project(db, project_id, user)
     previous = db.scalar(
@@ -401,3 +419,179 @@ def interpretation(
 
     process_musicxml.apply_async(args=[job.id, body.model_dump()])
     return {"job_id": job.id, "status": job.status}
+
+
+@app.post("/api/v1/projects/{project_id}/verify")
+def verify_project(
+    project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Independently re-run structure, round-trip, and recomputation checks."""
+    project = owned_project(db, project_id, user)
+    revision = db.scalar(
+        select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
+    )
+    if revision is None:
+        raise HTTPException(409, "Process an upload before verification")
+    from music_engine.models.score import KeyContext, NormalizedScore
+    from music_engine.solfa.convert import convert_score
+    from music_engine.verification.recompute import recompute_check
+    from music_engine.verification.roundtrip import roundtrip_check
+    from music_engine.verification.rules import run_all_checks
+
+    score = NormalizedScore.model_validate_json(revision.score_json)
+    context = KeyContext(tonic=revision.tonic, mode=cast(Literal["major", "minor"], revision.mode), source="user")
+    conversion = convert_score(score, context, profile_id=revision.profile_id)
+    fifths = score.measures[0].key_signature.fifths if score.measures and score.measures[0].key_signature else 0
+    findings = conversion.findings + run_all_checks(score)
+    findings += roundtrip_check(score, conversion, fifths, revision.mode, revision.profile_id)
+    findings += recompute_check(score, conversion, fifths, revision.mode, revision.profile_id)
+    revision.conversion_json = conversion.model_dump_json()
+    revision.findings_json = json.dumps([f.model_dump(mode="json") for f in findings], sort_keys=True)
+    revision.verified = not any(f.severity in ("error", "review") for f in findings)
+    db.commit()
+    return {
+        "revision": revision.number,
+        "verified": revision.verified,
+        "checks": {"structure": True, "roundtrip": True, "recompute": True},
+        "findings": json.loads(revision.findings_json),
+    }
+
+
+@app.post("/api/v1/projects/{project_id}/corrections", status_code=201)
+def correct_project(
+    project_id: str, body: CorrectionRequest, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Store pitch corrections as a new revision linked to the previous one."""
+    project = owned_project(db, project_id, user)
+    parent = db.scalar(
+        select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
+    )
+    if parent is None:
+        raise HTTPException(409, "Process an upload before corrections")
+    from music_engine.models.score import KeyContext, NormalizedScore, WrittenPitch
+    from music_engine.solfa.convert import convert_score
+    from music_engine.verification.recompute import recompute_check
+    from music_engine.verification.roundtrip import roundtrip_check
+    from music_engine.verification.rules import run_all_checks
+
+    corrections = {item.event_id: item for item in body.corrections}
+    if len(corrections) != len(body.corrections):
+        raise HTTPException(422, "Each event_id may appear only once")
+    patch_json = json.dumps([item.model_dump() for item in body.corrections], sort_keys=True, separators=(",", ":"))
+    duplicate = db.scalar(
+        select(Revision)
+        .where(
+            Revision.project_id == project.id,
+            Revision.patch_json == patch_json,
+        )
+        .order_by(Revision.number.desc())
+        .limit(1)
+    )
+    if duplicate:
+        return {"number": duplicate.number, "parent_revision": parent.number, "duplicate": True}
+    score = NormalizedScore.model_validate_json(parent.score_json)
+    found: set[str] = set()
+    for measure in score.measures:
+        for event in measure.events:
+            correction = corrections.get(event.event_id)
+            if correction is None:
+                continue
+            if event.kind != "note" or event.pitch is None:
+                raise HTTPException(422, f"Event {event.event_id} is not a pitched note")
+            event.pitch = WrittenPitch(
+                step=cast(Literal["C", "D", "E", "F", "G", "A", "B"], correction.step),
+                alter=correction.alter,
+                octave=correction.octave,
+                sounding_octave_shift=event.pitch.sounding_octave_shift,
+            )
+            found.add(event.event_id)
+    if found != set(corrections):
+        raise HTTPException(422, "Correction references an unknown event_id")
+    conversion = convert_score(
+        score,
+        KeyContext(tonic=parent.tonic, mode=cast(Literal["major", "minor"], parent.mode), source="user"),
+        profile_id=parent.profile_id,
+    )
+    fifths = score.measures[0].key_signature.fifths if score.measures and score.measures[0].key_signature else 0
+    findings = conversion.findings + run_all_checks(score)
+    findings += roundtrip_check(score, conversion, fifths, parent.mode, parent.profile_id)
+    findings += recompute_check(score, conversion, fifths, parent.mode, parent.profile_id)
+    number = (db.scalar(select(func.max(Revision.number)).where(Revision.project_id == project.id)) or 0) + 1
+    revision = Revision(
+        project_id=project.id,
+        number=number,
+        upload_id=parent.upload_id,
+        tonic=parent.tonic,
+        mode=parent.mode,
+        profile_id=parent.profile_id,
+        score_json=score.model_dump_json(),
+        conversion_json=conversion.model_dump_json(),
+        findings_json=json.dumps([f.model_dump(mode="json") for f in findings], sort_keys=True),
+        parent_revision_id=parent.id,
+        patch_json=patch_json,
+        verified=not any(f.severity in ("error", "review") for f in findings),
+    )
+    db.add(revision)
+    db.commit()
+    return {
+        "number": number,
+        "parent_revision": parent.number,
+        "duplicate": False,
+        "conversion": json.loads(revision.conversion_json),
+        "findings": json.loads(revision.findings_json),
+    }
+
+
+@app.post("/api/v1/projects/{project_id}/exports")
+def export_project(
+    project_id: str, body: ExportRequest, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> Response:
+    project = owned_project(db, project_id, user)
+    revision = db.scalar(
+        select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
+    )
+    if revision is None:
+        raise HTTPException(409, "Process an upload before export")
+    if body.format == "pdf":
+        raise HTTPException(501, "PDF export is not implemented")
+    conversion = json.loads(revision.conversion_json)
+    headers = {"Content-Disposition": f'attachment; filename="solfasite-{project.id}.{body.format}"'}
+    if body.format == "json":
+        payload = {
+            "project_id": project.id,
+            "revision": revision.number,
+            "tonic": revision.tonic,
+            "mode": revision.mode,
+            "profile": revision.profile_id,
+            "score": json.loads(revision.score_json),
+            "conversion": conversion,
+            "findings": json.loads(revision.findings_json),
+        }
+        return Response(json.dumps(payload, ensure_ascii=False), media_type="application/json", headers=headers)
+    if body.format == "csv":
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(["event_id", "tonic", "mode", "degree", "syllable", "octave_marker"])
+        for result in conversion.get("results", []):
+            writer.writerow(
+                [
+                    result.get("event_id"),
+                    result.get("tonic"),
+                    result.get("mode"),
+                    result.get("diatonic_degree"),
+                    result.get("syllable"),
+                    result.get("octave_marker"),
+                ]
+            )
+        return Response(output.getvalue(), media_type="text/csv; charset=utf-8", headers=headers)
+    from music_engine.models.score import NormalizedScore
+    from music_engine.models.solfa import ConversionResult
+    from music_engine.render.html import render_score_html
+    from music_engine.solfa.profiles import ProfileRegistry
+
+    html_text, _ = render_score_html(
+        NormalizedScore.model_validate_json(revision.score_json),
+        ConversionResult.model_validate_json(revision.conversion_json),
+        ProfileRegistry().get(revision.profile_id),
+    )
+    return Response(html_text, media_type="text/html; charset=utf-8", headers=headers)

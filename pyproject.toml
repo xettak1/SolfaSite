@@ -58,6 +58,10 @@ disallow_untyped_defs = false
 module = "defusedxml.*"
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "celery", "celery.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["packages/music_engine/tests"]
 addopts = "-q"

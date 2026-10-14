@@ -34,6 +34,7 @@ class Project(Base):
     owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    last_accessed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)
     owner: Mapped[User] = relationship(back_populates="projects")
     uploads: Mapped[list[Upload]] = relationship(cascade="all, delete-orphan")
     jobs: Mapped[list[Job]] = relationship(cascade="all, delete-orphan")
@@ -79,8 +80,10 @@ class Revision(Base):
     score_json: Mapped[str] = mapped_column(Text)
     conversion_json: Mapped[str] = mapped_column(Text)
     findings_json: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
-    __table_args__ = (
-        UniqueConstraint("project_id", "number", name="uq_revision_project_number"),
-        UniqueConstraint("project_id", "upload_id", "tonic", "mode", "profile_id", name="uq_revision_interpretation"),
+    parent_revision_id: Mapped[str | None] = mapped_column(
+        ForeignKey("revisions.id", ondelete="SET NULL"), nullable=True
     )
+    patch_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verified: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("project_id", "number", name="uq_revision_project_number"),)

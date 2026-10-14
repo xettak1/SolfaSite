@@ -12,6 +12,7 @@ uv run pytest packages/music_engine/tests -q
 # Lint and type check
 uv run ruff check packages/music_engine/src packages/music_engine/tests scripts
 uv run mypy packages/music_engine/src scripts
+MYPYPATH=packages/music_engine/src uv run mypy services/api/app services/api/tests workers migrations
 
 # Import-boundary gate
 uv run python scripts/check_import_boundary.py
@@ -33,6 +34,7 @@ uv run --directory services/api uvicorn app.main:app --reload --port 8000
 uv run celery -A workers.tasks:celery_app worker -l info
 uv run alembic upgrade head
 uv run pytest services/api/tests -q
+uv run celery -A workers.tasks:celery_app beat -l info
 ```
 
 For Postgres/Redis/MinIO, copy `.env.example` to `.env`, keep it private, and
@@ -41,9 +43,9 @@ creates its configured bucket when readiness checks find it missing.
 
 ## Environment limitations in this workspace (recorded, per working rule 8)
 
-- **Docker verified (updated 2026-10-13)**: Docker Desktop 29.8.2 runs in this
-  environment and `docker compose up -d` brings up postgres (healthy),
-  redis (healthy) and minio (healthy). Notes:
+- **Docker status (2026-10-14)**: Docker CLI is present, but the engine pipe is
+  unavailable in this workspace, so the M5 Postgres/Redis/MinIO integration
+  gate could not run here. Earlier verification is recorded below. Notes:
   - `docker.exe` was not on PATH initially; Docker Desktop had to be started.
   - `minio/minio` no longer exists on Docker Hub (MinIO removed its images in
     2025) and anonymous pulls from quay.io returned 401 here, so the Compose
@@ -60,10 +62,9 @@ creates its configured bucket when readiness checks find it missing.
 
 ## Safety status (honest)
 
-- The M5 API now has bearer authentication, owner-scoped projects, persistence,
-  private storage, and background jobs. The correction/verification/export APIs
-  and automatic 30-day retention cleanup are still pending. Treat this service
-  as local/private development until the remaining M5 work and production
-  security review are complete.
+- The M5 API has bearer authentication, owner-scoped projects, persistence,
+  private storage, background jobs, corrections, verification, exports, and
+  30-day retention cleanup. Postgres/Redis/MinIO integration and production
+  security review remain outstanding. Treat the service as local/private.
 - Security tests in place: DTD/entity rejection, zip-bomb rejection, root-element
   validation, division sanitation, mid-measure attribute change rejection.
