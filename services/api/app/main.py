@@ -1,0 +1,403 @@
+"""FastAPI application for the authenticated MusicXML MVP."""
+
+# FastAPI uses Depends() markers as route dependency defaults.
+# ruff: noqa: B008
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import re
+import time
+import uuid
+from contextlib import asynccontextmanager, suppress
+
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.auth import current_user, hash_password, issue_token, verify_password
+from app.config import settings
+from app.db import Base, engine, get_db
+from app.limits import upload_rate_limit
+from app.models import Job, Project, Revision, Upload, User
+from app.queue import celery_app
+from app.schemas import Credentials, InterpretationRequest, ProcessRequest, ProjectCreate
+from app.storage import storage
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("solfasite.api")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    if settings.database_url.startswith("sqlite"):
+        Base.metadata.create_all(engine)
+    yield
+
+
+app = FastAPI(title="SolfaSite API", version="1.0.0", lifespan=lifespan)
+if os.getenv("APP_ENV", "development") == "production" and len(settings.secret_key) < 32:
+    raise RuntimeError("SECRET_KEY must contain at least 32 characters in production")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        origin.strip() for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:3000").split(",") if origin.strip()
+    ],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+)
+
+
+@app.middleware("http")
+async def request_id_middleware(request: Request, call_next):
+    request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{1,100}", request_id):
+        request_id = str(uuid.uuid4())
+    request.state.request_id = request_id
+    started = time.monotonic()
+    response = await call_next(request)
+    if response.headers.get("content-type", "").startswith("application/json"):
+        body = b"".join([chunk async for chunk in response.body_iterator])
+        try:
+            payload = json.loads(body)
+            if isinstance(payload, dict):
+                payload.setdefault("request_id", request_id)
+                response_headers = dict(response.headers)
+                response_headers.pop("content-length", None)
+                response = JSONResponse(
+                    payload, status_code=response.status_code, headers=response_headers, background=response.background
+                )
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            pass
+    response.headers["X-Request-ID"] = request_id
+    logger.info(
+        "request_id=%s method=%s path=%s status=%d duration_ms=%d",
+        request_id,
+        request.method,
+        request.url.path,
+        response.status_code,
+        int((time.monotonic() - started) * 1000),
+    )
+    return response
+
+
+def error_response(
+    request: Request,
+    status: int,
+    code: str,
+    message: str,
+    details: dict | None = None,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status,
+        content={
+            "error": {
+                "code": code,
+                "message": message,
+                "details": details or {},
+                "request_id": getattr(request.state, "request_id", "unknown"),
+            }
+        },
+        headers=headers,
+    )
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    code = {
+        401: "unauthorized",
+        403: "forbidden",
+        404: "not_found",
+        409: "conflict",
+        413: "upload_too_large",
+        429: "rate_limited",
+    }.get(exc.status_code, "request_error")
+    message = exc.detail if isinstance(exc.detail, str) else "Request failed"
+    return error_response(
+        request,
+        exc.status_code,
+        code,
+        message,
+        exc.detail if isinstance(exc.detail, dict) else {},
+        exc.headers,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    return error_response(
+        request, 422, "validation_error", "Request validation failed", {"errors": jsonable_encoder(exc.errors())}
+    )
+
+
+@app.exception_handler(Exception)
+async def internal_error(request: Request, exc: Exception):
+    logger.exception("request_id=%s unhandled API error", getattr(request.state, "request_id", "unknown"))
+    return error_response(request, 500, "internal_error", "An internal error occurred")
+
+
+def owned_project(db: Session, project_id: str, user: User) -> Project:
+    project = db.scalar(select(Project).where(Project.id == project_id, Project.owner_id == user.id))
+    if project is None:
+        raise HTTPException(404, "Project not found")
+    return project
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready(db: Session = Depends(get_db)):
+    checks = {"database": False, "queue": False, "storage": False}
+    try:
+        db.execute(select(1))
+        checks["database"] = True
+    except Exception:
+        pass
+    with suppress(Exception):
+        checks["storage"] = storage.check()
+    try:
+        celery_app.connection_for_read().ensure_connection(max_retries=0, timeout=1)
+        checks["queue"] = True
+    except Exception:
+        pass
+    status = 200 if all(checks.values()) else 503
+    return JSONResponse(
+        status_code=status, content={"status": "ready" if status == 200 else "not_ready", "checks": checks}
+    )
+
+
+@app.post("/api/v1/auth/register", status_code=201)
+def register(body: Credentials, db: Session = Depends(get_db)):
+    email = body.email.lower()
+    if db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(409, "Email is already registered")
+    user = User(email=email, password_hash=hash_password(body.password))
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return {"access_token": issue_token(user), "token_type": "bearer", "expires_in": settings.token_ttl_seconds}
+
+
+@app.post("/api/v1/auth/token")
+def login(body: Credentials, db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.email == body.email.lower()))
+    if user is None or not verify_password(body.password, user.password_hash):
+        raise HTTPException(401, "Invalid email or password")
+    return {"access_token": issue_token(user), "token_type": "bearer", "expires_in": settings.token_ttl_seconds}
+
+
+@app.post("/api/v1/projects", status_code=201)
+def create_project(body: ProjectCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    project = Project(owner_id=user.id, name=body.name.strip())
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    return {"id": project.id, "name": project.name, "created_at": project.created_at}
+
+
+@app.get("/api/v1/projects")
+def list_projects(limit: int = 50, offset: int = 0, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if limit < 1 or limit > 100 or offset < 0:
+        raise HTTPException(422, "limit must be 1-100 and offset non-negative")
+    items = db.scalars(
+        select(Project)
+        .where(Project.owner_id == user.id)
+        .order_by(Project.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    return {
+        "items": [{"id": p.id, "name": p.name, "created_at": p.created_at} for p in items],
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@app.get("/api/v1/projects/{project_id}")
+def get_project(project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    project = owned_project(db, project_id, user)
+    return {
+        "id": project.id,
+        "name": project.name,
+        "created_at": project.created_at,
+        "revisions": db.scalar(select(func.count(Revision.id)).where(Revision.project_id == project.id)) or 0,
+    }
+
+
+@app.delete("/api/v1/projects/{project_id}", status_code=204)
+def delete_project(project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    project = owned_project(db, project_id, user)
+    keys = db.scalars(select(Upload.storage_key).where(Upload.project_id == project_id)).all()
+    for key in keys:
+        storage.delete(key)
+    db.delete(project)
+    db.commit()
+    return None
+
+
+@app.post("/api/v1/projects/{project_id}/uploads", status_code=201)
+async def upload_file(
+    project_id: str,
+    file: UploadFile = File(...),
+    user: User = Depends(current_user),
+    _: None = Depends(upload_rate_limit),
+    db: Session = Depends(get_db),
+):
+    project = owned_project(db, project_id, user)
+    filename = (file.filename or "upload").replace("\\", "/").split("/")[-1]
+    if not filename.lower().endswith((".xml", ".musicxml", ".mxl")):
+        raise HTTPException(415, "Only MusicXML (.xml, .musicxml, .mxl) is supported")
+    data = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
+    if len(data) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, "Upload exceeds configured size limit")
+    if not data:
+        raise HTTPException(422, "Uploaded file is empty")
+    try:
+        from music_engine.importers.musicxml import musicxml_to_score
+
+        musicxml_to_score(data, origin=filename)
+    except Exception as exc:
+        raise HTTPException(422, "File content is not valid supported MusicXML") from exc
+    sha = hashlib.sha256(data).hexdigest()
+    key = storage.put(project.id, filename, data)
+    record = Upload(
+        project_id=project.id,
+        filename=filename,
+        storage_key=key,
+        sha256=sha,
+        content_type=file.content_type or "application/xml",
+        size_bytes=len(data),
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return {"id": record.id, "filename": record.filename, "sha256": record.sha256, "size_bytes": record.size_bytes}
+
+
+@app.post("/api/v1/projects/{project_id}/process", status_code=202)
+def process_project(
+    project_id: str,
+    body: ProcessRequest,
+    user: User = Depends(current_user),
+    _: None = Depends(upload_rate_limit),
+    db: Session = Depends(get_db),
+):
+    project = owned_project(db, project_id, user)
+    upload = db.scalar(select(Upload).where(Upload.id == body.file_id, Upload.project_id == project.id))
+    if upload is None:
+        raise HTTPException(404, "Upload not found")
+    key = hashlib.sha256(f"{upload.sha256}|{body.tonic}|{body.mode}|{body.solfa_profile}".encode()).hexdigest()
+    job = db.scalar(select(Job).where(Job.project_id == project.id, Job.idempotency_key == key))
+    if job is None:
+        job = Job(project_id=project.id, upload_id=upload.id, idempotency_key=key)
+        db.add(job)
+        db.commit()
+        db.refresh(job)
+    if job.status == "failed":
+        job.status, job.stage, job.progress, job.error_code = "queued", "queued", 0, None
+        db.commit()
+    if job.status == "queued":
+        try:
+            from workers.tasks import process_musicxml
+
+            process_musicxml.apply_async(args=[job.id, body.model_dump()])
+        except Exception:
+            job.status, job.stage, job.error_code = "failed", "enqueue", "E_QUEUE_UNAVAILABLE"
+            db.commit()
+            raise HTTPException(503, "Processing queue is unavailable") from None
+    return {"job_id": job.id, "status": job.status}
+
+
+@app.get("/api/v1/jobs/{job_id}")
+def job_status(job_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    job = db.scalar(select(Job).join(Project).where(Job.id == job_id, Project.owner_id == user.id))
+    if job is None:
+        raise HTTPException(404, "Job not found")
+    return {
+        "id": job.id,
+        "status": job.status,
+        "stage": job.stage,
+        "progress": job.progress,
+        "error_code": job.error_code,
+    }
+
+
+@app.get("/api/v1/projects/{project_id}/revisions/{revision_number}")
+def get_revision(
+    project_id: str, revision_number: int, user: User = Depends(current_user), db: Session = Depends(get_db)
+):
+    project = owned_project(db, project_id, user)
+    revision = db.scalar(select(Revision).where(Revision.project_id == project.id, Revision.number == revision_number))
+    if revision is None:
+        raise HTTPException(404, "Revision not found")
+    return {
+        "number": revision.number,
+        "tonic": revision.tonic,
+        "mode": revision.mode,
+        "profile": revision.profile_id,
+        "conversion": json.loads(revision.conversion_json),
+        "findings": json.loads(revision.findings_json),
+    }
+
+
+@app.get("/api/v1/projects/{project_id}/solfa")
+def latest_solfa(project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    project = owned_project(db, project_id, user)
+    revision = db.scalar(
+        select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
+    )
+    if revision is None:
+        raise HTTPException(404, "No processed revision exists")
+    return get_revision(project_id, revision.number, user, db)
+
+
+@app.post("/api/v1/projects/{project_id}/interpretation", status_code=201)
+def interpretation(
+    project_id: str,
+    body: InterpretationRequest,
+    user: User = Depends(current_user),
+    _: None = Depends(upload_rate_limit),
+    db: Session = Depends(get_db),
+):
+    """Re-convert the immutable source upload under confirmed key/profile; no OMR rerun."""
+    project = owned_project(db, project_id, user)
+    previous = db.scalar(
+        select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
+    )
+    if previous is None:
+        raise HTTPException(409, "Process an upload before setting interpretation")
+    job = Job(
+        project_id=project.id,
+        upload_id=previous.upload_id,
+        idempotency_key=hashlib.sha256(
+            f"interpret|{previous.upload_id}|{body.tonic}|{body.mode}|{body.solfa_profile}".encode()
+        ).hexdigest(),
+    )
+    duplicate = db.scalar(select(Job).where(Job.project_id == project.id, Job.idempotency_key == job.idempotency_key))
+    if duplicate:
+        if duplicate.status == "failed":
+            duplicate.status, duplicate.stage, duplicate.progress, duplicate.error_code = "queued", "queued", 0, None
+            db.commit()
+            from workers.tasks import process_musicxml
+
+            process_musicxml.apply_async(args=[duplicate.id, body.model_dump()])
+        return {"job_id": duplicate.id, "status": duplicate.status}
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    from workers.tasks import process_musicxml
+
+    process_musicxml.apply_async(args=[job.id, body.model_dump()])
+    return {"job_id": job.id, "status": job.status}

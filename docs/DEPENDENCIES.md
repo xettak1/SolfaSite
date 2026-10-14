@@ -16,10 +16,19 @@ Dev-only dependency groups:
 | mypy | strict typing gate for the engine |
 | import-linter | declared in dev group; CI boundary check currently uses scripts/check_import_boundary.py |
 
-Deferred (requires owner approval per ground rule 13 and the stack table):
+M5 runtime dependencies (locked in `uv.lock`):
+
+| Package | Purpose |
+|---|---|
+| FastAPI / Uvicorn | HTTP API and development server |
+| SQLAlchemy / Alembic / psycopg | PostgreSQL persistence and migrations |
+| Celery / Redis | Background task queue and rate-limit counters |
+| boto3 | S3-compatible object storage, including local MinIO |
+| python-multipart / email-validator | Validated multipart uploads and account email validation |
+
+Deferred:
 
 - `music21` - optional deep-parsing features (DECISIONS D1, OPEN_QUESTIONS 12)
-- `alembic`, `sqlalchemy`, `celery`, `redis`, `boto3`, `fastapi`, `uvicorn` - M5
 - `audiveris` (AGPL, Java) / `oemer` - M8 OMR; **AGPL licensing review required before any commercial hosted use** (AGENTS.md 7.4, OPEN_QUESTIONS 8)
 - `anthropic` SDK - M9, optional
 - Anything ML/audio/exotic - ask first

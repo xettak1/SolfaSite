@@ -1,0 +1,25 @@
+"""Isolate API integration tests from developer databases and uploads."""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+_api_root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_api_root))
+_repo_root = Path(__file__).resolve().parents[3]
+_tmp = tempfile.TemporaryDirectory(prefix=".api-tests-", dir=_repo_root)
+_tmp_path = Path(_tmp.name)
+os.environ["DATABASE_URL"] = f"sqlite:///{(_tmp_path / 'api.db').as_posix()}"
+os.environ["STORAGE_BACKEND"] = "local"
+os.environ["STORAGE_ROOT"] = str(_tmp_path / "uploads")
+os.environ["SECRET_KEY"] = "api-test-secret-key-long-enough-for-tests"
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Release SQLite's file handle before the temporary directory is removed."""
+    from app.db import engine
+
+    engine.dispose()

@@ -31,6 +31,12 @@
 - **Bug:** the relative-minor tonic inherited the relative major's alter verbatim: Eb major (fifths -3) yielded "Cb" minor instead of C minor, silently shifting the octave reference window for every doh-based minor conversion in flat keys.
 - **Fix:** the tonic letter drops two letters and its alter is recomputed so the pitch class sits a minor third below the major tonic. Regression: `test_m3.py::test_doh_minor_harmonic_seventh_is_ti` exercises fifths -3 end to end (conversion + round-trip + recompute).
 
+## D14. M5 account authentication uses signed bearer tokens
+
+- **Decision:** accounts use email plus passwords hashed with PBKDF2-HMAC-SHA256; successful registration/login returns a signed bearer token with a configurable lifetime (24 hours by default). `SECRET_KEY` signs tokens and must be at least 32 characters when `APP_ENV=production`.
+- **Alternatives:** defer auth for a local-only API, use an external identity provider, or add a JWT framework dependency.
+- **Reason:** M5 requires project ownership checks. This supplies a self-contained account path without adding another runtime dependency. The local development secret is ephemeral when `SECRET_KEY` is unset, so tokens stop working after the API restarts. Production requires a stable secret and still needs a broader deployment security review.
+
 ## D5. Mode authority: requested KeyContext governs, file mode conflicts are review findings
 
 - If the MusicXML `<mode>` disagrees with the requested tonic/mode, the requested mode is used and finding `R_MODE_CONFLICT` (severity review) names both. Mode changes mid-piece are not supported in M2.

@@ -27,7 +27,17 @@ uv run solfa-cli convert golden/musicxml/g01_c_major_scale_satb.musicxml
 uv run solfa-cli convert golden/musicxml/g10_tenor_clef_transposition.musicxml --marks ascii
 uv run solfa-cli convert golden/musicxml/g05_modulation_c_to_g.musicxml --format html   # full HTML layout (M3)
 # M3 flags: --format text|html, --no-lyrics; repeat/ending/metre/lyrics annotations on by default
+
+# M5 local API (SQLite/local storage defaults)
+uv run --directory services/api uvicorn app.main:app --reload --port 8000
+uv run celery -A workers.tasks:celery_app worker -l info
+uv run alembic upgrade head
+uv run pytest services/api/tests -q
 ```
+
+For Postgres/Redis/MinIO, copy `.env.example` to `.env`, keep it private, and
+start the Compose dependencies with `docker compose up -d`. The S3 backend
+creates its configured bucket when readiness checks find it missing.
 
 ## Environment limitations in this workspace (recorded, per working rule 8)
 
@@ -50,7 +60,10 @@ uv run solfa-cli convert golden/musicxml/g05_modulation_c_to_g.musicxml --format
 
 ## Safety status (honest)
 
-- The CLI/API-free MVP processes local files only; **no auth, no persistence layer**:
-  the current code is *not safe for public deployment* (ground rule from Part 11).
+- The M5 API now has bearer authentication, owner-scoped projects, persistence,
+  private storage, and background jobs. The correction/verification/export APIs
+  and automatic 30-day retention cleanup are still pending. Treat this service
+  as local/private development until the remaining M5 work and production
+  security review are complete.
 - Security tests in place: DTD/entity rejection, zip-bomb rejection, root-element
   validation, division sanitation, mid-measure attribute change rejection.
