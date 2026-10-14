@@ -410,8 +410,8 @@ PIECES: list[dict] = [
     },
     {
         "id": "g09_compound_6_8",
-        "title": "Golden 09 - compound meter, eighths subdivided with '.'",
-        "features": ["6/8 meter", "dotted-quarter beats", "eighth subdivision"],
+        "title": "Golden 09 - 6/8 compound meter; eighths separated by ':', beats by '/'",
+        "features": ["6/8 meter", "dotted-quarter beats", "eighth subdivision", "compound grouping"],
         "key": [0, "major"],
         "time": [6, 8],
         "divisions": 2,
@@ -435,10 +435,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 6/8",
-            "S: d'.r'.m':f'.s'.l'",
-            "A: s.s.d':l.s.s",
-            "T: m.s.s:d.s.s",
-            "B: d,.s,,.d,:d,.s,,.d,",
+            "S: | d' : r' : m' / f' : s' : l' |",
+            "A: | s : s : d' / l : s : s |",
+            "T: | m : s : s / d : s : s |",
+            "B: | d, : s,, : d, / d, : s,, : d, |",
         ],
     },
     {
@@ -730,7 +730,7 @@ PIECES: list[dict] = [
     {
         "id": "g18_compound_9_8",
         "title": "Golden 18 - 9/8 compound meter, three dotted-quarter beats",
-        "features": ["9/8 meter", "three beats per bar", "eighth subdivision"],
+        "features": ["9/8 meter", "three beats per bar", "eighth subdivision", "compound grouping"],
         "key": [0, "major"],
         "time": [9, 8],
         "divisions": 2,
@@ -762,10 +762,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 9/8",
-            "S: d'.r'.m':f'.s'.f':m'.r'.d' | s.l.t:d'.r'.d':t.l.s",
-            "A: m.f.s:l.s.f:m.f.s | d'.t.l:s.f.s:l.t.d'",
-            "T: d.r.m:f.m.r:d.r.m | m.r.d:t,.d.r:m.r.d",
-            "B: d,.s,,.d,:s,,.d,.s,,:d,.s,,.d, | d,.s,,.d,:m,.f,.m,:r,.s,,.d,",
+            "S: | d' : r' : m' / f' : s' : f' / m' : r' : d' | s : l : t / d' : r' : d' / t : l : s |",
+            "A: | m : f : s / l : s : f / m : f : s | d' : t : l / s : f : s / l : t : d' |",
+            "T: | d : r : m / f : m : r / d : r : m | m : r : d / t, : d : r / m : r : d |",
+            "B: | d, : s,, : d, / s,, : d, : s,, / d, : s,, : d, | d, : s,, : d, / m, : f, : m, / r, : s,, : d, |",
         ],
     },
     {
@@ -1191,6 +1191,39 @@ PIECES: list[dict] = [
             "A: s:l:t:d' | l:s:f:m",
             "T: d:r:m:f | d:r:m:d",
             "B: d,:s,,:d,:m, | d,:s,,:d,:d,",
+        ],
+    },
+    {
+        "id": "g31_simple_2_4",
+        "title": "Golden 31 - simple duple metre (2/4) for the standard meter set",
+        "features": ["2/4 time", "quarter-note beats"],
+        "key": [0, "major"],
+        "time": [2, 4],
+        "divisions": 1,
+        "parts": [
+            {"name": "Soprano", "measures": [
+                {"notes": [N("C", 5, 1), N("D", 5, 1)]},
+                {"notes": [N("E", 5, 1), N("F", 5, 1)]},
+            ]},
+            {"name": "Alto", "measures": [
+                {"notes": [N("G", 4, 1), N("A", 4, 1)]},
+                {"notes": [N("B", 4, 1), N("C", 5, 1)]},
+            ]},
+            {"name": "Tenor", "measures": [
+                {"notes": [N("E", 4, 1), N("F", 4, 1)]},
+                {"notes": [N("G", 4, 1), N("A", 4, 1)]},
+            ]},
+            {"name": "Bass", "clefs": [(1, "F", 4, 0)], "measures": [
+                {"notes": [N("C", 3, 1), N("G", 2, 1)]},
+                {"notes": [N("C", 3, 1), N("G", 2, 1)]},
+            ]},
+        ],
+        "expected": [
+            "metre: 2/4",
+            "S: d':r' | m':f'",
+            "A: s:l | t:d'",
+            "T: m:f | s:l",
+            "B: d,:s,, | d,:s,,",
         ],
     },
 ]

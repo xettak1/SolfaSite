@@ -120,6 +120,66 @@ def _int(el: Element, path: str, default: int | None = None) -> int:
         raise ImportError_(f"non-integer content for <{path}>: {(child.text or '').strip()!r}") from exc
 
 
+def _time_signature(time_el: Element, origin: str) -> tuple[TimeSignature | None, tuple[str, str] | None]:
+    """Parse a MusicXML ``<time>`` element.
+
+    Returns ``(signature, finding)``. ``signature`` is None for senza misura
+    (free meter). ``finding`` is a ``(code, message)`` pair explaining meters
+    whose printed beat grouping cannot be preserved exactly: additive numerals
+    in one ``<beats>`` (3+2/8) and multi-pair composites (2/4 + 3/8). For those,
+    bar length stays exact as one combined fraction; the renderer's beat grid
+    follows the combined meter, and the caller surfaces the finding so the
+    grouping difference is reviewed rather than silently approximated.
+    """
+    if time_el.find("senza-misura") is not None:
+        return None, (
+            "W_FREE_TIME_METER",
+            "free meter (<senza-misura>): no declared bar length; the render "
+            "grid follows the notated content",
+        )
+    beats_els = time_el.findall("beats")
+    type_els = time_el.findall("beat-type")
+    if not beats_els or len(beats_els) != len(type_els):
+        raise ImportError_(
+            f"{origin}: <time> must carry matching <beats>/<beat-type> pairs or <senza-misura>"
+        )
+    pairs: list[tuple[int, int]] = []
+    raw_labels: list[str] = []
+    additive = False
+    for beats_el, type_el in zip(beats_els, type_els, strict=True):
+        beats_text = (beats_el.text or "").strip()
+        try:
+            parts = [int(tok) for tok in beats_text.split("+")]
+        except ValueError as exc:
+            raise ImportError_(f"{origin}: non-integer content for <beats>: {beats_text!r}") from exc
+        if any(p <= 0 for p in parts):
+            raise ImportError_(f"{origin}: <beats> values must be positive: {beats_text!r}")
+        if len(parts) > 1:
+            additive = True
+        type_text = (type_el.text or "").strip()
+        try:
+            beat_type = int(type_text)
+        except ValueError as exc:
+            raise ImportError_(f"{origin}: non-integer content for <beat-type>: {type_text!r}") from exc
+        if beat_type <= 0:
+            raise ImportError_(f"{origin}: <beat-type> must be positive: {type_text!r}")
+        pairs.append((sum(parts), beat_type))
+        raw_labels.append(f"{beats_text}/{type_text}")
+    if len(pairs) == 1 and not additive:
+        beats, beat_type = pairs[0]
+        return TimeSignature(numerator=beats, denominator=beat_type), None
+    total_quarters = sum((Fraction(4 * n, d) for n, d in pairs), Fraction(0))
+    combined = total_quarters / 4
+    signature = TimeSignature(numerator=combined.numerator, denominator=combined.denominator)
+    note = (
+        "W_COMPOSITE_TIME",
+        f"composite time {'+'.join(raw_labels)} imports as "
+        f"{combined.numerator}/{combined.denominator}; bar length is exact but "
+        "the beat grid follows the combined meter",
+    )
+    return signature, note
+
+
 def _parse_xml_root(raw: bytes, origin: str) -> Element:
     if len(raw) > MAX_XML_BYTES:
         raise ImportError_(f"{origin}: file exceeds the {MAX_XML_BYTES // (1024 * 1024)} MB cap")
@@ -184,7 +244,13 @@ def _clef_string(sign: str, line: str, octave_change: int) -> str:
     return base
 
 
-def _apply_attributes(attributes_el: Element, state: _AttrState, origin: str) -> None:
+def _apply_attributes(attributes_el: Element, state: _AttrState, origin: str) -> list[tuple[str, str]]:
+    """Apply one ``<attributes>`` element to the state.
+
+    Returns ``(code, message)`` notes for meters that need reviewer attention
+    (free time, composite/additive groupings).
+    """
+    notes: list[tuple[str, str]] = []
     for child in attributes_el:
         if child.tag == "divisions":
             text = (child.text or "").strip()
@@ -200,9 +266,10 @@ def _apply_attributes(attributes_el: Element, state: _AttrState, origin: str) ->
             mode_text = _text(child, "mode") or None
             state.key_signature = KeySignature(fifths=fifths, mode=mode_text)
         elif child.tag == "time":
-            state.time_signature = TimeSignature(
-                numerator=_int(child, "beats"), denominator=_int(child, "beat-type")
-            )
+            signature, note = _time_signature(child, origin)
+            state.time_signature = signature
+            if note is not None:
+                notes.append(note)
         elif child.tag == "clef":
             staff_num = int(child.get("number") or 1)
             sign = _text(child, "sign")
@@ -215,6 +282,7 @@ def _apply_attributes(attributes_el: Element, state: _AttrState, origin: str) ->
             state.octave_shift_by_staff[staff_num] = oct_change if oct_change in (-1, 1) else 0
         elif child.tag == "transpose":
             pass  # handled by the caller (part-level warning)
+    return notes
 
 
 def _transpose_total(attributes_el: Element) -> int:
@@ -265,6 +333,7 @@ class _PartWalk:
     octave_shift_by_staff: dict[int, int] = field(default_factory=dict)
     transpose_semitones: int = 0
     grace_skipped: int = 0
+    time_notes: list[tuple[str, str]] = field(default_factory=list)  # (code, message) meter notes
 
 
 def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
@@ -308,7 +377,9 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
 
         attrs_in_measure = measure_el.findall("attributes")
         if attrs_in_measure:
-            _apply_attributes(attrs_in_measure[0], state, f"part {pid!r} measure {label_m}")
+            walk.time_notes.extend(
+                _apply_attributes(attrs_in_measure[0], state, f"part {pid!r} measure {label_m}")
+            )
             for extra in attrs_in_measure[1:]:
                 probe = _AttrState(
                     divisions=state.divisions,
@@ -739,10 +810,24 @@ def musicxml_to_score(
 
     walks: list[_PartWalk] = []
     findings: list[VerificationFinding] = []
+    seen_time_notes: set[tuple[str, str]] = set()
     for idx, part_el in enumerate(part_els, start=1):
         pid_named = part_el.get("id") or f"P{idx}"
         walk = _walk_part(part_el, labels.get(pid_named, f"Part {idx}"), IMPORTER_ID)
         walks.append(walk)
+        for code, message in walk.time_notes:
+            if (code, message) in seen_time_notes:
+                continue  # every part repeats the same <time>; report it once
+            seen_time_notes.add((code, message))
+            findings.append(
+                VerificationFinding(
+                    code=code,
+                    severity="review",
+                    message=message,
+                    affected=[pid_named],
+                    origin="deterministic",
+                )
+            )
         if walk.grace_skipped:
             findings.append(
                 VerificationFinding(

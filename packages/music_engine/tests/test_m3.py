@@ -211,7 +211,7 @@ def test_compound_meter_dotted_quarter_beats():
         score.measures[0], score.parts[0].part_id, conversion, ProfileRegistry().get(LA), False
     )
     assert len(cells) == 2  # two dotted-quarter beats in 6/8
-    assert cells[0] == "d.d.d"
+    assert cells[0] == "d : d : d"  # eighths separated by ':', beats by '/'
 
 
 def test_html_renderer_full_layout():

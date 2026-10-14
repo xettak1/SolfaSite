@@ -47,6 +47,60 @@ This file records the current milestone checklist, updated at each stage.
 - [x] `scripts/evaluate_solfa.py`: runs import -> convert -> render over the whole golden set, reports pass rate + coverage metrics (measures, modes, profiles, distinct feature labels); exits non-zero on any mismatch or a set below the 30-piece target
 - [x] CI gate: "Golden benchmark (M4 evaluate_solfa)" step in `.github/workflows/ci.yml`
 
-## M5+ (NOT STARTED)
+## M5 - API, persistence, queue, storage (IN PROGRESS)
 
-M5 API/persistence/queue/storage, M6 frontend, M7 MIDI, M8 OMR, M9 AI review, M10 production hardening.
+- [x] FastAPI app, environment configuration, error envelope, request IDs, liveness/readiness
+- [x] SQLAlchemy entities and initial Alembic migration (users, projects, uploads, jobs, revisions)
+- [x] Private local/S3-compatible storage, upload size/content validation and project deletion
+- [x] Celery + Redis worker for MusicXML conversion, deterministic verification, retry handling
+- [x] Bearer-token authentication, project ownership checks, pagination, Redis upload/processing rate limit
+- [x] MusicXML project/upload/process/job/revision/interpretation API and OpenAPI docs
+- [x] Focused API checks for cross-user access denial and no-duplicate revisions (isolated SQLite/local storage)
+- [ ] Run integration gates against Postgres, Redis, and MinIO; exercise Redis rate limits and service recovery
+- [ ] Add correction, verification, and export endpoints from Part 9 (follow-on M5 work)
+- [ ] Add automated retention cleanup (planned 30 days after last access)
+
+## Product direction (owner-approved 2026-10-14)
+
+Owner clarification of scope: **the app converts staff notation - mostly in PDF
+format - to tonic sol-fa, and optionally tonic sol-fa (also supplied as PDF)
+back to staff notation. Nothing is generated from scratch.** M5 (API/
+persistence/queue/storage) is **paused** after its foundation work; its
+remaining checkboxes stay above but are not active work.
+
+Approved phase sequence:
+
+- [x] **Phase 1 - close out current compound-meter/golden work:** fix g31
+  fixture (it had 4 quarters in one 2/4 bar; now two valid measures),
+  regenerate g09/g18/g31 expected sol-fa via the test's ASCII pipeline, sync
+  `build_golden_fixtures.py` (g09 rows fixed, g18 entry restored),
+  reconstruct the three importer tests lost in a file-encoding incident
+  (senza misura / additive / composite time), remove debug scratch files,
+  re-run all gates (62 tests / benchmark 31/31 / ruff / mypy / boundary - all
+  green), scoped commits (M5 WIP separately).
+- [ ] **Phase 2 - OMR spike (decision gate):** run the owner's real PDFs
+  (3-5 samples to be supplied) through both local/open-source candidates
+  (e.g. Audiveris, AGPL) and cloud OMR APIs; deliver a quality/cost
+  recommendation before building. Input scope: SATB **and** 2-staff piano/
+  choral scores.
+- [ ] **Phase 3 - forward pipeline: PDF/image -> sol-fa.** New `packages/omr`
+  package keeps the pure engine behind the import-boundary gate: PDF ->
+  image (`pypdfium2`) -> OMR -> MusicXML -> existing engine. Tolerance
+  adapter (auto-repair or downgrade OMR mess to review findings instead of
+  crashing the strict importer), `--key` override (movable-do needs the right
+  tonic/mode; OMR key detection is not trusted), CLI
+  `solfa-cli convert score.pdf`, human-reviewed PDF eval set.
+- [ ] **Phase 4 - reverse: tonic sol-fa PDF -> staff.** Extract sol-fa text
+  from the PDF (text extraction / OCR - easier than notation OMR), parse our
+  sol-fa format, write MusicXML (new writer; engine is read-only today),
+  render staff SVG/PDF (verovio or LilyPond). Also enables synthetic-PDF
+  round-trip fixtures for Phase 3 regression tests.
+- [ ] **Phase 5 - minimal local UI:** single-page local upload -> sol-fa
+  result; no DB, no auth, no queue (not M5).
+
+Explicitly deferred: M5 completion, M7 MIDI, M9 AI review, packaging.
+Out of scope entirely: music generation from scratch.
+
+Risks: OMR accuracy on scanned sheets (de-risked by the Phase 2 spike);
+engine assumes 4 SATB voices - the Phase 3 tolerance adapter must generalize
+for 2-staff piano/choral input.

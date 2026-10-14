@@ -32,10 +32,22 @@ def _lines_for(xml: str, tonic="C", mode="major", profile_id="curwen_la_minor_v1
 
 def test_beat_lengths():
     assert beat_length(None) == Fraction(1)
+    # Simple meters: one beat = one denominator unit (quarter, half, eighth ...).
     assert beat_length(TimeSignature(numerator=4, denominator=4)) == Fraction(1)
     assert beat_length(TimeSignature(numerator=3, denominator=4)) == Fraction(1)
+    assert beat_length(TimeSignature(numerator=2, denominator=4)) == Fraction(1)
+    assert beat_length(TimeSignature(numerator=2, denominator=2)) == Fraction(2)  # cut time: half-note beats
+    assert beat_length(TimeSignature(numerator=3, denominator=2)) == Fraction(2)
+    assert beat_length(TimeSignature(numerator=3, denominator=8)) == Fraction(1, 2)  # simple triple eighths
+    assert beat_length(TimeSignature(numerator=5, denominator=8)) == Fraction(1, 2)
+    assert beat_length(TimeSignature(numerator=4, denominator=16)) == Fraction(1, 4)
+    # Compound meters (numerator >= 6 and divisible by 3): dotted beat = three units.
     assert beat_length(TimeSignature(numerator=6, denominator=8)) == Fraction(3, 2)
-    assert beat_length(TimeSignature(numerator=2, denominator=2)) == Fraction(1)
+    assert beat_length(TimeSignature(numerator=9, denominator=8)) == Fraction(3, 2)
+    assert beat_length(TimeSignature(numerator=12, denominator=8)) == Fraction(3, 2)
+    assert beat_length(TimeSignature(numerator=6, denominator=4)) == Fraction(3)
+    assert beat_length(TimeSignature(numerator=6, denominator=16)) == Fraction(3, 4)
+    assert beat_length(TimeSignature(numerator=12, denominator=16)) == Fraction(3, 4)
 
 
 def test_holds_within_and_across_bars():
@@ -79,7 +91,7 @@ def test_rest_blank_cell_and_eighth_subdivision():
     assert lines == ["S: d'::r'.m':s'"]
 
 
-def test_compound_meter_eighths_render_dotted_pairs():
+def test_compound_meter_6_8_group_punctuation():
     xml = score_xml(
         "Compound",
         [{"name": "Soprano", "measures": [
@@ -93,7 +105,9 @@ def test_compound_meter_eighths_render_dotted_pairs():
         divisions=2,
     )
     lines = _lines_for(xml)
-    assert lines == ["S: d'.r'.m':f'.s'.l'"]
+    # compound meter: ':' within each dotted beat, '/' between beats:
+    #   | d : r : m / f : s : l |
+    assert lines == ["S: | d' : r' : m' / f' : s' : l' |"]
 
 
 def test_pickup_bar_shorter_grid():
@@ -106,3 +120,31 @@ def test_pickup_bar_shorter_grid():
     )
     lines = _lines_for(xml)
     assert lines == ["S: s | d':r':m':f'"]
+
+
+def test_simple_duple_2_4_renders_two_beats():
+    xml = score_xml(
+        "Duple",
+        [{"name": "Soprano", "measures": [
+            measure([q2("C", 5), q2("D", 5)]),
+            measure([q2("E", 5), q2("C", 5)]),
+        ]}],
+        time=(2, 4),
+    )
+    lines = _lines_for(xml)
+    assert lines == ["S: d':r' | m':d'"]
+
+
+def test_cut_time_2_2_uses_half_note_beats():
+    xml = score_xml(
+        "Cut",
+        [{"name": "Soprano", "measures": [
+            measure([q2("C", 5, 2), q2("D", 5, 2)]),
+            measure([q2("E", 5), q2("D", 5), q2("C", 5), q2("D", 5)]),
+            measure([q2("E", 5, 4)]),
+        ]}],
+        time=(2, 2),
+    )
+    lines = _lines_for(xml)
+    # Two half-note beats per bar; quarter pairs share a beat; the whole note holds both.
+    assert lines == ["S: d':r' | m'.r':d'.r' | m':-"]

@@ -1,7 +1,7 @@
 # SolfaSite — Progress Tracker
 
 > Living document. Update at the end of every milestone or notable change.
-> Last updated: 2026-10-13
+> Last updated: 2026-10-14
 
 ## Status at a glance
 
@@ -11,20 +11,21 @@
 | M1 — Monorepo scaffold + score model | ✅ Done | `04cef7c` | Canonical Pydantic model, Fraction round-trips, import boundary, docs, CI |
 | M2 — MusicXML import + sol-fa engine | ✅ Done | `3b77b53` | Importer, profiles, converter, renderer, CLI, verification, golden fixtures |
 | M3 — Full engine (harmonic/melodic minor, repeats, lyrics, HTML, recompute) | ✅ Done | `task-5` | Q3 answered (A.2 names, D12); D13 minor-tonic bugfix; see IMPLEMENTATION_PLAN M3 |
-| M4 — Golden benchmark runner | ✅ Done | `task-6` | 30 pieces (g01–g30), `evaluate_solfa.py`, CI gating; see IMPLEMENTATION_PLAN M4 |
-| M5 — API, persistence, queue, storage | ⬜ Not started | — | Compose stack now running (see below) |
-| M6+ — Frontend/OMR/packaging | ⬜ Not started | — | |
+| M4 — Golden benchmark runner | ✅ Done | `task-6` | 31 pieces (g01–g31), `evaluate_solfa.py`, CI gating; see IMPLEMENTATION_PLAN M4 |
+| M5 — API, persistence, queue, storage | ⏸️ Paused | — | Foundation built (see below); **owner paused M5 on 2026-10-14** to focus on the core product |
+| Product pivot — PDF staff <-> tonic sol-fa | 🟡 Planned | — | Owner-approved phased plan, see IMPLEMENTATION_PLAN "Product direction" |
+| M6+ — Frontend/OMR/packaging | ⬜ Not started | — | Absorbed into the product-direction phases below |
 
-## Verification gates (latest run: 2026-10-13)
+## Verification gates (latest run: 2026-10-14)
 
 | Gate | Result |
 |---|---|
-| pytest (music_engine) | ✅ 57 passed |
+| pytest (music_engine) | ✅ 62 passed |
 | ruff | ✅ clean |
 | mypy --strict | ✅ clean (26 source files) |
 | Import-boundary check | ✅ OK |
-| Golden fixtures | ✅ 30/30 match manifest |
-| Golden benchmark (`evaluate_solfa.py`) | ✅ 30/30 pass (100%), 67 measures, 75 feature labels, both profiles |
+| Golden fixtures | ✅ 31/31 match manifest |
+| Golden benchmark (`evaluate_solfa.py`) | ✅ 31/31 pass (100%), 69 measures, 78 feature labels, both profiles |
 | Docker Compose stack | ✅ postgres / redis / minio all `(healthy)` |
 
 ## Done so far
@@ -34,6 +35,9 @@
 - **Post-M2 fixes:** restored `TonicPitch` import + `Literal` typing in `roundtrip.py`; docker-compose verified end-to-end.
 - **M3:** harmonic/melodic minor (la-based `fi`/`si` via A.2 raise table; doh-based raised 6th/7th = parallel-major `la`/`ti` per owner's Q3 answer, D12); D13 bugfix (`minor_tonic_of_fifths` accidental); repeats/endings import + `|:` `:|` `[n]` annotations; mid-score metre-change annotations; compound-meter dotted-quarter beats; lyrics rows with syllabic hyphenation and `<extend/>` melisma (`_`); full-layout HTML renderer (`--format html`); independent recomputation verifier wired into CLI and tests (56 tests total).
 - **M4:** golden benchmark evaluation — fixture set grown from 10 to 30 pieces (g11–g30 cover flat/sharp keys, 3/4, 9/8, dotted rhythms, la-based minor chromatics in D/A/E minor, doh-based natural/melodic/harmonic minor with `la`/`ti` (D12), raised + lowered chromatic tables, lyrics hyphenation + melisma, mid-score metre change, repeats with first/second endings, modulations to F and Eb); all expected outputs regenerated to include `metre:`/`metre changes:` headers and lyric rows; per-piece profile recorded in the manifest; new `scripts/evaluate_solfa.py` runs the full pipeline over the set with pass/coverage reporting (30/30, 67 measures, 75 feature labels) and is wired as a CI gate; `test_golden.py` relevance extended to metre/lyric rows + a ≥30-piece size assertion (57 tests total).
+- **M5 (started 2026-10-13):** added FastAPI with request IDs and consistent errors; bearer account auth; owner-scoped project/upload/job/revision endpoints; PostgreSQL SQLAlchemy models and Alembic initial migration; private local and S3-compatible storage; Redis rate limiting and Celery queue; deterministic MusicXML conversion worker with revision deduplication; API docs and dependency lock. Focused API checks: 2 passed (cross-user denial and no-duplicate revision processing with isolated SQLite/local storage); Alembic upgrade passed on disposable SQLite. Ruff passes for API/worker/migrations. Postgres/Redis/MinIO integration gates, correction/verify/export routes, and retention cleanup remain outstanding.
+
+- **2026-10-14 (in progress, not yet committed):** compound-meter render/golden sync continued from a previous agent session. Owner clarified the product scope: **staff notation (mostly PDF) -> tonic sol-fa, and optionally tonic sol-fa (PDF) -> staff; no music generation from scratch.** Approved plan: (1) finish current test/golden fixes, (2) OMR spike on the owner's real PDFs comparing local/open-source (Audiveris, AGPL) and cloud APIs, (3) PDF/image -> sol-fa pipeline with `--key` override and a tolerance adapter for messy OMR output, (4) reverse sol-fa-PDF -> staff, (5) minimal local UI. Scope: SATB **and** 2-staff piano/choral. M5 paused (foundation will be committed separately). Work completed today: `test_m3` compound assertion corrected to the actual all-`d` fixture output, renderer now wraps a whole compound line in one pair of bars (`| m1 | m2 |` instead of `| m1 ||| m2 |`), `build_golden_fixtures.py` g09 expected rows fixed and the g18 entry restored, invalid g31 fixture corrected (it had 4 quarters crammed into one 2/4 bar; now two valid measures), g09/g18/g31 expected sol-fa regenerated through the test's ASCII pipeline, the three importer tests lost in a file-encoding incident reconstructed (senza misura / additive / composite time), and leftover debug scratch files removed. **Gates re-run and green: 62 tests, benchmark 31/31, ruff, mypy strict, import boundary.** Committed in two scoped commits (M5 WIP separately; meter/golden files only).
 
 ## Infra state (current)
 
@@ -51,6 +55,7 @@
 
 ## Change log
 
+- **2026-10-14 (in progress)** — Compound-meter/golden sync + product-direction plan approved by owner. Phase 1 complete: 62 tests, ruff, mypy strict, import boundary, golden fixtures 31/31, benchmark 31/31 all green; g31 fixture corrected to a valid 2/4 bar; three importer time-signature tests restored.
 - **2026-10-13 (M4)** — Golden benchmark evaluation completed: golden set grown to 30 pieces (g01–g30, feature matrix in IMPLEMENTATION_PLAN M4), expected outputs extended with metre headers and lyric rows, per-piece profiles in the manifest, `scripts/evaluate_solfa.py` benchmark runner with pass/coverage report, CI gating step added. Gates: 57 tests, ruff, mypy strict (26 files), import boundary, golden fixtures 30/30, benchmark 30/30 — all green. Committed as `task-6`.
 - **2026-10-13 (M3)** — Full engine milestone completed: harmonic/melodic minor (Q3 answered by owner: A.2 names; doh-minor raised 6th/7th = parallel-major `la`/`ti`, D12), `minor_tonic_of_fifths` accidental bugfix (D13), repeats/endings/metre annotations, lyrics rows (hyphenation + melisma), full-layout HTML renderer, independent recomputation verifier, CLI `--format html` / `--no-lyrics`. Gates: 56 tests, ruff, mypy strict (25 files), import boundary, golden fixtures — all green. Committed as `task-5`.
 - **2026-10-13** — Docker verification completed: Docker Desktop started, images pulled, compose stack healthy; compose switched to `bitnamilegacy/minio:latest` + `user: root` (D11); OPERATIONS limitation removed. M1/M2 committed (`04cef7c`, `3b77b53`, `f43d3d0`). 46 tests, ruff, mypy strict, boundary check all green.

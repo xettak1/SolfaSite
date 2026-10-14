@@ -20,18 +20,40 @@ _ROLE_ORDER = ("S", "A", "T", "B")
 
 
 def beat_length(ts: TimeSignature | None) -> Fraction:
-    """The length of one *beat* in quarters for the given time signature."""
+    """The length of one *beat* in quarters for the given time signature.
+
+    Simple meters take the beat from the denominator (2/4 and 4/4 -> quarter,
+    2/2 -> half, 3/8 -> eighth). Compound meters - numerator >= 6 and divisible
+    by 3 (6/8, 9/8, 12/8, 6/4, 6/16 ...) - take a dotted beat three units long
+    (6/8 -> dotted quarter, two beats per bar). An unknown signature falls back
+    to a quarter-note beat.
+    """
     if ts is None:
         return Fraction(1)
-    if ts.denominator == 8 and ts.numerator % 3 == 0:
-        return Fraction(3, 2)  # compound meter: dotted-quarter beat
-    if ts.denominator in (2, 4):
-        return Fraction(1)
-    if ts.denominator == 8:
-        return Fraction(1, 2)
-    if ts.denominator == 16:
-        return Fraction(1, 4)
-    return Fraction(1)
+    unit = Fraction(4, ts.denominator)
+    if ts.numerator >= 6 and ts.numerator % 3 == 0:
+        return unit * 3  # compound meter: dotted beat (e.g. 6/8 -> dotted quarter)
+    return unit
+
+
+def separators(ts: TimeSignature | None, profile: ConventionProfile) -> tuple[str, str]:
+    """The ``(beat separator, sub-beat separator)`` for one meter.
+
+    Compound meters (numerator >= 6 and divisible by 3: 6/8, 9/8 ...) print
+    three eighth slots per dotted beat: ``:`` between eighths and ``/`` between
+    the beat groups, with the measure line wrapped in bars:
+    ``| d : r : m / f : s : l |`` for 6/8 (owner format directive).
+    Simple meters (2/4, 3/4, 4/4 ...) keep the profile's ':' beat and '.'
+    half-beat punctuation.
+    """
+    if ts is not None and ts.numerator >= 6 and ts.numerator % 3 == 0:
+        return " / ", " : "
+    return profile.beat_separator, profile.half_beat_separator
+
+
+def _is_compound_measure(ts: TimeSignature | None) -> bool:
+    """True when the meter is a compound meter (6/8, 9/8, 12/8, ...)."""
+    return ts is not None and ts.numerator >= 6 and ts.numerator % 3 == 0
 
 
 def render_measure_cells(
@@ -146,7 +168,8 @@ def render_measure_cells(
                     )
                 continue
             sub_cells.append(_syl_text(result, profile, ascii_mode))
-        cells.append(profile.half_beat_separator.join(sub_cells))
+        _beat_sep, sub_sep = separators(ts, profile)
+        cells.append(sub_sep.join(sub_cells))
 
     del covered_to
     return cells, findings
@@ -267,9 +290,6 @@ def render_score_text(
     findings: list[VerificationFinding] = []
     roles: dict[str, str] = {p.part_id: p.voice_role for p in score.parts}
     lines: list[str] = []
-
-    beat_sep = profile.beat_separator
-
     keys = list(roles)
     keys.sort(key=lambda pid: (_ROLE_ORDER.index(roles[pid]) if roles[pid] in _ROLE_ORDER else 4, pid))
 
@@ -277,19 +297,28 @@ def render_score_text(
 
     for part_id in keys:
         measure_texts: list[str] = []
+        compound_line = False
         for measure in score.measures:
             cells, cell_findings = render_measure_cells(
                 measure, part_id, conversion, profile, ascii_mode
             )
             findings.extend(cell_findings)
+            beat_sep, _sub_sep = separators(measure.time_signature, profile)
             body = f" {beat_sep.join(cells)} "
             left = "|: " if measure.repeat_start else ""
             if measure.repeat_ending is not None:
                 left = f"[{measure.repeat_ending}] {left}"
             right = " :|" if measure.repeat_end else ""
             measure_texts.append(f"{left}{body}{right}")
+            if _is_compound_measure(measure.time_signature):
+                compound_line = True
         role_label = roles[part_id] if roles[part_id] in _ROLE_ORDER else "?"
-        lines.append(f"{role_label}: {'|'.join(measure_texts).strip()}")
+        # Compound lines get one pair of bars around the whole line, measures
+        # still separated inside by '|' -> "| m1 | m2 |" (never "| m1 ||| m2 |").
+        joined = "|".join(measure_texts).strip()
+        if compound_line:
+            joined = f"| {joined} |"
+        lines.append(f"{role_label}: {joined}")
 
         lyric_cells = lyrics_by_part.get(part_id)
         if lyric_cells is not None:

@@ -145,6 +145,73 @@ def test_mid_measure_key_change_rejected(imports):
         imports(xml)
 
 
+def test_composite_time_signature_sums_to_exact_bar(imports):
+    """2/4 + 3/8 = 7/8: grouped beats combine into one exact bar."""
+    from fractions import Fraction
+
+    from music_engine.models.score import TimeSignature
+
+    xml = score_xml(
+        "Composite",
+        [{"name": "Soprano", "measures": [measure([
+            q2("C", 5, 1), q2("D", 5, 1), q2("E", 5, 1),
+            q2("F", 5, 1), q2("G", 5, 1), q2("A", 5, 1), q2("B", 5, 1),
+        ])]}],
+        divisions=2,
+    )
+    xml = xml.replace(
+        "<time><beats>4</beats><beat-type>4</beat-type></time>",
+        "<time><beats>2</beats><beat-type>4</beat-type>"
+        "<beats>3</beats><beat-type>8</beat-type></time>",
+    )
+    score, findings = imports(xml)
+    assert len(score.measures) == 1
+    # bar length is exact: 2/4 + 3/8 = 7/8 = 3.5 quarters
+    assert score.measures[0].time_signature == TimeSignature(numerator=7, denominator=8)
+    assert score.measures[0].total_length_f == Fraction(7, 2)
+    assert not score.measures[0].is_pickup  # full bar, not an anacrusis
+    assert any(f.code == "W_COMPOSITE_TIME" for f in findings)
+
+
+def test_additive_beats_numeral_sums_to_exact_bar(imports):
+    """3+2/8 additive numeral imports as 5/8 with an exact bar."""
+    from music_engine.models.score import TimeSignature
+
+    xml = score_xml(
+        "Additive",
+        [{"name": "Soprano", "measures": [measure([
+            q2("C", 5, 1), q2("D", 5, 1), q2("E", 5, 1),
+            q2("F", 5, 1), q2("G", 5, 1),
+        ])]}],
+        time=(5, 8),
+        divisions=2,
+    )
+    xml = xml.replace("<beats>5</beats>", "<beats>3+2</beats>")
+    score, findings = imports(xml)
+    assert len(score.measures) == 1
+    assert score.measures[0].time_signature == TimeSignature(numerator=5, denominator=8)
+    assert not score.measures[0].is_pickup
+    assert any(f.code == "W_COMPOSITE_TIME" for f in findings)
+
+
+def test_senza_misura_imports_as_free_time(imports):
+    xml = score_xml(
+        "Free",
+        [{"name": "Part", "measures": [measure([q2("C", 4), q2("D", 4)])]}],
+        time=(4, 4),
+    )
+    # overwrite the time signature with a free-time symbol
+    xml = xml.replace(
+        "<time><beats>4</beats><beat-type>4</beat-type></time>",
+        "<time><senza-misura/></time>",
+    )
+    score, findings = imports(xml)
+    assert score.measures[0].time_signature is None
+    # no bar-length error is generated for free time
+    assert not any(f.code == "W_MEASURE_UNDERFULL" for f in findings)
+    assert any(f.code == "W_FREE_TIME_METER" for f in findings)
+
+
 def test_measure_count_mismatch_rejected(imports):
     xml = score_xml(
         "Bad",

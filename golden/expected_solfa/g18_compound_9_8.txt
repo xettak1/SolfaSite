@@ -1,5 +1,5 @@
 metre: 9/8
-S: d'.r'.m':f'.s'.f':m'.r'.d' | s.l.t:d'.r'.d':t.l.s
-A: m.f.s:l.s.f:m.f.s | d'.t.l:s.f.s:l.t.d'
-T: d.r.m:f.m.r:d.r.m | m.r.d:t,.d.r:m.r.d
-B: d,.s,,.d,:s,,.d,.s,,:d,.s,,.d, | d,.s,,.d,:m,.f,.m,:r,.s,,.d,
+S: | d' : r' : m' / f' : s' : f' / m' : r' : d' | s : l : t / d' : r' : d' / t : l : s |
+A: | m : f : s / l : s : f / m : f : s | d' : t : l / s : f : s / l : t : d' |
+T: | d : r : m / f : m : r / d : r : m | m : r : d / t, : d : r / m : r : d |
+B: | d, : s,, : d, / s,, : d, : s,, / d, : s,, : d, | d, : s,, : d, / m, : f, : m, / r, : s,, : d, |

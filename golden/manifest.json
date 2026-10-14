@@ -167,13 +167,14 @@
     },
     {
       "id": "g09_compound_6_8",
-      "title": "Golden 09 - compound meter, eighths subdivided with '.'",
+      "title": "Golden 09 - 6/8 compound meter; eighths separated by ':', beats by '/'",
       "musicxml": "musicxml/g09_compound_6_8.musicxml",
       "expected_solfa": "expected_solfa/g09_compound_6_8.txt",
       "features": [
         "6/8 meter",
         "dotted-quarter beats",
-        "eighth subdivision"
+        "eighth subdivision",
+        "compound grouping"
       ],
       "key": [
         0,
@@ -360,7 +361,8 @@
       "features": [
         "9/8 meter",
         "three beats per bar",
-        "eighth subdivision"
+        "eighth subdivision",
+        "compound grouping"
       ],
       "key": [
         0,
@@ -618,6 +620,26 @@
       ],
       "time": [
         4,
+        4
+      ],
+      "profile": "curwen_la_minor_v1",
+      "review_status": "agent-authored-pending-human-review"
+    },
+    {
+      "id": "g31_simple_2_4",
+      "title": "Golden 31 - simple duple metre (2/4) for the standard meter set",
+      "musicxml": "musicxml/g31_simple_2_4.musicxml",
+      "expected_solfa": "expected_solfa/g31_simple_2_4.txt",
+      "features": [
+        "2/4 time",
+        "quarter-note beats"
+      ],
+      "key": [
+        0,
+        "major"
+      ],
+      "time": [
+        2,
         4
       ],
       "profile": "curwen_la_minor_v1",
