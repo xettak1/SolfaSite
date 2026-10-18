@@ -10,10 +10,13 @@ from pathlib import Path
 from typing import Literal
 
 from music_engine.cli import main as engine_main
+from music_engine.exporters.musicxml import score_to_musicxml
 from music_engine.models.findings import VerificationFinding
 from music_engine.solfa.profiles import DEFAULT_PROFILE_ID
 from music_engine.theory.keys import parse_tonic
 from solfa_omr.pipeline import OMRPipelineError, PageResult, convert_document
+from solfa_omr.solfa_pdf import SolfaPDFError, parse_solfa_pdf
+from solfa_omr.staff_pdf import render_staff_pdf
 
 RASTER_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
 
@@ -110,6 +113,100 @@ def _print_findings(findings: list[VerificationFinding]) -> None:
             print(f"  [{severity}] {code} x{count}: {message}")
 
 
+def _reverse_main(raw_args: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="solfa-cli reverse",
+        description="Convert a tonic sol-fa PDF to MusicXML and staff PDF.",
+    )
+    parser.add_argument(
+        "file",
+        help="SolfaSite-format PDF with key, profile, metre, and voice rows; scanned pages need local Tesseract",
+    )
+    parser.add_argument("--key", help="override the key, for example C:major or A:minor")
+    parser.add_argument("--profile", help="override the profile when the PDF has no profile header")
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="directory for MusicXML, staff PDF, and review JSON",
+    )
+    args = parser.parse_args(raw_args)
+    try:
+        key = _parse_key(args.key) if args.key else (None, None)
+        source = Path(args.file)
+        parsed = parse_solfa_pdf(
+            source.read_bytes(),
+            source.name,
+            tonic=key[0],
+            mode=key[1],
+            profile_id=args.profile,
+        )
+        musicxml = score_to_musicxml(parsed.score)
+        staff_pdf = render_staff_pdf(parsed.score)
+    except (OSError, ValueError, SolfaPDFError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    findings = list(parsed.findings)
+    findings.append(
+        VerificationFinding(
+            code="R_REVERSE_REVIEW",
+            severity="review",
+            message=(
+                "Compare the rendered staff and every pitch/rhythm against the source sol-fa PDF "
+                "before using this score."
+            ),
+            affected=[source.name],
+        )
+    )
+    try:
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        print(f"error: could not create output directory: {exc}", file=sys.stderr)
+        return 2
+    stem = source.stem
+    xml_path = args.output_dir / f"{stem}-staff.musicxml"
+    pdf_path = args.output_dir / f"{stem}-staff.pdf"
+    report_path = args.output_dir / f"{stem}-reverse-review.json"
+    outputs = {
+        xml_path: musicxml,
+        pdf_path: staff_pdf,
+        report_path: json.dumps(
+            {
+                "source": source.name,
+                "musicxml": xml_path.name,
+                "staff_pdf": pdf_path.name,
+                "key": f"{parsed.context.tonic} {parsed.context.mode}",
+                "profile": parsed.profile_id,
+                "ocr_used": parsed.used_ocr,
+                "review_required": True,
+                "findings": [finding.model_dump(mode="json") for finding in findings],
+            },
+            ensure_ascii=True,
+            indent=2,
+        ).encode("utf-8"),
+    }
+    existing = [path for path in outputs if path.exists()]
+    if existing:
+        print(f"error: output already exists: {existing[0]}", file=sys.stderr)
+        return 2
+    written: list[Path] = []
+    try:
+        for path, content in outputs.items():
+            with path.open("xb") as stream:
+                stream.write(content)
+            written.append(path)
+    except OSError as exc:
+        for path in written:
+            path.unlink(missing_ok=True)
+        print(f"error: could not save reverse-conversion outputs: {exc}", file=sys.stderr)
+        return 2
+    for path in outputs:
+        print(f"saved: {path}")
+    _print_findings(findings)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream_name in ("stdout", "stderr"):
         stream = getattr(sys, stream_name, None)
@@ -117,6 +214,8 @@ def main(argv: list[str] | None = None) -> int:
             with contextlib.suppress(OSError, ValueError):
                 stream.reconfigure(encoding="utf-8", errors="replace")
     raw_args = list(sys.argv[1:] if argv is None else argv)
+    if raw_args and raw_args[0] == "reverse":
+        return _reverse_main(raw_args[1:])
     if raw_args and raw_args[0] == "convert":
         raw_args.pop(0)
     parser = _parser()

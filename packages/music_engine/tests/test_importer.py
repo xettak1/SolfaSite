@@ -101,6 +101,42 @@ def test_two_staff_piano_split_into_satb(imports):
     assert {"S", "A", "T", "B"} <= got
 
 
+def test_two_staff_same_voice_chords_split_by_register(imports):
+    treble = []
+    bass = []
+    for high_step, high_octave, low_step, low_octave in (
+        ("C", 5, "G", 4), ("D", 5, "A", 4), ("E", 5, "B", 4), ("F", 5, "C", 4)
+    ):
+        treble.append(q2(high_step, high_octave, voice=1, staff=1))
+        treble.append(q2(low_step, low_octave, voice=1, staff=1).replace("<note>", "<note><chord/>", 1))
+    for high_step, high_octave, low_step, low_octave in (
+        ("E", 4, "C", 3), ("F", 4, "G", 2), ("G", 4, "C", 3), ("A", 4, "G", 2)
+    ):
+        bass.append(q2(high_step, high_octave, voice=1, staff=2))
+        bass.append(q2(low_step, low_octave, voice=1, staff=2).replace("<note>", "<note><chord/>", 1))
+    xml = score_xml(
+        "Register split",
+        [
+            {
+                "name": "Piano",
+                "clefs": [(1, "G", 2, 0), (2, "F", 4, 0)],
+                "measures": [measure(treble + ["<backup><duration>4</duration></backup>"] + bass)],
+            }
+        ],
+    )
+    score, findings = imports(xml)
+    roles = {part.voice_role: part.part_id for part in score.parts}
+    by_role = {
+        role: [event.pitch.midi for measure_ in score.measures for event in measure_.events if event.part_id == part_id]
+        for role, part_id in roles.items()
+    }
+    assert by_role["S"] == [72, 74, 76, 77]
+    assert by_role["A"] == [67, 69, 71, 60]
+    assert by_role["T"] == [64, 65, 67, 69]
+    assert by_role["B"] == [48, 43, 48, 43]
+    assert any(item.code == "R_VOICE_REGISTER_ASSIGNMENT" for item in findings)
+
+
 def test_mxl_compressed_import(imports, tmp_path):
     xml = SATB_C_MAJOR.encode("utf-8")
     buf = io.BytesIO()

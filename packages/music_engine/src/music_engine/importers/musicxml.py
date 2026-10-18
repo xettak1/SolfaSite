@@ -565,6 +565,146 @@ def _avg_pitch(events: list[MusicEvent]) -> Fraction | None:
     return total / len(pitches)
 
 
+def _split_two_staff_by_register(
+    score: NormalizedScore,
+    walk: _PartWalk,
+    findings: list[VerificationFinding],
+) -> list[Part] | None:
+    """Map upper/lower notes on treble and bass staves to SATB roles."""
+    staff_ids = sorted(
+        {
+            event.source_staff or 1
+            for events in walk.events_by_measure.values()
+            for event in events
+        }
+    )
+    if len(staff_ids) != 2:
+        return None
+
+    treble_staff = next((staff for staff in staff_ids if walk.clef_by_staff.get(staff, "").startswith("G-2")), None)
+    bass_staff = next((staff for staff in staff_ids if walk.clef_by_staff.get(staff, "").startswith("F-4")), None)
+    if treble_staff is None or bass_staff is None:
+        treble_staff, bass_staff = staff_ids
+    upper_role = {treble_staff: "S", bass_staff: "T"}
+    lower_role = {treble_staff: "A", bass_staff: "B"}
+    pitch_groups: dict[tuple[str, str, int], list[MusicEvent]] = {}
+    pitches_by_voice: dict[tuple[str, int], list[MusicEvent]] = {}
+    for measure in score.measures:
+        for event in measure.events:
+            if event.part_id != walk.part_id:
+                continue
+            staff = event.source_staff or 1
+            key = (measure.measure_id, event.onset, staff)
+            if event.kind == "note" and event.pitch is not None:
+                pitch_groups.setdefault(key, []).append(event)
+                pitches_by_voice.setdefault((event.voice_id or "", staff), []).append(event)
+
+    thresholds: dict[int, float] = {}
+    for staff in staff_ids:
+        pairs = [
+            sorted(event.pitch.sounding_midi for event in events if event.pitch is not None)
+            for (measure_id, onset, event_staff), events in pitch_groups.items()
+            if event_staff == staff and len(events) >= 2
+        ]
+        if pairs:
+            upper_mean = sum(pair[-1] for pair in pairs) / len(pairs)
+            lower_mean = sum(pair[0] for pair in pairs) / len(pairs)
+            thresholds[staff] = (upper_mean + lower_mean) / 2
+        else:
+            stream_means = [
+                _avg_pitch(events)
+                for (voice_id, event_staff), events in pitches_by_voice.items()
+                if event_staff == staff
+            ]
+            known_means = sorted(float(value) for value in stream_means if value is not None)
+            thresholds[staff] = (
+                (known_means[0] + known_means[-1]) / 2
+                if len(known_means) >= 2
+                else (67.0 if staff == treble_staff else 55.0)
+            )
+
+    role_by_event: dict[str, str] = {}
+    for (_measure_id, _onset, staff), events in pitch_groups.items():
+        ordered = sorted(events, key=lambda event: event.pitch.sounding_midi if event.pitch else -1)
+        for index, event in enumerate(ordered):
+            assert event.pitch is not None
+            if len(ordered) >= 2 and index == len(ordered) - 1:
+                role_by_event[event.event_id] = upper_role[staff]
+            elif len(ordered) >= 2 and index == 0:
+                role_by_event[event.event_id] = lower_role[staff]
+            else:
+                role_by_event[event.event_id] = (
+                    upper_role[staff]
+                    if event.pitch.sounding_midi >= thresholds[staff]
+                    else lower_role[staff]
+                )
+
+    # Keep rests with the nearer note in their original voice; absent a local
+    # neighbor, use that voice's average register on the same staff.
+    for measure in score.measures:
+        part_events = [event for event in measure.events if event.part_id == walk.part_id]
+        for event in part_events:
+            if event.event_id in role_by_event:
+                continue
+            staff = event.source_staff or 1
+            voice_key = (event.voice_id or "", staff)
+            nearby = [
+                candidate
+                for candidate in part_events
+                if (candidate.source_staff or 1) == staff
+                and candidate.voice_id == event.voice_id
+                and candidate.pitch is not None
+                and candidate.event_id in role_by_event
+            ]
+            if nearby:
+                nearest = min(nearby, key=lambda candidate: abs(Fraction(candidate.onset) - Fraction(event.onset)))
+                role_by_event[event.event_id] = role_by_event[nearest.event_id]
+            else:
+                average = _avg_pitch(pitches_by_voice.get(voice_key, []))
+                role_by_event[event.event_id] = (
+                    upper_role[staff]
+                    if average is not None and float(average) >= thresholds[staff]
+                    else lower_role[staff]
+                )
+
+    roles = [upper_role[staff_ids[0]], lower_role[staff_ids[0]], upper_role[staff_ids[1]], lower_role[staff_ids[1]]]
+    role_parts: list[Part] = []
+    for staff, role in zip((staff_ids[0], staff_ids[0], staff_ids[1], staff_ids[1]), roles, strict=True):
+        part_id = f"{walk.part_id}-staff{staff}-{role.lower()}"
+        role_parts.append(
+            Part(
+                part_id=part_id,
+                label=f"{walk.label} ({role})",
+                voice_role=role,  # type: ignore[arg-type]
+                voice_role_source="inferred",
+                clef=walk.clef_by_staff.get(staff, ""),
+                staff_index=staff,
+            )
+        )
+        for measure in score.measures:
+            for event in measure.events:
+                if (
+                    event.part_id == walk.part_id
+                    and role_by_event.get(event.event_id) == role
+                    and (event.source_staff or 1) == staff
+                ):
+                    event.part_id = part_id
+
+    findings.append(
+        VerificationFinding(
+            code="R_VOICE_REGISTER_ASSIGNMENT",
+            severity="review",
+            message=(
+                f"Part {walk.part_id!r} was split by staff register: upper/lower treble notes map to S/A, "
+                "and upper/lower bass notes map to T/B. Check crossing lines and chords."
+            ),
+            affected=[walk.part_id],
+            origin="deterministic",
+        )
+    )
+    return role_parts
+
+
 def _separate_voices_and_roles(
     score: NormalizedScore,
     walks: list[_PartWalk],
@@ -578,6 +718,10 @@ def _separate_voices_and_roles(
     new_parts: list[Part] = []
     for walk in walks:
         pid = walk.part_id
+        register_parts = _split_two_staff_by_register(score, walk, findings)
+        if register_parts is not None:
+            new_parts.extend(register_parts)
+            continue
         voice_keys: set[tuple[str, int]] = set()
         for events in walk.events_by_measure.values():
             for e in events:
@@ -875,8 +1019,9 @@ def infer_key_context(score: NormalizedScore) -> tuple[KeyContext, list[Verifica
     """Infer tonic/mode from the first key signature.
 
     - If the MusicXML <mode> is present, the context is 'explicit' (from the file).
-    - If only the signature is known, candidates are the relative major/minor pair
-      and the context is 'inferred'; the UI must confirm.
+    - Without <mode>, sharp signatures default to major and flat signatures to
+      minor, following the owner's convention. C major/A minor remains ambiguous
+      for a signature with no accidentals and must be confirmed.
     """
     sigs = [m.key_signature for m in score.measures if m.key_signature is not None]
     if not sigs:
@@ -898,7 +1043,7 @@ def infer_key_context(score: NormalizedScore) -> tuple[KeyContext, list[Verifica
     if first.mode in ("major", "minor"):
         tonic = tonic_for(first.fifths, first.mode)
         context = KeyContext(tonic=tonic.name(), mode=first.mode, source="explicit")  # type: ignore[arg-type]
-    else:
+    elif first.fifths == 0:
         major = tonic_for(first.fifths, "major")
         minor = tonic_for(first.fifths, "minor")
         context = KeyContext(
@@ -921,6 +1066,10 @@ def infer_key_context(score: NormalizedScore) -> tuple[KeyContext, list[Verifica
                 origin="deterministic",
             )
         )
+    else:
+        mode = "major" if first.fifths > 0 else "minor"
+        tonic = tonic_for(first.fifths, mode)
+        context = KeyContext(tonic=tonic.name(), mode=mode, source="inferred")  # type: ignore[arg-type]
 
     if len({(s.fifths, s.mode) for s in sigs}) > 1:
         findings.append(

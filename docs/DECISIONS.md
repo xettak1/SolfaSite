@@ -37,6 +37,11 @@
 - **Alternatives:** defer auth for a local-only API, use an external identity provider, or add a JWT framework dependency.
 - **Reason:** M5 requires project ownership checks. This supplies a self-contained account path without adding another runtime dependency. The local development secret is ephemeral when `SECRET_KEY` is unset, so tokens stop working after the API restarts. Production requires a stable secret and still needs a broader deployment security review.
 
+## D15. Infer missing key mode from accidental direction
+
+- **Decision:** when MusicXML omits `<mode>`, infer major for a sharp key signature and minor for a flat key signature, per the owner's instruction. A signature with no accidentals remains ambiguous between C major and A minor and requires confirmation. An explicit MusicXML mode or user-selected interpretation takes precedence.
+- **Reason:** this convention resolves the common one-sharp ambiguity in the current workflow while retaining a review step where the signature provides no directional cue.
+
 ## D5. Mode authority: requested KeyContext governs, file mode conflicts are review findings
 
 - If the MusicXML `<mode>` disagrees with the requested tonic/mode, the requested mode is used and finding `R_MODE_CONFLICT` (severity review) names both. Mode changes mid-piece are not supported in M2.
@@ -44,7 +49,7 @@
 ## D6. Voice separation heuristics (M2)
 
 - 4 single-voice parts: roles from part-name keywords (Soprano/Alto/Tenor/Bass); if no names match and there are exactly 4 parts, roles assigned in document order with `R_VOICE_ORDER_GUESS`.
-- Multi-voice/multi-staff parts are split into virtual parts `<pid>-v<n>`; on 2-staff scores staff 1 holds S (higher register) and A, staff 2 holds T and B; extra voices beyond SATB remain unassigned (`W_EXTRA_VOICE`, review).
+- Two-staff parts are split by staff and register: the upper/lower notes on treble map to S/A, and upper/lower notes on bass map to T/B. Simultaneous notes are ranked within their onset; singleton notes use a threshold estimated from paired notes (or voice means when pairs are absent). Rests follow the nearest note in their source voice. The inference is surfaced as `R_VOICE_REGISTER_ASSIGNMENT` for review.
 - Every unresolved role is a review finding; never a silent guess.
 
 ## D7. Octave marks computed from the "doh nearest middle C" reference
@@ -53,7 +58,7 @@
 
 ## D8. Rest rendering: blank cells, never `-`
 
-- A rest holding space inside a beat renders empty cells; only *notes* build runs of `-`. A gap from missing notation renders `?` and raises `W_RENDER_GAP` review items.
+- A rest holding space inside a beat renders empty cells; only *notes* build runs of `-`. Parts sharing a staff share its beat grid: if another part on that staff has an event for a beat, an empty part cell renders as silence. A beat with no event anywhere on the staff remains `?` and raises `W_RENDER_GAP`; a recognized note with no sol-fa mapping remains `?` and raises `W_RENDER_NO_RESULT`.
 
 ## D9. Error style: loud exceptions at the score level, error findings for per-note theory gaps
 

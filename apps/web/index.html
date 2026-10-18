@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f6f1" />
+    <title>SolfaSite - Sign in</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/review.css" />
+    <link rel="stylesheet" href="/auth.css" />
+    <script src="/app.js" defer></script>
+    <script src="/review.js" defer></script>
+  </head>
+  <body class="auth-mode">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="SolfaSite home"><span class="brand-mark">S</span> SolfaSite</a>
+      <span id="account-label" class="muted"></span>
+      <button id="signout-button" class="quiet-button hidden" type="button">Sign out</button>
+    </header>
+
+    <main class="shell">
+      <section id="auth-view" class="auth-screen" aria-labelledby="auth-heading">
+        <div class="auth-intro">
+          <div class="auth-mark" aria-hidden="true">♫</div>
+          <span class="auth-kicker"><span aria-hidden="true"></span> MUSICXML TO TONIC SOL-FA</span>
+          <h1 id="auth-heading">SolfaSite</h1>
+          <p>Deterministic score conversion and pitch review for musicians, choir directors, and transcribers.</p>
+        </div>
+        <div class="auth-card panel">
+          <div class="auth-tabs" role="tablist" aria-label="Account access">
+            <button id="tab-signin" class="auth-tab active" type="button" role="tab" aria-selected="true" aria-controls="auth-form">Sign in</button>
+            <button id="tab-register" class="auth-tab" type="button" role="tab" aria-selected="false" aria-controls="register-form">Create account</button>
+          </div>
+          <div id="session-alert" class="auth-alert hidden" role="status"><span aria-hidden="true">↻</span><div><strong>Session expired</strong><p>Please sign in again to continue your score review.</p></div><button id="dismiss-session" type="button" aria-label="Dismiss session notice">×</button></div>
+          <form id="auth-form" class="stack auth-form" role="tabpanel" aria-labelledby="tab-signin">
+            <label for="signin-email"><span>Email address <small>Required</small></span><input id="signin-email" name="email" type="email" autocomplete="email" placeholder="name@example.com" required /></label>
+            <label for="signin-password"><span>Password</span><span class="password-control"><input id="signin-password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required /><button type="button" class="password-toggle" data-toggle-password="signin-password" aria-label="Show password">Show</button></span></label>
+            <p id="auth-error" class="message error-text" role="alert"></p>
+            <button id="auth-submit" class="primary-button auth-submit" type="submit">Sign in to SolfaSite <span aria-hidden="true">→</span></button>
+          </form>
+          <form id="register-form" class="stack auth-form hidden" role="tabpanel" aria-labelledby="tab-register">
+            <label for="register-email"><span>Email address <small>Required</small></span><input id="register-email" name="email" type="email" autocomplete="email" placeholder="name@example.com" required /></label>
+            <label for="register-password"><span>New password</span><span class="password-control"><input id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required /><button type="button" class="password-toggle" data-toggle-password="register-password" aria-label="Show password">Show</button></span><small class="field-hint">Use 12 to 256 characters.</small></label>
+            <label for="register-confirm"><span>Confirm password</span><span class="password-control"><input id="register-confirm" name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required /><button type="button" class="password-toggle" data-toggle-password="register-confirm" aria-label="Show password">Show</button></span><small id="register-mismatch" class="field-error hidden">Passwords do not match.</small></label>
+            <p id="register-error" class="message error-text" role="alert"></p>
+            <button id="register-submit" class="primary-button auth-submit" type="submit">Create account <span aria-hidden="true">→</span></button>
+          </form>
+          <p class="auth-switch" id="signin-switch-copy">Need an account? <button type="button" data-open-tab="register">Register</button></p>
+          <p class="auth-switch hidden" id="register-switch-copy">Already have an account? <button type="button" data-open-tab="signin">Sign in</button></p>
+        </div>
+        <section class="auth-capabilities" aria-label="Workspace capabilities">
+          <div class="auth-capabilities-heading"><span>WORKSPACE TOOLS</span><span>SolfaSite</span></div>
+          <div class="capability-grid"><article><strong>Tonic sol-fa</strong><span>Aligned syllables, lyrics, and review findings.</span></article><article><strong>Score formats</strong><span>MusicXML, PDF, and image conversion with source review.</span></article></div>
+        </section>
+        <p class="auth-footer">Uploaded PDF and image scores are recognized by the local worker and require human review.</p>
+      </section>
+
+      <section id="workspace-view" class="hidden">
+        <div class="page-heading">
+          <div><p class="eyebrow">Your music</p><h1>Projects</h1><p class="muted">Upload a score to create a reviewable sol-fa result.</p></div>
+          <form id="project-form" class="create-project">
+            <label class="sr-only" for="project-name">New project name</label>
+            <input id="project-name" name="name" maxlength="120" placeholder="New project name" required />
+            <button class="primary-button" type="submit">Create project</button>
+          </form>
+        </div>
+        <p id="workspace-error" class="message error-text" role="alert"></p>
+        <div id="project-list" class="project-list" aria-live="polite"></div>
+
+        <section id="project-panel" class="panel hidden" aria-labelledby="selected-project-name">
+          <div class="section-heading">
+            <div><p class="eyebrow">Selected project</p><h2 id="selected-project-name"></h2></div>
+            <button id="back-projects" class="quiet-button" type="button">All projects</button>
+          </div>
+          <div class="upload-layout">
+            <form id="upload-form" class="upload-form stack">
+              <label class="drop-zone" for="score-file">
+                <span class="upload-symbol" aria-hidden="true">↑</span>
+                <strong>Choose a score file</strong>
+                <span class="muted">MusicXML, PDF, PNG, JPEG, TIFF, or BMP · 25 MB maximum</span>
+                <input id="score-file" name="file" type="file" accept=".xml,.musicxml,.mxl,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp" required />
+              </label>
+              <p class="hint">PDFs may contain up to 30 pages. Images must be single-frame. PDF/image recognition runs on the server and always needs a human check.</p>
+              <div class="form-row">
+                <label>Key (optional)<input name="tonic" maxlength="2" placeholder="Infer from score" pattern="[A-G][#b]?" /></label>
+                <label>Mode<select name="mode"><option value="">Infer</option><option value="major">Major</option><option value="minor">Minor</option></select></label>
+              </div>
+              <label>Sol-fa profile<select name="solfa_profile"><option value="curwen_la_minor_v1">Curwen movable-do (la-based minor)</option><option value="movable_do_doh_minor_v1">Movable-do (doh-based minor)</option></select></label>
+              <button class="primary-button" type="submit">Upload and convert</button>
+              <p id="upload-error" class="message error-text" role="alert"></p>
+            </form>
+            <aside class="process-card">
+              <h3>Processing</h3>
+              <p id="process-status" class="muted">Choose a file to begin.</p>
+              <progress id="process-progress" class="hidden" max="100" value="0"></progress>
+              <p id="process-error" class="message error-text" role="alert"></p>
+            </aside>
+          </div>
+          <section id="result-panel" class="result-panel hidden" aria-labelledby="result-heading">
+            <div class="review-banner"><span aria-hidden="true">i</span><p><strong>Human review required.</strong> Sample design content only; compare recognized notes, rhythms, parts, and lyrics with the source.</p><span class="prototype-tag">REVIEW</span></div>
+            <div class="result-heading">
+              <div><p class="eyebrow">Latest result <span aria-hidden="true">·</span> Review workspace</p><h2 id="result-heading">Sol-fa result</h2><p class="muted">A clear, editable reading of your score.</p></div>
+              <div class="result-meta"><span id="revision-label" class="revision-tag"></span><span id="key-label" class="meta-pill"></span><span id="profile-label" class="meta-pill"></span></div>
+            </div>
+            <div class="review-actions" aria-label="Score actions">
+              <button id="verify-button" class="primary-button" type="button"><span aria-hidden="true">✓</span> Verify checks</button>
+              <button id="interpret-button" class="quiet-button" type="button">Change interpretation</button>
+              <button id="correct-button" class="quiet-button" type="button">Correct pitches</button>
+              <label class="export-control">Export <select id="export-format" aria-label="Export format"><option value="">Choose format…</option><option value="json">JSON</option><option value="csv">CSV</option><option value="html">HTML</option></select></label>
+            </div>
+            <p id="result-message" class="message" role="status" aria-live="polite"></p>
+            <div class="review-layout">
+              <section id="source-preview-card" class="source-card"><div class="section-heading"><div><p class="eyebrow">Original source</p><h3>Score page</h3></div><div class="preview-controls"><button id="previous-page" class="quiet-button" type="button" aria-label="Previous page">‹</button><span id="page-label" class="muted"></span><button id="next-page" class="quiet-button" type="button" aria-label="Next page">›</button></div></div><div class="preview-frame"><img id="source-preview" alt="Rendered page of the uploaded score" /></div></section>
+              <section class="score-card"><div class="section-heading"><div><p class="eyebrow">Converted notation</p><h3>Score canvas</h3></div><span id="measure-summary" class="meta-pill"></span></div>
+                <div class="view-tabs" role="tablist" aria-label="Result view"><button id="tab-solfa" type="button" role="tab" aria-selected="true">Tonic sol-fa</button><button id="tab-notes" type="button" role="tab" aria-selected="false">Structured notes</button></div>
+                <div id="solfa-output" class="solfa-output" role="tabpanel"></div>
+              </section>
+            </div>
+            <section class="findings-card"><div class="section-heading"><div><p class="eyebrow">Review summary</p><h3>Findings</h3></div><span id="finding-count" class="meta-pill"></span></div><ul id="finding-list" class="finding-list"></ul></section>
+          </section>
+        </section>
+      </section>
+    </main>
+    <dialog id="interpret-dialog" class="app-dialog"><form id="interpret-form" method="dialog" class="stack"><div><p class="eyebrow">New conversion</p><h2>Change interpretation</h2><p class="muted">This creates a new processing job from the stored MusicXML.</p></div><div class="form-row"><label>Tonic<select name="tonic"><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>A</option><option>B</option></select></label><label>Accidental<select name="accidental"><option value="">Natural</option><option value="#">Sharp</option><option value="b">Flat</option></select></label></div><label>Mode<select name="mode"><option value="major">Major</option><option value="minor">Minor</option></select></label><label>Sol-fa profile<select name="solfa_profile"><option value="curwen_la_minor_v1">Curwen movable-do (la-based minor)</option><option value="movable_do_doh_minor_v1">Movable-do (doh-based minor)</option></select></label><div class="dialog-actions"><button class="quiet-button" value="cancel">Cancel</button><button id="interpret-submit" class="primary-button" value="confirm">Create new revision</button></div><p id="interpret-error" class="message error-text" role="alert"></p></form></dialog>
+    <dialog id="correction-dialog" class="app-dialog"><form id="correction-form" method="dialog" class="stack"><div><p class="eyebrow">Review correction</p><h2>Correct a pitch</h2><p class="muted">The correction is saved as a new immutable revision.</p></div><label>Note to correct<select id="correction-event" name="event_id" required></select></label><div class="form-row"><label>Step<select name="step"><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>A</option><option>B</option></select></label><label>Accidental<select name="alter"><option value="0">Natural</option><option value="1">Sharp</option><option value="-1">Flat</option><option value="2">Double sharp</option><option value="-2">Double flat</option></select></label></div><label>Octave<input name="octave" type="number" min="-2" max="10" required /></label><div class="dialog-actions"><button class="quiet-button" value="cancel">Cancel</button><button id="correction-submit" class="primary-button" value="confirm">Create corrected revision</button></div><p id="correction-error" class="message error-text" role="alert"></p></form></dialog>
+    <footer><span>SolfaSite</span><span>Recognition results need a musician’s review.</span></footer>
+  </body>
+</html>

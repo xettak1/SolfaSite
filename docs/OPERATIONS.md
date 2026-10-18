@@ -39,6 +39,26 @@ uv run pytest services/api/tests -q
 uv run celery -A workers.tasks:celery_app beat -l info
 ```
 
+The browser app is served from the same API origin at `http://127.0.0.1:8000/`.
+It includes sign-in/registration, projects, score upload, queue progress, source
+previews, and review findings. Use PDF or image inputs to invoke the Audiveris
+worker; MusicXML can be converted without Audiveris.
+
+Web PDF/image conversion runs inside the Celery worker, not in the browser or
+API request. Install Audiveris on the worker host and set `AUDIVERIS_EXECUTABLE`
+to its executable when it is not discoverable on `PATH` (Windows also checks
+`C:\Program Files\Audiveris\Audiveris.exe`). The API and worker must share the
+same database, Redis queue, and upload storage. Audiveris OCR language packs
+must be installed for the score's lyric language. The worker sends a whole PDF
+book to Audiveris in one run; output with multiple independent scores is
+rejected with a job error until multi-movement results are supported.
+
+Apply migrations before running a database that predates web OMR:
+
+```bash
+uv run alembic upgrade head  # includes 0003_upload_media and 0004_job_error_detail
+```
+
 For Postgres/Redis/MinIO, copy `.env.example` to `.env`, keep it private, and
 start the Compose dependencies with `docker compose up -d`. The S3 backend
 creates its configured bucket when readiness checks find it missing.

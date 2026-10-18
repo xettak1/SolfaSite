@@ -5,7 +5,7 @@ from conftest import measure, score_xml
 from pydantic import ValidationError
 
 from music_engine.exceptions import UnsupportedTheoryError
-from music_engine.models.score import KeyContext
+from music_engine.models.score import KeyContext, KeySignature, Measure, NormalizedScore
 from music_engine.solfa.convert import ConversionOptions, convert_score
 
 
@@ -149,6 +149,33 @@ def test_inferred_context_emits_review_finding():
     result = convert_score(score, context)
     if context.source == "inferred":
         assert any(f.code == "R_KEY_INFERRED" for f in result.findings)
+
+
+@pytest.mark.parametrize(
+    ("fifths", "mode", "expected_tonic", "expected_mode", "ambiguous"),
+    [
+        (1, None, "G", "major", False),
+        (-1, None, "D", "minor", False),
+        (0, None, "C", "major", True),
+        (1, "minor", "E", "minor", False),
+    ],
+)
+def test_inferred_mode_uses_owner_sharp_flat_policy(fifths, mode, expected_tonic, expected_mode, ambiguous):
+    from music_engine.importers.musicxml import infer_key_context
+
+    score = NormalizedScore(
+        measures=[
+            Measure(
+                measure_id="m1",
+                number=1,
+                start_offset="0",
+                key_signature=KeySignature(fifths=fifths, mode=mode),
+            )
+        ]
+    )
+    context, findings = infer_key_context(score)
+    assert (context.tonic, context.mode) == (expected_tonic, expected_mode)
+    assert any(item.code == "R_MODE_AMBIGUOUS" for item in findings) is ambiguous
 
 
 MODULATION = score_xml(

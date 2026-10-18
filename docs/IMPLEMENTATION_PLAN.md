@@ -16,7 +16,7 @@ This file records the current milestone checklist, updated at each stage.
 
 - [x] Hardened MusicXML importer: defusedxml, no DTDs/entities (tested), byte/decompression/member caps, zip-bomb tested, .mxl support
 - [x] parts/staves/voices, clefs incl. octave-transposing, key/time sigs (measure-level), rest/tie/chord/lyric, backup/forward, pickup bars
-- [x] Voice separation: 4-part scores labeled from part names; 2-staff piano-style splits by voice+staff with register; ambiguity -> review findings
+- [x] Voice separation: 4-part scores labeled from part names; 2-staff scores split by register (treble upper/lower = S/A; bass upper/lower = T/B); register assignment -> review finding
 - [x] Convention profile loader (data-driven JSON, versioned) with `curwen_la_minor_v1` + `movable_do_doh_minor_v1`
 - [x] `convert_score` for major and la-based/doh-based natural minor; syllables from profiles only
 - [x] Octave marking (nearest-middle-C reference, upward tie), plain-text and rich marks
@@ -66,11 +66,38 @@ This file records the current milestone checklist, updated at each stage.
 
 ## Product direction (owner-approved 2026-10-14)
 
+### Web upload integration (implemented 2026-10-18)
+
+- The authenticated API accepts MusicXML, PDF, PNG, JPEG, TIFF, and BMP. It
+  validates signatures, 25 MB default file size, PDF page count (maximum 30),
+  image frame count, and render pixel limits before private storage.
+- A Celery worker submits each complete PDF book or raster image to local
+  Audiveris, imports its single MusicXML result, and runs the existing
+  conversion and verification pipeline. Multiple independent scores fail with
+  actionable `E_OMR_MULTIPLE_SCORES` job details.
+- Authenticated, owner-scoped source and page-preview endpoints support review;
+  an OMR result always has an `R_OMR_REVIEW` finding. Key/profile revisions
+  reuse the normalized score without rerunning recognition.
+- Migration 0003 stores page count and 0004 stores actionable worker error
+  details. A build-free browser client in `apps/web` exposes authentication,
+  project creation/selection, uploads, job progress, source previews, and result
+  findings. `frontend.md` remains the separate high-fidelity design-generation
+  brief; correction and export controls are not yet exposed in the browser.
+- Verification: API/OMR tests, Ruff, migrations through 0004, and an actual
+  API upload -> local Audiveris worker -> revision/source-preview smoke test.
+  A supplied four-page PDF also produced one score in a whole-book run. Human
+  note-level accuracy remains a release gate.
+
 Owner clarification of scope: **the app converts staff notation - mostly in PDF
 format - to tonic sol-fa, and optionally tonic sol-fa (also supplied as PDF)
 back to staff notation. Nothing is generated from scratch.** M5 (API/
   persistence/queue/storage) resumed on 2026-10-14 to complete its routes,
   retention work, and live service integration gates (closed above).
+
+Key interpretation policy: when MusicXML omits `<mode>`, infer major from a
+sharp key signature and minor from a flat key signature. A signature without
+accidentals remains ambiguous between C major and A minor. An explicit mode or
+user-selected key takes precedence.
 
 Approved phase sequence:
 
@@ -108,11 +135,18 @@ Approved phase sequence:
   PDFs lack reference MusicXML, so human note-accuracy evaluation remains a
   release gate; no accuracy claim is made. Automatic repair is deferred until
   that set exists.
-- [ ] **Phase 4 - reverse: tonic sol-fa PDF -> staff.** Extract sol-fa text
-  from the PDF (text extraction / OCR - easier than notation OMR), parse our
-  sol-fa format, write MusicXML (new writer; engine is read-only today),
-  render staff SVG/PDF (verovio or LilyPond). Also enables synthetic-PDF
-  round-trip fixtures for Phase 3 regression tests.
+- [x] **Phase 4 - reverse: tonic sol-fa PDF -> staff (implemented).** The
+  `solfa-cli reverse` path reads text-layer SolfaSite-style PDFs, parses the
+  declared key/profile/metre and aligned S/A/T/B rows, writes deterministic
+  MusicXML, and renders a vector staff PDF. Scanned pages can use local
+  Tesseract when installed; all OCR output receives an explicit review finding.
+  Full-measure timing is required (use explicit rests); key/metre changes,
+  repeats, alternate endings, and lyric recovery are rejected or flagged.
+  Output includes a review JSON, and the staff rendering is a lightweight
+  vector renderer rather than engraving software. Tests cover synthetic PDF
+  extraction, major pitches, compound metre, timing rejection, MusicXML
+  round-trip, PDF rendering, and CLI overwrite protection. Human review of
+  engraving quality remains required.
 - [ ] **Phase 5 - minimal local UI:** single-page local upload -> sol-fa
   result; no DB, no auth, no queue (not M5).
 

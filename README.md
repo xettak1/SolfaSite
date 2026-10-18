@@ -6,7 +6,7 @@ conversion engine and verification layer. Follows `AGENTS.md`-style ground
 rules: deterministic first, AI last; every module tested; fail loudly; never
 claim unmeasured accuracy.
 
-## Status: M0-M5 complete; Phase 3 forward OMR pipeline in progress
+## Status: M0-M5 complete; Phase 3 forward and Phase 4 reverse pipelines implemented
 
 MusicXML/PDF/image -> typed score model -> movable-do sol-fa -> verification ->
 text/HTML output + CLI, with a 31-piece regression benchmark. PDF and image
@@ -23,6 +23,7 @@ uv run pytest packages/music_engine/tests -q         # see PROGRESS.md
 uv run solfa-cli convert golden/musicxml/g01_c_major_scale_satb.musicxml
 uv run solfa-cli convert score.pdf --key C:major   # requires local Audiveris
 uv run solfa-cli convert score.pdf --key C:major --output-dir review-output
+uv run solfa-cli reverse solfa.pdf --output-dir staff-output
 ```
 
 Demo output (excerpt of the C-major golden piece):
@@ -52,17 +53,27 @@ packages/music_engine/    canonical models, importers, theory, solfa, render, ve
 golden/                   31 synthetic SATB fixtures + agent-authored expected sol-fa (pending human review)
 scripts/                  build_golden_fixtures.py, check_import_boundary.py, evaluate_solfa.py
 docs/                     IMPLEMENTATION_PLAN, DECISIONS, OPEN_QUESTIONS, OPERATIONS, DEPENDENCIES
-services/api/              M5 API and persistence integration (in progress)
-workers/                   Celery MusicXML conversion tasks
-packages/omr/ apps/web/    later milestones
+services/api/              authenticated API for MusicXML, PDF, and image uploads
+workers/                   Celery conversion and local Audiveris OMR tasks
+packages/omr/              PDF/image validation, preview, and Audiveris adapter
+apps/web/                  build-free browser upload and review interface
 ```
 
 ## Honest limitations (current)
 
-- MusicXML only (MIDI at M7; PDF/images/OMR at M8 - none shipped, no accuracy claims).
+- MusicXML, PDF, and common raster image uploads are accepted by the API. PDF/image
+  recognition runs through local Audiveris in a worker and requires human review;
+  accuracy is not certified. MIDI is not shipped. Reverse conversion supports
+  text-layer SolfaSite-style sol-fa PDFs; scanned PDFs require local Tesseract.
+  The generated staff PDF is a basic vector rendering and every result carries
+  a review requirement.
 - Golden sol-fa expectations are agent-authored from the convention tables and
   **must be reviewed by a knowledgeable human** before any accuracy statement
   (docs/OPEN_QUESTIONS.md Q10).
-- API has no corrections, standalone verification, exports, or automatic retention cleanup yet.
-- M5 integration gates have not been run. The service is for local/private development;
-  production deployment needs operational review, secret management, and backups.
+- The API supports corrections, standalone verification, JSON/CSV/HTML exports,
+  and automatic retention cleanup. PDF export is not implemented.
+- The current browser UI covers authentication, projects, PDF/image upload,
+  queued conversion, and source-linked result review. Advanced correction and
+  export controls remain API-only pending the generated high-fidelity templates.
+- M5 Postgres/Redis/MinIO integration gates passed. Production deployment still
+  needs operational review, secret management, and backups.

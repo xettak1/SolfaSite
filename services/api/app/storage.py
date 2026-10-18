@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 from app.config import settings
@@ -46,7 +47,7 @@ class Storage:
             aws_access_key_id=settings.s3_access_key,
             aws_secret_access_key=settings.s3_secret_key,
         )
-        return client.get_object(Bucket=settings.s3_bucket, Key=key)["Body"].read()
+        return cast(bytes, client.get_object(Bucket=settings.s3_bucket, Key=key)["Body"].read())
 
     def delete(self, key: str) -> None:
         if self.backend == "local":

@@ -3,8 +3,9 @@
 Punctuation comes from the convention profile: ``|`` bars, ``:`` beats,
 ``.`` half-beats, ``-`` held notes, blank cells for rests. The syllables and
 octave marks come from the ConversionResult; the renderer only lays them out
-on the SATB beat grid. A gap with no event at all renders as ``?`` and raises
-a finding (uncertainty is surfaced, never silently smoothed).
+on the SATB beat grid. Parts sharing a staff share its beat grid: a beat with
+an event in another part on that staff is silent in this part, not an unknown
+gap. A beat with no event anywhere on the staff still raises a review finding.
 """
 
 from __future__ import annotations
@@ -62,10 +63,12 @@ def render_measure_cells(
     conversion: ConversionResult,
     profile: ConventionProfile,
     ascii_mode: bool,
+    shared_staff_part_ids: set[str] | None = None,
 ) -> tuple[list[str], list[VerificationFinding]]:
     """Render one measure for one part into beat cells (with sub-cells dotted in)."""
     by_event = {r.event_id: r for r in conversion.results}
     events = [e for e in measure.events if e.part_id == part_id]
+    staff_part_ids = shared_staff_part_ids if shared_staff_part_ids is not None else {part_id}
     findings: list[VerificationFinding] = []
     cells: list[str] = []
 
@@ -73,10 +76,13 @@ def render_measure_cells(
     ts = measure.time_signature
     blen = beat_length(ts)
     length = measure.total_length_f
-    if events:
-        content_extent = max(e.onset_f + e.duration_f for e in events) - start
+    grid_events = [
+        event for event in measure.events if event.part_id in staff_part_ids
+    ]
+    if grid_events:
+        content_extent = max(e.onset_f + e.duration_f for e in grid_events) - start
         if content_extent > 0:
-            # Pickup bars (and any under-full bar) render only the real grid.
+            # Pickup/under-full bars use one shared extent for all parts on a staff.
             length = min(length, content_extent) if length is not None else content_extent
     if length is None:
         return [], findings
@@ -91,6 +97,16 @@ def render_measure_cells(
         beat_end = beat_start + blen
         window = [e for e in events if e.onset_f < beat_end and e.onset_f + e.duration_f > beat_start]
         if not window:
+            shared_staff_has_event = any(
+                event.part_id in staff_part_ids
+                and event.onset_f < beat_end
+                and event.onset_f + event.duration_f > beat_start
+                for event in measure.events
+            )
+            if shared_staff_has_event:
+                cells.append("")
+                covered_to = max(covered_to, beat_end)
+                continue
             cells.append("?")
             findings.append(
                 VerificationFinding(
@@ -286,6 +302,9 @@ def render_score_text(
     """
     findings: list[VerificationFinding] = []
     roles: dict[str, str] = {p.part_id: p.voice_role for p in score.parts}
+    parts_by_staff: dict[int, set[str]] = {}
+    for part in score.parts:
+        parts_by_staff.setdefault(part.staff_index, set()).add(part.part_id)
     lines: list[str] = []
     keys = list(roles)
     keys.sort(key=lambda pid: (_ROLE_ORDER.index(roles[pid]) if roles[pid] in _ROLE_ORDER else 4, pid))
@@ -297,7 +316,15 @@ def render_score_text(
         compound_line = False
         for measure in score.measures:
             cells, cell_findings = render_measure_cells(
-                measure, part_id, conversion, profile, ascii_mode
+                measure,
+                part_id,
+                conversion,
+                profile,
+                ascii_mode,
+                next(
+                    (parts_by_staff[part.staff_index] for part in score.parts if part.part_id == part_id),
+                    None,
+                ),
             )
             findings.extend(cell_findings)
             beat_sep, _sub_sep = separators(measure.time_signature, profile)

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import io
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.limits import upload_rate_limit
 from app.main import app
@@ -27,6 +29,23 @@ def register(client: TestClient, email: str) -> tuple[str, str]:
     assert response.status_code == 201, response.text
     assert response.json()["request_id"]
     return response.json()["access_token"], response.headers["x-request-id"]
+
+
+def test_browser_upload_client_is_served_by_api(client: TestClient) -> None:
+    page = client.get("/")
+    script = client.get("/app.js")
+    styles = client.get("/styles.css")
+    assert page.status_code == script.status_code == styles.status_code == 200
+    assert 'id="upload-form"' in page.text
+    assert ".pdf" in page.text and "Human review required." in page.text
+    assert "process-error" in script.text
+
+
+def make_pdf(page_count: int = 1) -> bytes:
+    pages = [Image.new("RGB", (500, 700), "white") for _ in range(page_count)]
+    stream = io.BytesIO()
+    pages[0].save(stream, format="PDF", save_all=True, append_images=pages[1:])
+    return stream.getvalue()
 
 
 def test_project_ownership_and_request_id(client: TestClient) -> None:
@@ -74,6 +93,155 @@ def test_musicxml_process_is_idempotent_and_creates_one_revision(
     assert result.status_code == 200
     assert result.json()["tonic"] == "C"
     assert client.get(f"/api/v1/projects/{project['id']}", headers=auth).json()["revisions"] == 1
+
+
+def test_pdf_and_image_upload_preview_and_source_are_owner_scoped(client: TestClient) -> None:
+    owner_token, _ = register(client, "omr-owner@example.com")
+    other_token, _ = register(client, "omr-other@example.com")
+    owner_auth = {"Authorization": f"Bearer {owner_token}"}
+    other_auth = {"Authorization": f"Bearer {other_token}"}
+    project = client.post("/api/v1/projects", json={"name": "PDF score"}, headers=owner_auth).json()
+    pdf = make_pdf(2)
+    uploaded = client.post(
+        f"/api/v1/projects/{project['id']}/uploads",
+        headers=owner_auth,
+        files={"file": ("two-page.pdf", pdf, "application/octet-stream")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    upload = uploaded.json()
+    assert upload["content_type"] == "application/pdf" and upload["page_count"] == 2
+
+    metadata = client.get(
+        f"/api/v1/projects/{project['id']}/uploads/{upload['id']}", headers=owner_auth
+    )
+    assert metadata.status_code == 200 and metadata.json()["page_count"] == 2
+    source_response = client.get(
+        f"/api/v1/projects/{project['id']}/uploads/{upload['id']}/source", headers=owner_auth
+    )
+    assert source_response.content == pdf and source_response.headers["content-type"] == "application/pdf"
+    preview = client.get(
+        f"/api/v1/projects/{project['id']}/uploads/{upload['id']}/preview?page=2", headers=owner_auth
+    )
+    assert preview.status_code == 200 and preview.headers["content-type"] == "image/png"
+
+    for route in ("source", "preview"):
+        denied = client.get(
+            f"/api/v1/projects/{project['id']}/uploads/{upload['id']}/{route}", headers=other_auth
+        )
+        assert denied.status_code == 404
+
+    image_stream = io.BytesIO()
+    Image.new("RGB", (40, 60), "white").save(image_stream, format="PNG")
+    image_upload = client.post(
+        f"/api/v1/projects/{project['id']}/uploads",
+        headers=owner_auth,
+        files={"file": ("score.png", image_stream.getvalue(), "application/octet-stream")},
+    )
+    assert image_upload.status_code == 201
+    assert image_upload.json()["content_type"] == "image/png"
+    assert image_upload.json()["page_count"] == 1
+
+    forged = client.post(
+        f"/api/v1/projects/{project['id']}/uploads",
+        headers=owner_auth,
+        files={"file": ("fake.pdf", b"not pdf bytes", "application/pdf")},
+    )
+    assert forged.status_code == 422
+
+
+def test_pdf_job_processes_whole_book_and_interpretation_reuses_score(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from solfa_omr import source as omr_source
+    from workers.tasks import process_musicxml
+
+    queued: list[tuple[str, dict[str, str | None]]] = []
+    monkeypatch.setattr(process_musicxml, "apply_async", lambda args, **_kwargs: queued.append(args))
+    recognition_calls: list[bytes] = []
+    score_path = Path(__file__).resolve().parents[3] / "golden" / "musicxml" / "g01_c_major_scale_satb.musicxml"
+    score_xml = score_path.read_bytes()
+
+    def fake_audiveris(pdf_path: Path, output: Path, *, timeout: int) -> list[Path]:
+        assert timeout == 900
+        recognition_calls.append(pdf_path.read_bytes())
+        output.mkdir(parents=True)
+        score = output / "whole-book.musicxml"
+        score.write_bytes(score_xml)
+        return [score]
+
+    monkeypatch.setattr(omr_source, "run_audiveris_outputs", fake_audiveris)
+    token, _ = register(client, "omr-worker@example.com")
+    auth = {"Authorization": f"Bearer {token}"}
+    project = client.post("/api/v1/projects", json={"name": "Choir pages"}, headers=auth).json()
+    pdf = make_pdf(2)
+    upload = client.post(
+        f"/api/v1/projects/{project['id']}/uploads",
+        headers=auth,
+        files={"file": ("choir.pdf", pdf, "application/pdf")},
+    )
+    assert upload.status_code == 201 and upload.json()["page_count"] == 2
+    request = {"file_id": upload.json()["id"], "tonic": "C", "mode": "major"}
+    queued.clear()
+    process = client.post(f"/api/v1/projects/{project['id']}/process", json=request, headers=auth)
+    assert process.status_code == 202 and len(queued) == 1
+    process_musicxml.apply(args=queued.pop(), throw=True)
+    revision = client.get(f"/api/v1/projects/{project['id']}/revisions/1", headers=auth).json()
+    assert revision["upload_id"] == upload.json()["id"]
+    assert any(finding["code"] == "R_OMR_REVIEW" for finding in revision["findings"])
+    assert len(recognition_calls) == 1 and recognition_calls[0] == pdf
+
+    queued.clear()
+    changed = client.post(
+        f"/api/v1/projects/{project['id']}/interpretation",
+        headers=auth,
+        json={"tonic": "D", "mode": "major", "solfa_profile": "curwen_la_minor_v1"},
+    )
+    assert changed.status_code == 201 and len(queued) == 1
+
+    def should_not_rerun_omr(*_args, **_kwargs):
+        raise AssertionError("interpretation should reuse the stored normalized score")
+
+    monkeypatch.setattr(omr_source, "run_audiveris_outputs", should_not_rerun_omr)
+    process_musicxml.apply(args=queued.pop(), throw=True)
+    revision_two = client.get(f"/api/v1/projects/{project['id']}/revisions/2", headers=auth).json()
+    assert revision_two["tonic"] == "D"
+    assert len(recognition_calls) == 1
+
+
+def test_multiple_scores_return_actionable_job_error(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from solfa_omr import source as omr_source
+    from workers.tasks import process_musicxml
+
+    queued: list[tuple[str, dict[str, str | None]]] = []
+    monkeypatch.setattr(process_musicxml, "apply_async", lambda args, **_kwargs: queued.append(args))
+
+    def multiple_scores(_source: Path, output: Path, *, timeout: int) -> list[Path]:
+        output.mkdir(parents=True)
+        paths = [output / "first.mxl", output / "second.mxl"]
+        for path in paths:
+            path.write_bytes(b"score")
+        return paths
+
+    monkeypatch.setattr(omr_source, "run_audiveris_outputs", multiple_scores)
+    token, _ = register(client, "multiple-score@example.com")
+    auth = {"Authorization": f"Bearer {token}"}
+    project = client.post("/api/v1/projects", json={"name": "Separate scores"}, headers=auth).json()
+    uploaded = client.post(
+        f"/api/v1/projects/{project['id']}/uploads",
+        headers=auth,
+        files={"file": ("collection.pdf", make_pdf(2), "application/pdf")},
+    )
+    queued.clear()
+    job = client.post(
+        f"/api/v1/projects/{project['id']}/process",
+        headers=auth,
+        json={"file_id": uploaded.json()["id"]},
+    ).json()
+    process_musicxml.apply(args=queued.pop(), throw=True)
+    status = client.get(f"/api/v1/jobs/{job['job_id']}", headers=auth).json()
+    assert status["status"] == "failed"
+    assert status["error_code"] == "E_OMR_MULTIPLE_SCORES"
+    assert "split the document" in status["error_detail"]
 
 
 def test_correction_verification_and_exports(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

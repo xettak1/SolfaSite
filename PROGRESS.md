@@ -58,6 +58,49 @@
 
 ## Change log
 
+- **2026-10-18 (review workspace):** implemented the first designed result screen
+  from the UI/UX brief, including source preview, aligned measure/part grid,
+  structured notes, findings, verification, key/profile reinterpretation,
+  pitch corrections, and JSON/CSV/HTML exports. Empty part cells remain silent
+  on the shared staff beat; recognized notes with unresolved sol-fa remain
+  reviewable as `?`.
+- **2026-10-18 (key inference policy):** implemented the owner's convention for
+  missing MusicXML mode: sharp signatures default to major, flat signatures to
+  minor, and no-accidental signatures remain C major/A minor ambiguous. Explicit
+  file mode and user interpretation retain priority. Added tests for all three
+  cases plus explicit minor mode.
+- **2026-10-18 (two-staff register assignment):** updated the MusicXML importer
+  to split two-staff notes by register: treble upper/lower notes become S/A and
+  bass upper/lower notes become T/B, including simultaneous notes encoded in
+  one MusicXML voice. Singleton pitches use a threshold learned from paired
+  notes, and an explicit review finding records the heuristic. On Yesom Nyame,
+  the imported roles now contain 282/328/317/289 notes (S/A/T/B), and render-gap
+  findings dropped from 456 to 148; timing and pitch review findings remain.
+
+- **2026-10-18 (web PDF/image integration):** the authenticated upload API now
+  accepts validated MusicXML, PDF, and PNG/JPEG/TIFF/BMP. PDF pages are bounded
+  (30 maximum), previews are owner-scoped and rendered as PNG, and jobs carry
+  readable OMR failure details. Celery submits a whole PDF book to Audiveris,
+  requires exactly one score, and marks successful OMR revisions for human
+  review. Interpretation changes reuse the normalized score. Updated the
+  UI/UX generator brief, API/operations docs, and README. Verification: 19 OMR
+  and API tests passed; Ruff, strict mypy, migration chain through 0004, real API upload ->
+  Audiveris worker -> revision/preview smoke test passed; a separate real
+  four-page PDF run yielded one MusicXML score. A build-free browser client is
+  served from the API root for authentication, projects, score uploads, job
+  progress, preview, and review. Human note-accuracy evaluation remains a
+  release gate; advanced correction/export controls remain API-only.
+
+- **2026-10-18 (Phase 4 reverse conversion):** added `solfa-cli reverse` for
+  text-layer SolfaSite-style tonic sol-fa PDFs. It validates declared key,
+  profile, metre, and aligned voice rows; rejects unsupported repeats and
+  incomplete bars; writes MusicXML, a vector staff PDF, and a review manifest.
+  Local Tesseract OCR is used only for image-only PDF pages when installed, and
+  those results are marked for review. Synthetic PDF tests cover extraction,
+  pitch mapping, compound metre, MusicXML round-trip, rendering, and output
+  overwrite protection. Phase 4 is implemented; review of the basic engraving
+  and broader real-world sol-fa PDF formats remains outstanding.
+
 - **2026-10-14 (Phase 3 implementation complete):** added source-page image retention and a per-page JSON review manifest to `--output-dir`, including links to MusicXML/sol-fa artifacts and surfaced findings. Fixed the strict-mypy issues found during the final gate. Verification: 71 tests, Ruff, strict mypy (27 files), golden benchmark 31/31, import boundary, and `git diff --check` pass. Human note-accuracy review remains a release gate; the available PDFs have no reference MusicXML.
 - **2026-10-14 (M5 and Phase 3):** M5 live integration and service recovery gates passed; temporary integration state cleaned. Started Phase 3 with the `solfa-omr` package, PDF/raster pipeline, Audiveris adapter, key override, review findings, and initial tests.
 

@@ -20,7 +20,9 @@ from app.storage import storage
 from music_engine.exceptions import MusicEngineError
 
 
-@celery_app.task(bind=True, name="solfasite.process_musicxml", max_retries=3, default_retry_delay=10)
+@celery_app.task(  # type: ignore[untyped-decorator]
+    bind=True, name="solfasite.process_musicxml", max_retries=3, default_retry_delay=10
+)
 def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) -> dict[str, str | int]:
     db = SessionLocal()
     try:
@@ -32,18 +34,73 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
             job.status, job.stage, job.error_code = "failed", "load", "E_UPLOAD_MISSING"
             db.commit()
             return {"status": job.status}
-        job.status, job.stage, job.progress = "running", "import", 10
+        job.status, job.stage, job.progress = "running", "load", 5
+        job.error_code, job.error_detail = None, None
         db.commit()
         raw = storage.get(upload.storage_key)
 
         from music_engine.importers.musicxml import infer_key_context, musicxml_to_score
-        from music_engine.models.score import KeyContext
+        from music_engine.models.findings import VerificationFinding
+        from music_engine.models.score import KeyContext, NormalizedScore
         from music_engine.solfa.convert import convert_score
         from music_engine.verification.recompute import recompute_check
         from music_engine.verification.roundtrip import roundtrip_check
         from music_engine.verification.rules import run_all_checks
 
-        score, import_findings = musicxml_to_score(raw, origin=upload.filename)
+        source_revision_id = options.get("_source_revision_id")
+        omr_findings: list[VerificationFinding] = []
+        import_findings: list[VerificationFinding]
+        if source_revision_id:
+            source_revision = db.get(Revision, source_revision_id)
+            if (
+                source_revision is None
+                or source_revision.project_id != job.project_id
+                or source_revision.upload_id != upload.id
+            ):
+                job.status, job.stage, job.error_code = "failed", "load", "E_SOURCE_REVISION_MISSING"
+                db.commit()
+                return {"status": job.status}
+            score = NormalizedScore.model_validate_json(source_revision.score_json)
+            import_findings = []
+        else:
+            is_omr_input = Path(upload.filename).suffix.lower() in {
+                ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"
+            }
+            if is_omr_input:
+                job.stage, job.progress = "recognize", 15
+                db.commit()
+                from solfa_omr.source import OMRDocumentError, recognize_source
+
+                try:
+                    musicxml_bytes = recognize_source(
+                        raw,
+                        upload.filename,
+                        max_bytes=settings.max_upload_mb * 1024 * 1024,
+                    )
+                except OMRDocumentError as exc:
+                    job.status, job.stage, job.error_code = "failed", "recognize", exc.code
+                    job.error_detail = str(exc)[:1000]
+                    db.commit()
+                    return {"status": job.status}
+                job.stage, job.progress = "import", 45
+                db.commit()
+                score, import_findings = musicxml_to_score(musicxml_bytes, origin=upload.filename)
+                omr_findings.append(
+                    VerificationFinding(
+                        code="R_OMR_REVIEW",
+                        severity="review",
+                        message=(
+                            "Check recognized pitches, rhythms, voices, and lyrics against the uploaded source. "
+                            "This result has not been accuracy-certified."
+                        ),
+                        affected=[f"upload:{upload.id}"],
+                        evidence="Source preview is available from the authenticated upload preview route.",
+                    )
+                )
+            else:
+                job.stage, job.progress = "import", 15
+                db.commit()
+                score, import_findings = musicxml_to_score(raw, origin=upload.filename)
         inferred, context_findings = infer_key_context(score)
         tonic = options.get("tonic") or inferred.tonic
         mode = options.get("mode") or inferred.mode
@@ -54,11 +111,11 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
             candidates=inferred.candidates,
         )
         profile_id = str(options.get("solfa_profile") or "curwen_la_minor_v1")
-        job.stage, job.progress = "convert", 55
+        job.stage, job.progress = "convert", 60
         db.commit()
         converted = convert_score(score, context, profile_id=profile_id)
         fifths = score.measures[0].key_signature.fifths if score.measures and score.measures[0].key_signature else 0
-        findings = import_findings + context_findings + converted.findings + run_all_checks(score)
+        findings = omr_findings + import_findings + context_findings + converted.findings + run_all_checks(score)
         findings += roundtrip_check(score, converted, fifths, mode, profile_id)
         findings += recompute_check(score, converted, fifths, mode, profile_id)
         finding_models = {f.model_dump_json() for f in findings}
@@ -115,7 +172,7 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
         db.close()
 
 
-@celery_app.task(name="solfasite.cleanup_expired_projects")
+@celery_app.task(name="solfasite.cleanup_expired_projects")  # type: ignore[untyped-decorator]
 def cleanup_expired_projects() -> dict[str, int]:
     """Delete projects not accessed within configured retention; remove private blobs first."""
     db = SessionLocal()

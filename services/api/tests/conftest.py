@@ -10,6 +10,7 @@ from pathlib import Path
 _api_root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_api_root))
 _repo_root = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(_repo_root))
 _tmp = tempfile.TemporaryDirectory(prefix=".api-tests-", dir=_repo_root)
 _tmp_path = Path(_tmp.name)
 os.environ["DATABASE_URL"] = f"sqlite:///{(_tmp_path / 'api.db').as_posix()}"

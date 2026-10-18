@@ -22,9 +22,12 @@ Pass an `Authorization: Bearer <token>` header to all project/job routes.
 | GET | `/api/v1/projects?limit=50&offset=0` | Paginated list of owned projects |
 | GET | `/api/v1/projects/{project_id}` | Project details |
 | DELETE | `/api/v1/projects/{project_id}` | Delete project and stored source files |
-| POST | `/api/v1/projects/{project_id}/uploads` | Upload valid `.xml`, `.musicxml`, or `.mxl` (25 MB default) |
+| POST | `/api/v1/projects/{project_id}/uploads` | Upload MusicXML, PDF, PNG, JPEG, TIFF, or BMP (25 MB default; PDFs up to 30 pages) |
+| GET | `/api/v1/projects/{project_id}/uploads/{upload_id}` | Read upload metadata, including page count |
+| GET | `/api/v1/projects/{project_id}/uploads/{upload_id}/source` | Read the owner-scoped original upload |
+| GET | `/api/v1/projects/{project_id}/uploads/{upload_id}/preview?page=1` | Render an owner-scoped PDF page/image as PNG |
 | POST | `/api/v1/projects/{project_id}/process` | Queue conversion; request has `file_id`, optional `tonic`/`mode`, and `solfa_profile` |
-| GET | `/api/v1/jobs/{job_id}` | Read status/stage/progress |
+| GET | `/api/v1/jobs/{job_id}` | Read status/stage/progress and actionable error code/detail |
 | GET | `/api/v1/projects/{project_id}/revisions/{revision_number}` | Read immutable result revision |
 | GET | `/api/v1/projects/{project_id}/solfa` | Read latest revision |
 | POST | `/api/v1/projects/{project_id}/interpretation` | Queue reconversion with confirmed key/profile from stored source |
@@ -44,7 +47,16 @@ FastAPI's OpenAPI schema is served at `/openapi.json` and Swagger UI at `/docs`.
 
 The API also supports pitch corrections, deterministic verification, JSON/CSV/
 HTML exports, and the daily `solfasite.cleanup_expired_projects` Celery Beat task.
+The upload endpoint validates file signatures, PDF page bounds, image format,
+and pixel limits before storing anything. The worker sends a complete PDF book
+or one raster image to Audiveris, imports the resulting single MusicXML score,
+and adds an `R_OMR_REVIEW` finding. PDFs exporting multiple independent scores
+fail with `E_OMR_MULTIPLE_SCORES` instead of silently dropping movements.
+Recognition failures include a client-readable `error_detail` in job status.
+Interpreting a recognized PDF/image reuses its stored normalized score; it does
+not invoke Audiveris again. Run Audiveris on the worker host and configure
+`AUDIVERIS_EXECUTABLE` if it is not discoverable automatically.
 Projects untouched for `RETENTION_DAYS` (30 by default) are deleted with their
 stored files. PDF export is not implemented. Postgres/Redis/MinIO integration
-gates still need a running Compose stack. Production deployment still needs
-operational review, secret management, and backups.
+and production deployment still require operational review, secret management,
+and backups.

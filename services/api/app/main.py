@@ -1,4 +1,4 @@
-"""FastAPI application for the authenticated MusicXML MVP."""
+"""FastAPI application for authenticated score-to-solfa conversion."""
 
 # FastAPI uses Depends() markers as route dependency defaults.
 # ruff: noqa: B008
@@ -16,6 +16,7 @@ import time
 import uuid
 from collections.abc import Mapping
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 from typing import Any, Literal, cast
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
@@ -23,6 +24,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -74,7 +76,7 @@ async def request_id_middleware(request: Request, call_next: Any) -> Response:
         request_id = str(uuid.uuid4())
     request.state.request_id = request_id
     started = time.monotonic()
-    response = await call_next(request)
+    response: Any = await call_next(request)
     if response.headers.get("content-type", "").startswith("application/json"):
         body = b"".join([chunk async for chunk in response.body_iterator])
         try:
@@ -97,7 +99,7 @@ async def request_id_middleware(request: Request, call_next: Any) -> Response:
         response.status_code,
         int((time.monotonic() - started) * 1000),
     )
-    return response
+    return cast(Response, response)
 
 
 def error_response(
@@ -105,7 +107,7 @@ def error_response(
     status: int,
     code: str,
     message: str,
-    details: dict | None = None,
+    details: dict[str, Any] | None = None,
     headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     return JSONResponse(
@@ -274,17 +276,25 @@ async def upload_file(
 ) -> dict[str, Any]:
     project = owned_project(db, project_id, user)
     filename = (file.filename or "upload").replace("\\", "/").split("/")[-1]
-    if not filename.lower().endswith((".xml", ".musicxml", ".mxl")):
-        raise HTTPException(415, "Only MusicXML (.xml, .musicxml, .mxl) is supported")
+    suffix = Path(filename).suffix.lower()
+    supported = {".xml", ".musicxml", ".mxl", ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
+    if suffix not in supported:
+        raise HTTPException(415, "Supported inputs are MusicXML, PDF, PNG, JPEG, TIFF, and BMP")
     data = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
     if len(data) > settings.max_upload_mb * 1024 * 1024:
         raise HTTPException(413, "Upload exceeds configured size limit")
-    if not data:
-        raise HTTPException(422, "Uploaded file is empty")
     try:
-        from music_engine.importers.musicxml import musicxml_to_score
+        from solfa_omr.source import SourceValidationError, validate_source
 
-        musicxml_to_score(data, origin=filename)
+        source_info = validate_source(
+            data, filename, max_bytes=settings.max_upload_mb * 1024 * 1024
+        )
+        if source_info.kind == "musicxml":
+            from music_engine.importers.musicxml import musicxml_to_score
+
+            musicxml_to_score(data, origin=filename)
+    except SourceValidationError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(422, "File content is not valid supported MusicXML") from exc
     sha = hashlib.sha256(data).hexdigest()
@@ -294,13 +304,94 @@ async def upload_file(
         filename=filename,
         storage_key=key,
         sha256=sha,
-        content_type=file.content_type or "application/xml",
+        content_type=source_info.content_type,
         size_bytes=len(data),
+        page_count=source_info.page_count,
     )
     db.add(record)
     db.commit()
     db.refresh(record)
-    return {"id": record.id, "filename": record.filename, "sha256": record.sha256, "size_bytes": record.size_bytes}
+    return {
+        "id": record.id,
+        "filename": record.filename,
+        "sha256": record.sha256,
+        "size_bytes": record.size_bytes,
+        "content_type": record.content_type,
+        "page_count": record.page_count,
+    }
+
+
+@app.get("/api/v1/projects/{project_id}/uploads/{upload_id}")
+def get_upload(
+    project_id: str,
+    upload_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    project = owned_project(db, project_id, user)
+    upload = db.scalar(select(Upload).where(Upload.id == upload_id, Upload.project_id == project.id))
+    if upload is None:
+        raise HTTPException(404, "Upload not found")
+    return {
+        "id": upload.id,
+        "filename": upload.filename,
+        "content_type": upload.content_type,
+        "size_bytes": upload.size_bytes,
+        "page_count": upload.page_count,
+    }
+
+
+@app.get("/api/v1/projects/{project_id}/uploads/{upload_id}/source")
+def get_upload_source(
+    project_id: str,
+    upload_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    project = owned_project(db, project_id, user)
+    upload = db.scalar(select(Upload).where(Upload.id == upload_id, Upload.project_id == project.id))
+    if upload is None:
+        raise HTTPException(404, "Upload not found")
+    safe_name = upload.filename.replace('"', "")
+    return Response(
+        content=storage.get(upload.storage_key),
+        media_type=upload.content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@app.get("/api/v1/projects/{project_id}/uploads/{upload_id}/preview")
+def get_upload_preview(
+    project_id: str,
+    upload_id: str,
+    page: int = 1,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    project = owned_project(db, project_id, user)
+    upload = db.scalar(select(Upload).where(Upload.id == upload_id, Upload.project_id == project.id))
+    if upload is None:
+        raise HTTPException(404, "Upload not found")
+    try:
+        from solfa_omr.source import SourceValidationError, render_source_preview
+
+        preview = render_source_preview(
+            storage.get(upload.storage_key),
+            upload.filename,
+            page,
+            max_bytes=settings.max_upload_mb * 1024 * 1024,
+        )
+    except SourceValidationError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(
+        content=preview,
+        media_type="image/png",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @app.post("/api/v1/projects/{project_id}/process", status_code=202)
@@ -324,6 +415,7 @@ def process_project(
         db.refresh(job)
     if job.status == "failed":
         job.status, job.stage, job.progress, job.error_code = "queued", "queued", 0, None
+        job.error_detail = None
         db.commit()
     if job.status == "queued":
         try:
@@ -348,6 +440,7 @@ def job_status(job_id: str, user: User = Depends(current_user), db: Session = De
         "stage": job.stage,
         "progress": job.progress,
         "error_code": job.error_code,
+        "error_detail": job.error_detail,
     }
 
 
@@ -361,6 +454,7 @@ def get_revision(
         raise HTTPException(404, "Revision not found")
     return {
         "number": revision.number,
+        "upload_id": revision.upload_id,
         "tonic": revision.tonic,
         "mode": revision.mode,
         "profile": revision.profile_id,
@@ -400,24 +494,26 @@ def interpretation(
         project_id=project.id,
         upload_id=previous.upload_id,
         idempotency_key=hashlib.sha256(
-            f"interpret|{previous.upload_id}|{body.tonic}|{body.mode}|{body.solfa_profile}".encode()
+            f"interpret|{previous.id}|{body.tonic}|{body.mode}|{body.solfa_profile}".encode()
         ).hexdigest(),
     )
     duplicate = db.scalar(select(Job).where(Job.project_id == project.id, Job.idempotency_key == job.idempotency_key))
+    job_options: dict[str, str | None] = {**body.model_dump(), "_source_revision_id": previous.id}
     if duplicate:
         if duplicate.status == "failed":
             duplicate.status, duplicate.stage, duplicate.progress, duplicate.error_code = "queued", "queued", 0, None
+            duplicate.error_detail = None
             db.commit()
             from workers.tasks import process_musicxml
 
-            process_musicxml.apply_async(args=[duplicate.id, body.model_dump()])
+            process_musicxml.apply_async(args=[duplicate.id, job_options])
         return {"job_id": duplicate.id, "status": duplicate.status}
     db.add(job)
     db.commit()
     db.refresh(job)
     from workers.tasks import process_musicxml
 
-    process_musicxml.apply_async(args=[job.id, body.model_dump()])
+    process_musicxml.apply_async(args=[job.id, job_options])
     return {"job_id": job.id, "status": job.status}
 
 
@@ -595,3 +691,8 @@ def export_project(
         ProfileRegistry().get(revision.profile_id),
     )
     return Response(html_text, media_type="text/html; charset=utf-8", headers=headers)
+
+
+web_directory = Path(__file__).resolve().parents[3] / "apps" / "web"
+if web_directory.is_dir():
+    app.mount("/", StaticFiles(directory=web_directory, html=True), name="web")
