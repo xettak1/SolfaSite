@@ -17,6 +17,7 @@ import sys
 
 from music_engine.exceptions import MusicEngineError
 from music_engine.importers.musicxml import infer_key_context, musicxml_to_score
+from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import KeyContext
 from music_engine.render.html import render_score_html
 from music_engine.render.text import render_score_text
@@ -150,9 +151,9 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def find_dedupe(findings: list) -> list:
-    seen: set[tuple] = set()
-    out: list = []
+def find_dedupe(findings: list[VerificationFinding]) -> list[VerificationFinding]:
+    seen: set[tuple[str, str, str, tuple[str, ...]]] = set()
+    out: list[VerificationFinding] = []
     for f in findings:
         key = (f.code, f.severity, f.message, tuple(sorted(f.affected)))
         if key in seen:
@@ -162,7 +163,7 @@ def find_dedupe(findings: list) -> list:
     return out
 
 
-def _count_findings(findings: list) -> list[tuple[str, str, int, str]]:
+def _count_findings(findings: list[VerificationFinding]) -> list[tuple[str, str, int, str]]:
     grouped: dict[tuple[str, str], tuple[int, str]] = {}
     for f in findings:
         key = (f.code, f.severity)

@@ -4,10 +4,11 @@
 
 ```bash
 # Install (uv workspace; Python >=3.11 <3.13)
-uv sync                     # creates .venv, installs music-engine editable
+uv sync                     # creates .venv, installs music-engine and solfa-omr editable
 
-# Tests (all 57 pass as of M4; see report of actual results)
+# Tests
 uv run pytest packages/music_engine/tests -q
+uv run pytest packages/omr/tests -q
 
 # Lint and type check
 uv run ruff check packages/music_engine/src packages/music_engine/tests scripts
@@ -27,6 +28,7 @@ uv run python scripts/evaluate_solfa.py
 uv run solfa-cli convert golden/musicxml/g01_c_major_scale_satb.musicxml
 uv run solfa-cli convert golden/musicxml/g10_tenor_clef_transposition.musicxml --marks ascii
 uv run solfa-cli convert golden/musicxml/g05_modulation_c_to_g.musicxml --format html   # full HTML layout (M3)
+uv run solfa-cli convert score.pdf --key C:major  # local Audiveris; inspect review findings
 # M3 flags: --format text|html, --no-lyrics; repeat/ending/metre/lyrics annotations on by default
 
 # M5 local API (SQLite/local storage defaults)

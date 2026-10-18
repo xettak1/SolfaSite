@@ -180,11 +180,11 @@ def _time_signature(time_el: Element, origin: str) -> tuple[TimeSignature | None
     return signature, note
 
 
-def _parse_xml_root(raw: bytes, origin: str) -> Element:
+def _parse_xml_root(raw: bytes, origin: str, *, require_score_partwise: bool = True) -> Element:
     if len(raw) > MAX_XML_BYTES:
         raise ImportError_(f"{origin}: file exceeds the {MAX_XML_BYTES // (1024 * 1024)} MB cap")
     try:
-        root = DefusedET.parse(io.BytesIO(raw)).getroot()
+        root = cast(Element, DefusedET.parse(io.BytesIO(raw)).getroot())
     except ParseError as exc:
         raise ImportError_(f"{origin}: invalid XML: {exc}") from exc
     except (DTDForbidden, EntitiesForbidden, ExternalReferenceForbidden) as exc:
@@ -192,7 +192,7 @@ def _parse_xml_root(raw: bytes, origin: str) -> Element:
             f"{origin}: rejected hardened-XML parse ({type(exc).__name__}): "
             "DOCTYPEs and external entities are not allowed"
         ) from exc
-    if root.tag != "score-partwise":
+    if require_score_partwise and root.tag != "score-partwise":
         raise ImportError_(
             f"{origin}: unsupported root element <{root.tag}>; only "
             "<score-partwise> MusicXML is supported in M2"
@@ -217,7 +217,11 @@ def _extract_mxl(raw: bytes, origin: str) -> bytes:
     rootfile: str | None = None
     container = zf.read("META-INF/container.xml") if "META-INF/container.xml" in zf.namelist() else None
     if container is not None:
-        croot = _parse_xml_root(container, f"{origin}/META-INF/container.xml")
+        croot = _parse_xml_root(
+            container,
+            f"{origin}/META-INF/container.xml",
+            require_score_partwise=False,
+        )
         for rf in croot.iter("rootfile"):
             ph = rf.get("full-path")
             if ph:

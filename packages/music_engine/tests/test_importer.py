@@ -110,6 +110,22 @@ def test_mxl_compressed_import(imports, tmp_path):
     assert len(score.parts) == 4
 
 
+def test_mxl_container_rootfile_import(imports):
+    xml = SATB_C_MAJOR.encode("utf-8")
+    container = (
+        b'<?xml version="1.0"?><container><rootfiles>'
+        b'<rootfile full-path="nested/score.musicxml" '
+        b'media-type="application/vnd.recordare.musicxml+xml"/>'
+        b'</rootfiles></container>'
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("META-INF/container.xml", container)
+        zf.writestr("nested/score.musicxml", xml)
+    score, _ = musicxml_to_score(buf.getvalue())
+    assert len(score.parts) == 4
+
+
 def test_wrong_root_rejected(imports):
     with pytest.raises(ImportError_):
         imports("<timewise><part/></timewise>")

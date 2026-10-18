@@ -47,7 +47,7 @@ This file records the current milestone checklist, updated at each stage.
 - [x] `scripts/evaluate_solfa.py`: runs import -> convert -> render over the whole golden set, reports pass rate + coverage metrics (measures, modes, profiles, distinct feature labels); exits non-zero on any mismatch or a set below the 30-piece target
 - [x] CI gate: "Golden benchmark (M4 evaluate_solfa)" step in `.github/workflows/ci.yml`
 
-## M5 - API, persistence, queue, storage (IN PROGRESS)
+## M5 - API, persistence, queue, storage (DONE)
 
 - [x] FastAPI app, environment configuration, error envelope, request IDs, liveness/readiness
 - [x] SQLAlchemy entities and initial Alembic migration (users, projects, uploads, jobs, revisions)
@@ -60,15 +60,17 @@ This file records the current milestone checklist, updated at each stage.
 - [x] Verification endpoint independently reruns structure, round-trip, and recomputation checks
 - [x] JSON/CSV/HTML export; PDF explicitly returns 501 until implemented
 - [x] Automated retention cleanup (30 days after last access), scheduled daily by Celery Beat
-- [ ] Run integration gates against Postgres, Redis, and MinIO; exercise Redis rate limits and service recovery (Docker engine unavailable 2026-10-14)
+- [x] Run integration gates against Postgres, Redis, and MinIO; exercise Redis rate limits and service recovery (2026-10-14)
+- Live integration: migrations 0001/0002 applied to an isolated disposable Postgres database; `/health` and `/ready` passed; MinIO upload/download matched byte-for-byte; Celery processed an API-created job and persisted revision 1; Redis rate limiting returned 429 at the configured threshold.
+- Recovery integration: stopping Redis made readiness and upload fail closed, then both recovered; stopping Postgres made readiness return 503 with database false, then readiness and project reads recovered. Temporary database, user, project, rate-limit state, and uploaded objects were removed; Compose configuration and existing database volume were preserved.
 
 ## Product direction (owner-approved 2026-10-14)
 
 Owner clarification of scope: **the app converts staff notation - mostly in PDF
 format - to tonic sol-fa, and optionally tonic sol-fa (also supplied as PDF)
 back to staff notation. Nothing is generated from scratch.** M5 (API/
-persistence/queue/storage) resumed on 2026-10-14 to complete its routes and
-retention work; the service integration gate remains open above.
+  persistence/queue/storage) resumed on 2026-10-14 to complete its routes,
+  retention work, and live service integration gates (closed above).
 
 Approved phase sequence:
 
@@ -80,18 +82,32 @@ Approved phase sequence:
   (senza misura / additive / composite time), remove debug scratch files,
   re-run all gates (62 tests / benchmark 31/31 / ruff / mypy / boundary - all
   green), scoped commits (M5 WIP separately).
-- [ ] **Phase 2 - OMR spike (decision gate):** run the owner's real PDFs
-  (3-5 samples to be supplied) through both local/open-source candidates
-  (e.g. Audiveris, AGPL) and cloud OMR APIs; deliver a quality/cost
-  recommendation before building. Input scope: SATB **and** 2-staff piano/
-  choral scores.
-- [ ] **Phase 3 - forward pipeline: PDF/image -> sol-fa.** New `packages/omr`
-  package keeps the pure engine behind the import-boundary gate: PDF ->
-  image (`pypdfium2`) -> OMR -> MusicXML -> existing engine. Tolerance
-  adapter (auto-repair or downgrade OMR mess to review findings instead of
-  crashing the strict importer), `--key` override (movable-do needs the right
-  tonic/mode; OMR key detection is not trusted), CLI
-  `solfa-cli convert score.pdf`, human-reviewed PDF eval set.
+- [x] **Phase 2 - OMR spike (DONE, no-cost scope):** Audiveris ran on all 9
+  notation pages across the 3 staff PDFs. Its `.mxl` output exposed a
+  container-handling bug (fixed with a regression test) and quality problems
+  in the current sol-fa pipeline (see `docs/OMR_SPIKE.md`). No free hosted OMR
+  API conversion was confirmed; paid APIs were not used and owner PDFs were
+  not uploaded. Recommendation: no-go for unattended conversion; only proceed
+  with a review-first adapter. A separate piano-only reference score is still
+  needed for later evaluation.
+- [x] **Phase 3 - forward pipeline: PDF/image -> sol-fa (IMPLEMENTED).** New
+  `packages/omr` package keeps the pure engine behind the import-boundary gate:
+  PDF -> image (`pypdfium2`) -> local Audiveris -> MusicXML -> existing engine.
+  Implemented: per-page PDF/raster conversion, isolated Audiveris subprocess,
+  `solfa-cli convert score.pdf` integration while retaining MusicXML support,
+  explicit tonic/mode `--key` override, and full engine structure/round-trip/
+  recomputation findings surfaced alongside a mandatory OMR review finding.
+  Real CLI integration verified with Audiveris 5.11.0 on the supplied
+  one-page `W'ahwe Ahu-1(staff).pdf`: 300 DPI rendering, OMR, MusicXML import,
+  sol-fa conversion, and verification completed; voice assignment and key
+  findings were raised for review. `--output-dir` saves each source page image,
+  MusicXML, sol-fa, and a JSON review manifest linking the artifacts and
+  recording findings; it refuses overwrites. Engine tests cover 2-staff
+  piano-style voice splitting, and the supplied OMR samples exercise choral
+  scores, but a piano-only OMR reference remains unevaluated. The supplied
+  PDFs lack reference MusicXML, so human note-accuracy evaluation remains a
+  release gate; no accuracy claim is made. Automatic repair is deferred until
+  that set exists.
 - [ ] **Phase 4 - reverse: tonic sol-fa PDF -> staff.** Extract sol-fa text
   from the PDF (text extraction / OCR - easier than notation OMR), parse our
   sol-fa format, write MusicXML (new writer; engine is read-only today),
@@ -101,8 +117,7 @@ Approved phase sequence:
   result; no DB, no auth, no queue (not M5).
 
 Explicitly deferred: M7 MIDI, M9 AI review, packaging. M5 was resumed on
-2026-10-14 to finish the specified routes and cleanup; only its live-service
-integration gates remain open.
+2026-10-14 and completed with the live-service integration gates.
 Out of scope entirely: music generation from scratch.
 
 Risks: OMR accuracy on scanned sheets (de-risked by the Phase 2 spike);

@@ -9,7 +9,7 @@ dependencies = [
 ]
 
 [project.scripts]
-solfa-cli = "music_engine.cli:main"
+solfa-engine = "music_engine.cli:main"
 
 [build-system]
 requires = ["hatchling"]

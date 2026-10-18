@@ -6,12 +6,13 @@ conversion engine and verification layer. Follows `AGENTS.md`-style ground
 rules: deterministic first, AI last; every module tested; fail loudly; never
 claim unmeasured accuracy.
 
-## Status: M0-M4 complete; M5 API foundation in progress
+## Status: M0-M5 complete; Phase 3 forward OMR pipeline in progress
 
-MusicXML -> typed score model -> movable-do sol-fa -> verification -> SATB
-text/HTML output + CLI, with a 31-piece regression benchmark. M5 adds the
-authenticated API, persistence, queue, and storage for MusicXML workflows. See
-`docs/IMPLEMENTATION_PLAN.md` and `docs/API.md` for scope and remaining work.
+MusicXML/PDF/image -> typed score model -> movable-do sol-fa -> verification ->
+text/HTML output + CLI, with a 31-piece regression benchmark. PDF and image
+recognition uses a local Audiveris installation and requires human review. M5
+adds the authenticated API, persistence, queue, and storage. See
+`docs/IMPLEMENTATION_PLAN.md` for current phase status.
 
 ## Quick start (Ubuntu/macOS/WSL; Windows uses the same POSIX commands in bash)
 
@@ -20,6 +21,8 @@ authenticated API, persistence, queue, and storage for MusicXML workflows. See
 uv sync                                              # install engine + dev tooling
 uv run pytest packages/music_engine/tests -q         # see PROGRESS.md
 uv run solfa-cli convert golden/musicxml/g01_c_major_scale_satb.musicxml
+uv run solfa-cli convert score.pdf --key C:major   # requires local Audiveris
+uv run solfa-cli convert score.pdf --key C:major --output-dir review-output
 ```
 
 Demo output (excerpt of the C-major golden piece):

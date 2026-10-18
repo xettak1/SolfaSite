@@ -151,21 +151,18 @@ def render_measure_cells(
                 continue
             result = by_event.get(event.event_id)
             if result is None or result.syllable is None:
-                if result is not None and result.syllable is None and event.kind == "rest":
-                    sub_cells.append(profile.rest_symbol if options_rest(profile) else "")
-                else:
-                    sub_cells.append("?")
-                    findings.append(
-                        VerificationFinding(
-                            code="W_RENDER_NO_RESULT",
-                            severity="review",
-                            message=(
-                                f"event {event.event_id!r} has no sol-fa result to render."
-                            ),
-                            affected=[event.event_id],
-                            origin="deterministic",
-                        )
+                sub_cells.append("?")
+                findings.append(
+                    VerificationFinding(
+                        code="W_RENDER_NO_RESULT",
+                        severity="review",
+                        message=(
+                            f"event {event.event_id!r} has no sol-fa result to render."
+                        ),
+                        affected=[event.event_id],
+                        origin="deterministic",
                     )
+                )
                 continue
             sub_cells.append(_syl_text(result, profile, ascii_mode))
         _beat_sep, sub_sep = separators(ts, profile)
