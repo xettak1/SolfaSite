@@ -6,15 +6,19 @@
     <meta name="theme-color" content="#f7f6f1" />
     <title>SolfaSite - Sign in</title>
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/library.css" />
+    <link rel="stylesheet" href="/settings.css" />
     <link rel="stylesheet" href="/review.css" />
     <link rel="stylesheet" href="/auth.css" />
     <script src="/app.js" defer></script>
+    <script src="/settings.js" defer></script>
     <script src="/review.js" defer></script>
   </head>
   <body class="auth-mode">
     <header class="topbar">
       <a class="brand" href="/" aria-label="SolfaSite home"><span class="brand-mark">S</span> SolfaSite</a>
       <span id="account-label" class="muted"></span>
+      <button id="open-settings" class="quiet-button hidden" type="button">Settings</button>
       <button id="signout-button" class="quiet-button hidden" type="button">Sign out</button>
     </header>
 
@@ -57,15 +61,21 @@
 
       <section id="workspace-view" class="hidden">
         <div class="page-heading">
-          <div><p class="eyebrow">Your music</p><h1>Projects</h1><p class="muted">Upload a score to create a reviewable sol-fa result.</p></div>
-          <form id="project-form" class="create-project">
-            <label class="sr-only" for="project-name">New project name</label>
-            <input id="project-name" name="name" maxlength="120" placeholder="New project name" required />
-            <button class="primary-button" type="submit">Create project</button>
-          </form>
+          <div><p class="eyebrow">Score Library</p><h1>Your scores</h1><p class="muted">Manage your projects and review tonic sol-fa conversions.</p></div>
+          <button id="open-project-dialog" class="primary-button" type="button"><span aria-hidden="true">＋</span> New project</button>
         </div>
         <p id="workspace-error" class="message error-text" role="alert"></p>
-        <div id="project-list" class="project-list" aria-live="polite"></div>
+        <button id="retry-projects" class="quiet-button hidden" type="button">Retry loading projects</button>
+        <section id="projects-content" aria-label="Your score projects">
+          <div id="project-list" class="project-list" aria-live="polite"></div>
+          <div id="project-pagination" class="project-pagination hidden"><span id="project-page-label" class="muted"></span><div><button id="projects-previous" class="quiet-button" type="button">Previous</button><button id="projects-next" class="quiet-button" type="button">Next</button></div></div>
+          <div id="project-empty" class="project-empty hidden">
+            <span class="empty-library-mark" aria-hidden="true">♫</span>
+            <h2>No projects yet</h2>
+            <p class="muted">Create your first project to start converting scores into tonic sol-fa.</p>
+            <button class="primary-button" type="button" data-open-project-dialog>Create your first project</button>
+          </div>
+        </section>
 
         <section id="project-panel" class="panel hidden" aria-labelledby="selected-project-name">
           <div class="section-heading">
@@ -89,11 +99,20 @@
               <button class="primary-button" type="submit">Upload and convert</button>
               <p id="upload-error" class="message error-text" role="alert"></p>
             </form>
-            <aside class="process-card">
-              <h3>Processing</h3>
-              <p id="process-status" class="muted">Choose a file to begin.</p>
-              <progress id="process-progress" class="hidden" max="100" value="0"></progress>
+            <aside id="process-card" class="process-card" aria-labelledby="process-heading">
+              <div class="job-context"><p class="eyebrow">Score import session</p><span id="job-state" class="job-state">Ready</span></div>
+              <h3 id="process-heading">Processing status</h3>
+              <div class="job-file"><span aria-hidden="true">♫</span><div><strong id="job-filename">No score selected</strong><small id="job-file-meta">Choose a file to begin.</small></div></div>
+              <div class="job-progress-heading"><span id="process-status" class="muted">Waiting for a score file.</span><strong id="process-percent">0%</strong></div>
+              <progress id="process-progress" max="100" value="0" aria-label="Conversion progress"></progress>
+              <ol class="job-stages" aria-label="Conversion stages">
+                <li data-job-stage="load"><span class="stage-icon">1</span><span><strong>Source validation</strong><small>Check the uploaded score.</small></span><em>Waiting</em></li>
+                <li data-job-stage="recognize"><span class="stage-icon">2</span><span><strong>Score recognition</strong><small>Read notation from PDF or image.</small></span><em>Waiting</em></li>
+                <li data-job-stage="import"><span class="stage-icon">3</span><span><strong>Score structure</strong><small>Align parts, measures, and events.</small></span><em>Waiting</em></li>
+                <li data-job-stage="convert"><span class="stage-icon">4</span><span><strong>Sol-fa conversion</strong><small>Map pitches and prepare review.</small></span><em>Waiting</em></li>
+              </ol>
               <p id="process-error" class="message error-text" role="alert"></p>
+              <p class="job-note">Conversion results are saved as a revision. Check the notes and lyrics against the source after processing.</p>
             </aside>
           </div>
           <section id="result-panel" class="result-panel hidden" aria-labelledby="result-heading">
@@ -120,7 +139,35 @@
           </section>
         </section>
       </section>
+
+      <section id="settings-view" class="settings-view hidden" aria-labelledby="settings-title">
+        <div class="settings-heading"><div><p class="eyebrow">Notation Engine · Preferences</p><h1 id="settings-title">Workbench Rules</h1><p class="muted">Choose your default sol-fa convention and score display options.</p></div><button id="back-to-library" class="quiet-button" type="button">← Score Library</button></div>
+        <div class="settings-tabs" role="tablist" aria-label="Workbench settings">
+          <button class="settings-tab active" type="button" role="tab" aria-selected="true" aria-controls="settings-notation" data-settings-tab="notation">Notation</button>
+          <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-pipeline" data-settings-tab="pipeline">Pipeline</button>
+          <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-audit" data-settings-tab="audit">Audit</button>
+          <button class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-session" data-settings-tab="session">Session</button>
+        </div>
+        <div id="settings-notation" class="settings-panel" role="tabpanel">
+          <section class="settings-card"><div class="settings-card-heading"><div><h2>Default sol-fa profile</h2><p>Used as the starting profile for new conversions. Each revision records its selected profile.</p></div><span class="settings-badge">Conversion default</span></div>
+            <label class="profile-choice"><input type="radio" name="default-profile" value="curwen_la_minor_v1" /><span><strong>Curwen movable-do</strong><small>La-based minor; conventional tonic sol-fa syllables.</small></span></label>
+            <label class="profile-choice"><input type="radio" name="default-profile" value="movable_do_doh_minor_v1" /><span><strong>Movable-do</strong><small>Doh-based minor; standard movable-do syllables.</small></span></label>
+          </section>
+          <section class="settings-card"><div class="settings-card-heading"><div><h2>Score display</h2><p>These options change the review view in this browser. They do not alter the source score or saved revisions.</p></div></div>
+            <label class="settings-switch"><span><strong>Show lyrics</strong><small>Display lyric text beneath sol-fa measures.</small></span><input type="checkbox" id="pref-show-lyrics" role="switch" /></label>
+            <label class="settings-switch"><span><strong>Highlight uncertain pitches</strong><small>Give unresolved “?” syllables a distinct review highlight.</small></span><input type="checkbox" id="pref-highlight-unknown" role="switch" /></label>
+            <label class="settings-switch"><span><strong>Show measure labels</strong><small>Keep measure numbers visible above the score grid.</small></span><input type="checkbox" id="pref-show-measures" role="switch" /></label>
+          </section>
+        </div>
+        <div id="settings-pipeline" class="settings-panel hidden" role="tabpanel"><section class="settings-card"><div class="settings-card-heading"><div><h2>Score ingestion</h2><p>Source checks and recognition are controlled by the conversion service.</p></div><span class="settings-badge">Service managed</span></div><dl class="settings-facts"><div><dt>Supported sources</dt><dd>MusicXML, PDF, PNG, JPEG, TIFF, BMP</dd></div><div><dt>Upload limit</dt><dd>25 MB; PDFs up to 30 pages; images are single-frame</dd></div><div><dt>Key and mode</dt><dd>Inferred by default; optional overrides are available on the upload form.</dd></div><div><dt>PDF/image recognition</dt><dd>Queued through the local Audiveris worker and requires source review.</dd></div></dl><p class="settings-note">Choose a tonic and mode for an individual score on its upload or interpretation form. This screen does not change recognition algorithms or service limits.</p></section></div>
+        <div id="settings-audit" class="settings-panel hidden" role="tabpanel"><section class="settings-card"><div class="settings-card-heading"><div><h2>Deterministic checks</h2><p>Checks are fixed for this app version and run from the Review Workspace.</p></div><span class="settings-badge">Read only</span></div><ul class="settings-checks"><li>Validate score structure and measure alignment.</li><li>Check pitch and sol-fa recomputation consistency.</li><li>Report findings for human review; a clean audit does not certify OMR accuracy.</li></ul><p class="settings-note">Audit rule switches are not available yet. Use <strong>Verify checks</strong> in a project’s review workspace to run the current checks.</p></section></div>
+        <div id="settings-session" class="settings-panel hidden" role="tabpanel"><section class="settings-card"><div class="settings-card-heading"><div><h2>Signed-in session</h2><p>Manage the active SolfaSite account session.</p></div><span class="settings-badge">Active</span></div><dl class="settings-facts"><div><dt>Account</dt><dd id="settings-account">Signed-in account</dd></div><div><dt>Preference storage</dt><dd>This browser only</dd></div></dl><p class="settings-note">Preferences are stored locally in this browser; they are not synced to your account.</p><button id="settings-signout" class="quiet-button" type="button">Sign out</button></section></div>
+        <div class="settings-actions"><button id="restore-settings" class="quiet-button" type="button">Restore defaults</button><button id="save-settings" class="primary-button" type="button">Save preferences</button></div>
+        <p id="settings-feedback" class="settings-feedback" role="status" aria-live="polite"></p>
+      </section>
     </main>
+    <dialog id="new-project-dialog" class="app-dialog"><form id="project-form" method="dialog" class="stack"><div><p class="eyebrow">Score Library</p><h2>New project</h2><p class="muted">Create a workspace for a score you want to convert.</p></div><label for="project-name">Project name<input id="project-name" name="name" maxlength="120" placeholder="e.g. Sunday choir repertoire" required /></label><p id="project-create-error" class="message error-text" role="alert"></p><div class="dialog-actions"><button id="cancel-project-create" class="quiet-button" type="button">Cancel</button><button id="project-submit" class="primary-button" type="submit">Create project</button></div></form></dialog>
+    <dialog id="delete-project-dialog" class="app-dialog"><form id="delete-project-form" method="dialog" class="stack"><div><p class="eyebrow">Delete project</p><h2>Delete this project?</h2></div><p class="muted">This permanently removes <strong id="delete-project-name"></strong> and its uploaded score files.</p><p id="project-delete-error" class="message error-text" role="alert"></p><div class="dialog-actions"><button id="cancel-project-delete" class="quiet-button" type="button">Keep project</button><button id="confirm-project-delete" class="danger-button" type="submit">Delete project</button></div></form></dialog>
     <dialog id="interpret-dialog" class="app-dialog"><form id="interpret-form" method="dialog" class="stack"><div><p class="eyebrow">New conversion</p><h2>Change interpretation</h2><p class="muted">This creates a new processing job from the stored MusicXML.</p></div><div class="form-row"><label>Tonic<select name="tonic"><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>A</option><option>B</option></select></label><label>Accidental<select name="accidental"><option value="">Natural</option><option value="#">Sharp</option><option value="b">Flat</option></select></label></div><label>Mode<select name="mode"><option value="major">Major</option><option value="minor">Minor</option></select></label><label>Sol-fa profile<select name="solfa_profile"><option value="curwen_la_minor_v1">Curwen movable-do (la-based minor)</option><option value="movable_do_doh_minor_v1">Movable-do (doh-based minor)</option></select></label><div class="dialog-actions"><button class="quiet-button" value="cancel">Cancel</button><button id="interpret-submit" class="primary-button" value="confirm">Create new revision</button></div><p id="interpret-error" class="message error-text" role="alert"></p></form></dialog>
     <dialog id="correction-dialog" class="app-dialog"><form id="correction-form" method="dialog" class="stack"><div><p class="eyebrow">Review correction</p><h2>Correct a pitch</h2><p class="muted">The correction is saved as a new immutable revision.</p></div><label>Note to correct<select id="correction-event" name="event_id" required></select></label><div class="form-row"><label>Step<select name="step"><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>A</option><option>B</option></select></label><label>Accidental<select name="alter"><option value="0">Natural</option><option value="1">Sharp</option><option value="-1">Flat</option><option value="2">Double sharp</option><option value="-2">Double flat</option></select></label></div><label>Octave<input name="octave" type="number" min="-2" max="10" required /></label><div class="dialog-actions"><button class="quiet-button" value="cancel">Cancel</button><button id="correction-submit" class="primary-button" value="confirm">Create corrected revision</button></div><p id="correction-error" class="message error-text" role="alert"></p></form></dialog>
     <footer><span>SolfaSite</span><span>Recognition results need a musician’s review.</span></footer>

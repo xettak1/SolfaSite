@@ -10,6 +10,11 @@ origin in a browser. In production, serve this directory from the same origin
 as the API or configure `ALLOWED_ORIGINS` for a separate host.
 
 `frontend.md` remains the copy-ready UI/UX generation brief and maps each design
-to its screen. The sign-in/create-account screen and the Latest Result / Review
-Workspace are now implemented as responsive, dependency-free templates; the
-other briefed pages remain part of the follow-up frontend work.
+to its screen. The sign-in/create-account screen, API-backed Score Library,
+Workbench Rules settings, live Processing Job session panel, and Latest Result /
+Review Workspace are implemented as responsive, dependency-free templates.
+The library includes real project creation, deletion, pagination, and
+empty/loading/error states. Settings store profile and display preferences in
+the browser; pipeline and audit information is read-only. The processing panel
+displays actual job and upload data and marks OMR recognition as not needed for
+MusicXML uploads.

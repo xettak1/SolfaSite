@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
 const api = "/api/v1";
-const state = { token: sessionStorage.getItem("solfasite-token"), user: "", project: null, upload: null, page: 1, pages: 1, previewUrl: null, registering: false };
+const state = { token: sessionStorage.getItem("solfasite-token"), user: "", project: null, upload: null, page: 1, pages: 1, previewUrl: null, registering: false, projectsOffset: 0, pageSize: 10, pendingDeleteProject: null };
 
 function authHeaders(extra = {}) {
   return { ...extra, Authorization: `Bearer ${state.token}` };
@@ -34,6 +34,8 @@ function signOut(expired = false) {
   $("#auth-view").classList.remove("hidden");
   document.body.classList.add("auth-mode");
   $("#signout-button").classList.add("hidden");
+  $("#open-settings").classList.add("hidden");
+  $("#settings-view").classList.add("hidden");
   $("#account-label").textContent = "";
   $("#session-alert").classList.toggle("hidden", !expired);
   document.title = "SolfaSite - Sign in";
@@ -41,39 +43,92 @@ function signOut(expired = false) {
 }
 
 async function loadProjects() {
-  const result = await request("/projects");
   const list = $("#project-list");
   list.replaceChildren();
-  if (!result.items.length) {
-    const empty = document.createElement("p");
-    empty.className = "muted";
-    empty.textContent = "No projects yet. Create one to upload your first score.";
-    list.append(empty);
-    return;
+  $("#workspace-error").textContent = "";
+  $("#retry-projects").classList.add("hidden");
+  list.classList.remove("hidden");
+  $("#project-empty").classList.add("hidden");
+  const loading = document.createElement("p"); loading.className = "muted project-loading"; loading.textContent = "Loading your projects…"; list.append(loading);
+  let result;
+  try { result = await request(`/projects?limit=${state.pageSize + 1}&offset=${state.projectsOffset}`); }
+  catch (error) {
+    list.replaceChildren(); list.classList.remove("hidden");
+    showError("#workspace-error", error); $("#retry-projects").classList.remove("hidden");
+    throw error;
   }
+  if (result.items.length === 0 && state.projectsOffset > 0) {
+    state.projectsOffset = Math.max(0, state.projectsOffset - state.pageSize);
+    return loadProjects();
+  }
+  const hasNextPage = result.items.length > state.pageSize;
+  if (hasNextPage) result.items.pop();
+  list.replaceChildren();
+  const empty = result.items.length === 0 && state.projectsOffset === 0;
+  $("#project-empty").classList.toggle("hidden", !empty);
+  list.classList.toggle("hidden", empty);
+  $("#project-pagination").classList.toggle("hidden", empty || (state.projectsOffset === 0 && result.items.length < state.pageSize));
+  $("#project-page-label").textContent = result.items.length
+    ? `Showing ${state.projectsOffset + 1}–${state.projectsOffset + result.items.length} projects`
+    : "No projects on this page";
+  $("#projects-previous").disabled = state.projectsOffset === 0;
+  $("#projects-next").disabled = !hasNextPage;
   for (const project of result.items) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "project-card";
+    const card = document.createElement("article");
+    card.className = "project-card";
     const title = document.createElement("strong");
     title.textContent = project.name;
     const meta = document.createElement("span");
-    meta.textContent = new Date(project.created_at).toLocaleDateString();
-    button.append(title, meta);
-    button.addEventListener("click", () => openProject(project));
-    list.append(button);
+    meta.textContent = `Created ${new Date(project.created_at).toLocaleDateString()}`;
+    const top = document.createElement("div"); top.className = "project-card-top";
+    const identity = document.createElement("div"); identity.className = "project-card-identity";
+    const icon = document.createElement("span"); icon.className = "project-card-icon"; icon.setAttribute("aria-hidden", "true"); icon.textContent = "♫";
+    const text = document.createElement("div"); text.className = "project-card-text"; text.append(title, meta);
+    identity.append(icon, text);
+    const remove = document.createElement("button"); remove.type = "button"; remove.className = "project-delete"; remove.textContent = "Delete"; remove.setAttribute("aria-label", `Delete ${project.name}`);
+    remove.addEventListener("click", () => openDeleteProject(project));
+    top.append(identity, remove);
+    const actions = document.createElement("div"); actions.className = "project-card-actions";
+    const open = document.createElement("button"); open.type = "button"; open.className = "quiet-button"; open.textContent = "Open project →"; open.addEventListener("click", () => openProject(project));
+    actions.append(open);
+    card.append(top, actions);
+    list.append(card);
   }
+}
+
+function openNewProjectDialog() {
+  $("#project-create-error").textContent = "";
+  $("#project-form").reset();
+  $("#new-project-dialog").showModal();
+  $("#project-name").focus();
+}
+
+function openDeleteProject(project) {
+  state.pendingDeleteProject = project;
+  $("#delete-project-name").textContent = project.name;
+  $("#project-delete-error").textContent = "";
+  $("#delete-project-dialog").showModal();
 }
 
 async function openProject(project) {
   state.project = project;
   state.upload = null;
+  if (window.getSolfaPreferences) $("#upload-form").elements.solfa_profile.value = window.getSolfaPreferences().profile;
   $("#selected-project-name").textContent = project.name;
   $("#project-panel").classList.remove("hidden");
   $("#result-panel").classList.add("hidden");
   $("#upload-error").textContent = "";
   $("#process-error").textContent = "";
   $("#process-status").textContent = "Choose a file to begin.";
+  setJobUpload(null);
+  $("#job-state").textContent = "Ready";
+  $("#job-state").dataset.state = "ready";
+  $("#process-percent").textContent = "0%";
+  $("#process-progress").value = 0;
+  document.querySelectorAll("[data-job-stage]").forEach((item) => {
+    item.classList.remove("is-done", "is-active", "is-failed");
+    item.querySelector("em").textContent = "Waiting";
+  });
   try {
     const latest = await request(`/projects/${project.id}/solfa`);
     state.upload = await request(`/projects/${project.id}/uploads/${latest.upload_id}`);
@@ -146,20 +201,64 @@ async function pollJob(jobId) {
   progress.classList.remove("hidden");
   for (;;) {
     const job = await request(`/jobs/${jobId}`);
-    progress.value = job.progress;
-    $("#process-status").textContent = `${job.stage} · ${job.progress}%`;
+    renderJobProgress(job);
     if (job.status === "failed") {
-      $("#process-status").textContent = "Processing could not finish.";
       $("#process-error").textContent = job.error_detail || job.error_code || "Try another file or contact support.";
       return;
     }
     if (job.status === "succeeded") {
-      $("#process-status").textContent = "Conversion complete. Review the result against the source.";
       showRevision(await request(`/projects/${state.project.id}/solfa`));
       return;
     }
     await new Promise((resolve) => window.setTimeout(resolve, 1800));
   }
+}
+
+function renderJobProgress(job) {
+  const percent = Math.max(0, Math.min(100, Number(job.progress) || 0));
+  const stageOrder = ["load", "recognize", "import", "convert"];
+  const currentIndex = stageOrder.indexOf(job.stage);
+  const completed = job.status === "succeeded" ? stageOrder.length : currentIndex;
+  const file = state.upload;
+  const isImageOrPdf = file?.content_type === "application/pdf" || file?.content_type?.startsWith("image/");
+  $("#process-progress").value = percent;
+  $("#process-progress").setAttribute("aria-valuenow", String(percent));
+  $("#process-percent").textContent = `${percent}%`;
+  $("#job-state").textContent = job.status === "succeeded" ? "Complete" : job.status === "failed" ? "Failed" : job.status === "queued" ? "Queued" : "In progress";
+  $("#job-state").dataset.state = job.status;
+  $("#process-status").textContent = job.status === "succeeded"
+    ? "Conversion complete. Review the result against the source."
+    : job.status === "failed" ? "Processing could not finish."
+      : `${job.stage === "queued" ? "Waiting for a worker" : stageLabel(job.stage)} · ${percent}%`;
+  document.querySelectorAll("[data-job-stage]").forEach((item) => {
+    const name = item.dataset.jobStage;
+    const index = stageOrder.indexOf(name);
+    const skipped = name === "recognize" && !isImageOrPdf;
+    const done = skipped || (job.status === "succeeded" || index < completed);
+    const active = job.status !== "failed" && job.status !== "succeeded" && name === job.stage;
+    item.classList.toggle("is-done", done);
+    item.classList.toggle("is-active", active);
+    item.classList.toggle("is-failed", job.status === "failed" && active);
+    item.querySelector("em").textContent = skipped ? "Not needed" : done ? "Done" : active ? (job.status === "queued" ? "Queued" : "Working") : "Waiting";
+  });
+}
+
+function stageLabel(stage) {
+  return ({ load: "Validating source", recognize: "Recognizing notation", import: "Reading score structure", convert: "Converting to sol-fa", complete: "Complete" })[stage] || "Processing score";
+}
+
+function setJobUpload(file) {
+  $("#job-filename").textContent = file?.filename || file?.name || "No score selected";
+  const size = Number(file?.size_bytes ?? file?.size);
+  const sizeLabel = Number.isFinite(size) && size > 0 ? `${(size / (1024 * 1024)).toFixed(size < 1024 * 1024 ? 2 : 1)} MB` : "Score file";
+  const details = [sizeLabel];
+  if (file?.page_count) details.push(`${file.page_count} ${file.page_count === 1 ? "page" : "pages"}`);
+  if (file?.content_type) details.push(isStaffSource(file.content_type) ? "PDF/image score" : "MusicXML score");
+  $("#job-file-meta").textContent = details.join(" · ");
+}
+
+function isStaffSource(contentType) {
+  return contentType === "application/pdf" || contentType?.startsWith("image/");
 }
 
 function switchAuthTab(tab) {
@@ -186,6 +285,7 @@ function finishAuthentication(body, email) {
   document.body.classList.remove("auth-mode");
   document.title = "SolfaSite - Projects";
   $("#signout-button").classList.remove("hidden");
+  $("#open-settings").classList.remove("hidden");
   $("#account-label").textContent = state.user;
 }
 
@@ -241,13 +341,40 @@ document.querySelectorAll("[data-toggle-password]").forEach((button) => button.a
 $("#dismiss-session").addEventListener("click", () => $("#session-alert").classList.add("hidden"));
 
 $("#signout-button").addEventListener("click", () => signOut());
+$("#open-project-dialog").addEventListener("click", openNewProjectDialog);
+document.querySelectorAll("[data-open-project-dialog]").forEach((button) => button.addEventListener("click", openNewProjectDialog));
+$("#cancel-project-create").addEventListener("click", () => $("#new-project-dialog").close());
 $("#project-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const name = new FormData(event.currentTarget).get("name").trim();
-  try { await request("/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }); event.currentTarget.reset(); await loadProjects(); }
-  catch (error) { showError("#workspace-error", error); }
+  const button = $("#project-submit"); button.disabled = true; $("#project-create-error").textContent = "";
+  try {
+    await request("/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+    $("#new-project-dialog").close(); state.projectsOffset = 0; await loadProjects();
+  } catch (error) { showError("#project-create-error", error); }
+  finally { button.disabled = false; }
 });
-$("#back-projects").addEventListener("click", () => { state.project = null; $("#project-panel").classList.add("hidden"); });
+$("#cancel-project-delete").addEventListener("click", () => { $("#delete-project-dialog").close(); state.pendingDeleteProject = null; });
+$("#delete-project-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!state.pendingDeleteProject) return;
+  const project = state.pendingDeleteProject;
+  const button = $("#confirm-project-delete"); button.disabled = true; $("#project-delete-error").textContent = "";
+  try {
+    await request(`/projects/${project.id}`, { method: "DELETE" });
+    if (state.project?.id === project.id) {
+      state.project = null; state.upload = null; $("#project-panel").classList.add("hidden");
+      if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+      state.previewUrl = null;
+    }
+    state.pendingDeleteProject = null; $("#delete-project-dialog").close(); await loadProjects();
+  } catch (error) { showError("#project-delete-error", error); }
+  finally { button.disabled = false; }
+});
+$("#projects-previous").addEventListener("click", async () => { state.projectsOffset = Math.max(0, state.projectsOffset - state.pageSize); try { await loadProjects(); } catch (error) { showError("#workspace-error", error); } });
+$("#projects-next").addEventListener("click", async () => { state.projectsOffset += state.pageSize; try { await loadProjects(); } catch (error) { state.projectsOffset = Math.max(0, state.projectsOffset - state.pageSize); showError("#workspace-error", error); } });
+$("#retry-projects").addEventListener("click", async () => { try { await loadProjects(); } catch { /* loadProjects shows the retryable error */ } });
+$("#back-projects").addEventListener("click", () => { state.project = null; $("#project-panel").classList.add("hidden"); window.scrollTo({ top: 0, behavior: "smooth" }); });
 $("#upload-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!state.project) return;
@@ -256,16 +383,19 @@ $("#upload-form").addEventListener("submit", async (event) => {
   $("#process-status").textContent = "Uploading source file…";
   $("#process-progress").classList.add("hidden");
   const data = new FormData(event.currentTarget);
+  setJobUpload(data.get("file"));
   try {
     const file = data.get("file");
     const form = new FormData(); form.append("file", file);
     const uploaded = await request(`/projects/${state.project.id}/uploads`, { method: "POST", body: form });
     state.upload = uploaded; state.pages = uploaded.page_count || 1;
+    setJobUpload(uploaded);
     $("#process-status").textContent = "Queueing conversion…";
     const requestBody = { file_id: uploaded.id, solfa_profile: data.get("solfa_profile") };
     if (data.get("tonic")) requestBody.tonic = data.get("tonic");
     if (data.get("mode")) requestBody.mode = data.get("mode");
     const queued = await request(`/projects/${state.project.id}/process`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(requestBody) });
+    renderJobProgress({ status: queued.status, stage: "queued", progress: 0 });
     await pollJob(queued.job_id);
   } catch (error) { $("#process-status").textContent = "Upload or processing failed."; showError("#upload-error", error); }
 });
@@ -288,6 +418,7 @@ if (state.token) {
   document.body.classList.remove("auth-mode");
   document.title = "SolfaSite - Projects";
   $("#signout-button").classList.remove("hidden");
+  $("#open-settings").classList.remove("hidden");
   $("#account-label").textContent = "Signed in";
   loadProjects().catch((error) => showError("#workspace-error", error));
 }

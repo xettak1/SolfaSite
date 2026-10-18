@@ -114,8 +114,10 @@ function renderResultView() {
         .sort((a, b) => Number(a.onset) - Number(b.onset));
       for (const event of events) {
         const result = results.get(event.event_id);
+        const prefs = window.getSolfaPreferences ? window.getSolfaPreferences() : { highlightUnknown: true };
+        const uncertain = event.kind !== "rest" && !result?.syllable;
         const token = document.createElement("span");
-        token.className = `score-token${event.kind === "rest" ? " rest" : !result?.syllable ? " unknown" : ""}`;
+        token.className = `score-token${event.kind === "rest" ? " rest" : uncertain && prefs.highlightUnknown ? " unknown" : ""}`;
         token.textContent = event.kind === "rest" ? "rest" : result?.syllable || "?";
         token.title = `${event.kind === "rest" ? "Rest" : pitchName(event.pitch)} · onset ${event.onset} · duration ${event.duration} quarter${event.duration === "1" ? "" : "s"}`;
         if (event.kind === "note") {

@@ -124,6 +124,13 @@ GENERATE THESE PAGE TEMPLATES
   retryable service-error state, new-project dialog, and delete-confirmation
   dialog. Do not invent filenames, project activity, upload counts, or charts.
 
+The supplied **Score Library** design maps to this dashboard. It is implemented
+in `#workspace-view` in `apps/web/index.html`, with project cards, create/delete
+dialogs, empty/loading/error states, and API-backed pagination in
+`apps/web/app.js`. Cards show only the project name and created date returned by
+the API. Decorative sample projects and navigation destinations without
+implemented product features are not included.
+
 4) NEW PROJECT / SCORE UPLOAD — route /projects/:projectId
 - Breadcrumb/back link to Projects, project name, and upload-focused layout.
 - Large drag/drop target and file-picker button, accepted file types and size
@@ -147,6 +154,17 @@ GENERATE THESE PAGE TEMPLATES
 - Create queued, running, succeeded/transition, and failed variants. Failure
   state includes a readable message and retry/back action. Do not show a cancel
   button or promise an exact completion time.
+
+The supplied **Score Import Session** design maps to this page. Its visual
+language is implemented in the `#process-card` session panel in
+`apps/web/index.html`, with live status and stage updates from the job API in
+`apps/web/app.js`. The panel uses the real upload filename, size, page count,
+job status, stage, and progress. Recognition is marked as not needed for
+MusicXML. The sample session IDs, worker details, stdout messages, fabricated
+durations, and estimated completion time from the static reference are omitted
+because the API does not provide those values. In the current single-page
+client this panel appears beside upload controls and remains visible while a
+conversion runs; the separate route can be introduced if navigation is added.
 
 6) LATEST RESULT / REVIEW WORKSPACE — route /projects/:projectId/results
 - Make this the core product screen. Header shows project, revision number,
@@ -191,6 +209,24 @@ GENERATE THESE PAGE TEMPLATES
   session expiry, service unavailable, rate limit, and destructive delete.
 - API error details may expose a request ID in a secondary “Details” disclosure;
   never display stack traces.
+
+8) WORKBENCH RULES / SETTINGS — authenticated workspace screen
+- Use the supplied Workbench Rules design for a tabbed settings screen: Notation,
+  Pipeline, Audit, and Session.
+- Let the user choose a default sol-fa profile and score display preferences
+  (lyrics, uncertainty emphasis, and measure labels). Explain that these visual
+  preferences are stored in this browser and do not rewrite saved revisions.
+- Show ingestion formats/limits, key-selection behavior, and audit capabilities
+  as service-managed information. Do not expose editable algorithm/audit
+  switches until the API supports them.
+- Show the current signed-in identity when available, plus working Save,
+  Restore Defaults, and Sign Out actions. Include a clear return to Score Library.
+
+The supplied **Workbench Rules** design maps to this screen, implemented in
+`#settings-view` in `apps/web/index.html` and `apps/web/settings.js`. Profile and
+display preferences are stored locally and the profile is applied as the default
+for new jobs. Pipeline and audit details remain read-only because the API has no
+user-configurable settings endpoint.
 
 SHARED COMPONENTS TO DESIGN
 - Desktop/mobile app navigation and page header.
