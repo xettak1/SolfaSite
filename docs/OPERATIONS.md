@@ -59,24 +59,35 @@ Apply migrations before running a database that predates web OMR:
 uv run alembic upgrade head  # includes 0003_upload_media and 0004_job_error_detail
 ```
 
-For Postgres/Redis/MinIO, copy `.env.example` to `.env`, keep it private, and
-start the Compose dependencies with `docker compose up -d`. The S3 backend
-creates its configured bucket when readiness checks find it missing.
+For the full containerized app, copy `.env.example` to `.env`, set a unique
+`SECRET_KEY` (at least 32 characters when `APP_ENV=production`), and run:
+
+```bash
+docker compose up --build -d
+docker compose ps
+```
+
+Compose builds one application image containing the API, Celery worker,
+retention scheduler, dependencies, and Audiveris 5.11.0. It applies database
+migrations before starting the API and worker. Open `http://localhost:8000/`.
+The S3 backend creates its configured MinIO bucket when readiness checks find
+it missing. The Compose defaults and published ports are intended for local
+development; set private credentials and use a hardened deployment setup before
+exposing the service.
 
 ## Environment limitations in this workspace (recorded, per working rule 8)
 
-- **Docker status (2026-10-14)**: Docker CLI is present, but the engine pipe is
-  unavailable in this workspace, so the M5 Postgres/Redis/MinIO integration
-  gate could not run here. Earlier verification is recorded below. Notes:
+- **Earlier Docker status (2026-10-14)**: Docker CLI was present, but the engine
+  pipe was unavailable in that workspace. The current Compose stack also builds
+  and runs the app; verify it with `docker compose up --build -d`. Notes:
   - `docker.exe` was not on PATH initially; Docker Desktop had to be started.
   - `minio/minio` no longer exists on Docker Hub (MinIO removed its images in
     2025) and anonymous pulls from quay.io returned 401 here, so the Compose
     file uses `bitnamilegacy/minio:latest` (with `user: root` for the named
     volume). This deviates from the plan's Appendix D image tag — recorded in
     docs/DECISIONS.md.
-- pnpm was installed via npm corepack-enabling fallback (`npm i -g pnpm`); the Node
-  workspace root is not needed for M1/M2 (frontend starts at M6) and package.json
-  for pnpm workspaces is deferred to M6 rather than half-scaffolded now.
+- The browser client is build-free and served by FastAPI; a Node/pnpm workspace
+  is not required for the current frontend.
 - GitHub Actions CI (.github/workflows/ci.yml) is written to run lint, mypy,
   boundary check, pytest, and the golden runner on a 3.11/3.12 matrix, but there
   is no remote repository in this environment, so a green CI run is NOT claimed.

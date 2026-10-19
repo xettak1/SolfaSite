@@ -60,19 +60,36 @@
       </section>
 
       <section id="workspace-view" class="hidden">
+        <aside class="library-sidebar" aria-label="Workspace navigation">
+          <a class="sidebar-brand" href="/" aria-label="SolfaSite Score Library"><span class="brand-mark">S</span><span><strong>SolfaSite</strong><small>Score workspace</small></span></a>
+          <p class="sidebar-caption">WORKSPACE</p>
+          <nav class="sidebar-nav"><a class="active" href="#workspace-view" aria-current="page"><span aria-hidden="true">▤</span> Scores Library</a><button id="sidebar-settings" type="button"><span aria-hidden="true">⚙</span> Settings</button></nav>
+          <div class="sidebar-account"><span class="account-avatar" aria-hidden="true">♩</span><span><strong id="sidebar-account-name">Signed in</strong><small>SolfaSite account</small></span></div>
+        </aside>
+        <div class="library-main">
         <div class="page-heading">
           <div><p class="eyebrow">Score Library</p><h1>Your scores</h1><p class="muted">Manage your projects and review tonic sol-fa conversions.</p></div>
           <button id="open-project-dialog" class="primary-button" type="button"><span aria-hidden="true">＋</span> New project</button>
         </div>
         <p id="workspace-error" class="message error-text" role="alert"></p>
         <button id="retry-projects" class="quiet-button hidden" type="button">Retry loading projects</button>
-        <section id="projects-content" aria-label="Your score projects">
-          <div id="project-list" class="project-list" aria-live="polite"></div>
+        <div class="library-toolbar">
+          <label class="library-search"><span aria-hidden="true">⌕</span><span class="sr-only">Search project names</span><input id="project-search" type="search" placeholder="Search project names…" autocomplete="off" /></label>
+          <div class="library-filters" role="group" aria-label="Filter projects by conversion state">
+            <button class="active" type="button" data-project-filter="all" aria-pressed="true">All projects</button>
+            <button type="button" data-project-filter="converted" aria-pressed="false">Converted</button>
+            <button type="button" data-project-filter="unconverted" aria-pressed="false">No revision</button>
+          </div>
+          <span id="project-total-label" class="project-total-label">Projects</span><label class="library-sort">Sort <select id="project-sort"><option value="created">Newest first</option><option value="name">Title A–Z</option></select></label>
+        </div>
+        <div id="project-table-head" class="project-table-head" role="row"><span role="columnheader">Project</span><span role="columnheader">Created</span><span role="columnheader">Conversion</span><span role="columnheader">Open</span><span class="sr-only" role="columnheader">Project actions</span></div>
+        <section id="projects-content" role="table" aria-label="Your score projects">
+          <div id="project-list" class="project-list" role="rowgroup" aria-live="polite"></div>
           <div id="project-pagination" class="project-pagination hidden"><span id="project-page-label" class="muted"></span><div><button id="projects-previous" class="quiet-button" type="button">Previous</button><button id="projects-next" class="quiet-button" type="button">Next</button></div></div>
           <div id="project-empty" class="project-empty hidden">
             <span class="empty-library-mark" aria-hidden="true">♫</span>
-            <h2>No projects yet</h2>
-            <p class="muted">Create your first project to start converting scores into tonic sol-fa.</p>
+            <h2 id="project-empty-title">No projects yet</h2>
+            <p id="project-empty-copy" class="muted">Create your first project to start converting scores into tonic sol-fa.</p>
             <button class="primary-button" type="button" data-open-project-dialog>Create your first project</button>
           </div>
         </section>
@@ -138,6 +155,7 @@
             <section class="findings-card"><div class="section-heading"><div><p class="eyebrow">Review summary</p><h3>Findings</h3></div><span id="finding-count" class="meta-pill"></span></div><ul id="finding-list" class="finding-list"></ul></section>
           </section>
         </section>
+        </div>
       </section>
 
       <section id="settings-view" class="settings-view hidden" aria-labelledby="settings-title">

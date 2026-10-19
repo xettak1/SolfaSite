@@ -20,9 +20,7 @@ from app.storage import storage
 from music_engine.exceptions import MusicEngineError
 
 
-@celery_app.task(  # type: ignore[untyped-decorator]
-    bind=True, name="solfasite.process_musicxml", max_retries=3, default_retry_delay=10
-)
+@celery_app.task(bind=True, name="solfasite.process_musicxml", max_retries=3, default_retry_delay=10)
 def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) -> dict[str, str | int]:
     db = SessionLocal()
     try:
@@ -172,7 +170,7 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
         db.close()
 
 
-@celery_app.task(name="solfasite.cleanup_expired_projects")  # type: ignore[untyped-decorator]
+@celery_app.task(name="solfasite.cleanup_expired_projects")
 def cleanup_expired_projects() -> dict[str, int]:
     """Delete projects not accessed within configured retention; remove private blobs first."""
     db = SessionLocal()

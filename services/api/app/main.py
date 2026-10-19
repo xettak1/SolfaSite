@@ -226,21 +226,51 @@ def create_project(
 
 @app.get("/api/v1/projects")
 def list_projects(
-    limit: int = 50, offset: int = 0, user: User = Depends(current_user), db: Session = Depends(get_db)
+    limit: int = 50,
+    offset: int = 0,
+    q: str | None = None,
+    has_revision: bool | None = None,
+    sort: Literal["created", "name"] = "created",
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     if limit < 1 or limit > 100 or offset < 0:
         raise HTTPException(422, "limit must be 1-100 and offset non-negative")
+    conditions = [Project.owner_id == user.id]
+    query = (q or "").strip()
+    if query:
+        conditions.append(Project.name.ilike(f"%{query}%"))
+    if has_revision is True:
+        conditions.append(Project.revisions.any())
+    elif has_revision is False:
+        conditions.append(~Project.revisions.any())
+    total = db.scalar(select(func.count(Project.id)).where(*conditions)) or 0
+    ordering = (Project.name.asc(), Project.created_at.desc()) if sort == "name" else (Project.created_at.desc(),)
     items = db.scalars(
-        select(Project)
-        .where(Project.owner_id == user.id)
-        .order_by(Project.created_at.desc())
-        .offset(offset)
-        .limit(limit)
+        select(Project).where(*conditions).order_by(*ordering).offset(offset).limit(limit)
     ).all()
+    revision_counts: dict[str, int] = {}
+    if items:
+        revision_counts = dict(
+            db.execute(
+                select(Revision.project_id, func.count(Revision.id))
+                .where(Revision.project_id.in_([project.id for project in items]))
+                .group_by(Revision.project_id)
+            ).all()
+        )
     return {
-        "items": [{"id": p.id, "name": p.name, "created_at": p.created_at} for p in items],
+        "items": [
+            {
+                "id": project.id,
+                "name": project.name,
+                "created_at": project.created_at,
+                "revision_count": revision_counts.get(project.id, 0),
+            }
+            for project in items
+        ],
         "limit": limit,
         "offset": offset,
+        "total": total,
     }
 
 

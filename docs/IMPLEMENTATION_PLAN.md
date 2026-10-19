@@ -147,8 +147,16 @@ Approved phase sequence:
   extraction, major pitches, compound metre, timing rejection, MusicXML
   round-trip, PDF rendering, and CLI overwrite protection. Human review of
   engraving quality remains required.
-- [ ] **Phase 5 - minimal local UI:** single-page local upload -> sol-fa
-  result; no DB, no auth, no queue (not M5).
+- [x] **Phase 5 - web UI and app packaging (implemented):** responsive
+  authenticated Score Library, project search/filter/sort/pagination,
+  upload-to-result processing, source previews, review findings, verification,
+  interpretation, immutable pitch corrections, and JSON/CSV/HTML exports are
+  implemented. The API and Celery worker are now included in a Compose-built
+  image alongside Audiveris, Postgres, Redis, and MinIO; Compose applies
+  migrations and runs the retention scheduler. API regression coverage now
+  exercises the library query behavior. Human note-level OMR accuracy remains
+  unmeasured until reference MusicXML is prepared; `docs/OMR_ACCURACY.md`
+  describes the comparison workflow and metrics.
 
 Explicitly deferred: M7 MIDI, M9 AI review, packaging. M5 was resumed on
 2026-10-14 and completed with the live-service integration gates.

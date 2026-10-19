@@ -1,6 +1,86 @@
-# Development only. Never publish database/queue ports in production
-# (see docker-compose.prod.yml in a later milestone).
+# Local development stack. Set production credentials and use a hardened
+# deployment configuration before exposing these ports publicly.
 services:
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: solfasite-app:local
+    command: ["uv", "run", "--no-sync", "alembic", "upgrade", "head"]
+    environment: &app-environment
+      APP_ENV: ${APP_ENV:-development}
+      SECRET_KEY: ${SECRET_KEY:-local-development-only-change-me}
+      DATABASE_URL: postgresql+psycopg://solfa:solfa@postgres:5432/solfa
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_BACKEND: s3
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_BUCKET: solfa-uploads
+      S3_ACCESS_KEY: minioadmin
+      S3_SECRET_KEY: minioadmin
+      AUDIVERIS_EXECUTABLE: /opt/audiveris/bin/Audiveris
+      STORAGE_ROOT: /app/data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: solfasite-app:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment: *app-environment
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3.12", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+
+  worker:
+    image: solfasite-app:local
+    command: ["uv", "run", "--no-sync", "celery", "-A", "workers.tasks:celery_app", "worker", "-l", "info", "--concurrency=1"]
+    environment: *app-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      disable: true
+
+  beat:
+    image: solfasite-app:local
+    command: ["uv", "run", "--no-sync", "celery", "-A", "workers.tasks:celery_app", "beat", "-l", "info"]
+    environment: *app-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      disable: true
+
   postgres:
     image: postgres:16
     environment:
@@ -9,6 +89,7 @@ services:
       POSTGRES_DB: solfa
     volumes:
       - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
     ports:
       - "5432:5432" # dev only
     healthcheck:
@@ -19,6 +100,7 @@ services:
 
   redis:
     image: redis:7
+    restart: unless-stopped
     ports:
       - "6379:6379" # dev only
     healthcheck:
@@ -33,6 +115,7 @@ services:
     image: bitnamilegacy/minio:latest
     # named volume is root-owned; upstream image defaults to a non-root user
     user: root
+    restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin

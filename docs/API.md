@@ -19,7 +19,7 @@ Pass an `Authorization: Bearer <token>` header to all project/job routes.
 | POST | `/api/v1/auth/register` | Create account and return bearer token (password minimum 12 characters) |
 | POST | `/api/v1/auth/token` | Sign in and receive bearer token |
 | POST | `/api/v1/projects` | Create owned project |
-| GET | `/api/v1/projects?limit=50&offset=0` | Paginated list of owned projects |
+| GET | `/api/v1/projects?limit=50&offset=0&q=&has_revision=&sort=created` | Paginated owned projects with revision counts and total; optional name search, conversion-state filter, and `created`/`name` sort |
 | GET | `/api/v1/projects/{project_id}` | Project details |
 | DELETE | `/api/v1/projects/{project_id}` | Delete project and stored source files |
 | POST | `/api/v1/projects/{project_id}/uploads` | Upload MusicXML, PDF, PNG, JPEG, TIFF, or BMP (25 MB default; PDFs up to 30 pages) |

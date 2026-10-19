@@ -1,7 +1,7 @@
 # SolfaSite — Progress Tracker
 
 > Living document. Update at the end of every milestone or notable change.
-> Last updated: 2026-10-14
+> Last updated: 2026-10-18
 
 ## Status at a glance
 
@@ -13,8 +13,8 @@
 | M3 — Full engine (harmonic/melodic minor, repeats, lyrics, HTML, recompute) | ✅ Done | `task-5` | Q3 answered (A.2 names, D12); D13 minor-tonic bugfix; see IMPLEMENTATION_PLAN M3 |
 | M4 — Golden benchmark runner | ✅ Done | `task-6` | 31 pieces (g01–g31), `evaluate_solfa.py`, CI gating; see IMPLEMENTATION_PLAN M4 |
 | M5 — API, persistence, queue, storage | ✅ Done | — | API, migrations, workers, retention, and live Postgres/Redis/MinIO integration and recovery gates complete |
-| Product pivot — PDF staff <-> tonic sol-fa | 🟡 In progress | — | Phases 1–3 implementation complete; Phase 3 real Audiveris run and review artifact workflow verified; accuracy evaluation remains a release gate |
-| M6+ — Frontend/OMR/packaging | ⬜ Not started | — | Absorbed into the product-direction phases below |
+| Product pivot ? PDF staff <-> tonic sol-fa | ?? In progress | ? | Phases 1?5 implemented; accuracy evaluation and real-world reverse-PDF review remain release gates |
+| M6+ ? Frontend/OMR/packaging | ? Implemented | ? | Responsive web review UI and Compose app stack added |
 
 ## Verification gates (latest run: 2026-10-14)
 
@@ -57,6 +57,15 @@
 5. **Node/pnpm workspaces** — deliberately deferred to M6.
 
 ## Change log
+
+- **2026-10-18 (Phase 5 completion):** completed API-backed Score Library
+  filtering/search/sort/pagination and revision counts; review UI controls for
+  source preview, verification, interpretation, pitch corrections, and
+  JSON/CSV/HTML export are implemented. Added regression coverage for project
+  listing behavior, an app image with pinned Audiveris, migration/API/worker/
+  retention scheduler services in Compose, and instructions to launch the full
+  app. Added an OMR reference comparison runner and documentation. Accuracy
+  results remain pending human-corrected MusicXML references.
 
 - **2026-10-18 (review workspace):** implemented the first designed result screen
   from the UI/UX brief, including source preview, aligned measure/part grid,

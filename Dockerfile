@@ -1,0 +1,46 @@
+FROM ubuntu:24.04
+
+ARG AUDIVERIS_VERSION=5.11.0
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    UV_PROJECT_ENVIRONMENT=/app/.venv \
+    UV_NO_SYNC=1 \
+    PATH="/app/.venv/bin:/usr/local/bin:/usr/bin:/bin"
+
+WORKDIR /app
+
+# Audiveris' official Linux package includes its supported Java runtime. Keep
+# the version pinned so a rebuild does not silently change OMR behavior.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends ca-certificates curl python3.12 python3.12-venv tesseract-ocr \
+    && curl --fail --location --retry 3 \
+       "https://github.com/Audiveris/audiveris/releases/download/${AUDIVERIS_VERSION}/Audiveris-${AUDIVERIS_VERSION}-ubuntu24.04-x86_64.deb" \
+       --output /tmp/audiveris.deb \
+    && mkdir -p /root/.local/share/applications /usr/local/share/applications \
+       /usr/share/applications /usr/share/desktop-directories /etc/xdg/menus/applications-merged \
+       /usr/share/mime/packages /usr/local/share/mime/packages /usr/share/mime \
+       /usr/share/icons/hicolor/16x16/apps /usr/share/icons/hicolor/32x32/apps \
+       /usr/share/icons/hicolor/48x48/apps /usr/share/icons/hicolor/64x64/apps \
+       /usr/share/icons/hicolor/128x128/apps /usr/share/icons/hicolor/256x256/apps \
+    && apt-get install --yes --no-install-recommends /tmp/audiveris.deb \
+    && rm -f /tmp/audiveris.deb \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.0 /uv /uvx /usr/local/bin/
+
+COPY . /app
+RUN uv sync --frozen --no-dev --no-install-project \
+    && mkdir -p /app/data/uploads /app/.config/AudiverisLtd/audiveris \
+    && chown -R 10001:0 /app
+
+ENV AUDIVERIS_EXECUTABLE=/opt/audiveris/bin/Audiveris \
+    XDG_CONFIG_HOME=/app/.config \
+    HOME=/app
+USER 10001:0
+
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
+    CMD python3.12 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)" || exit 1
+
+CMD ["uv", "run", "--no-sync", "--directory", "services/api", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

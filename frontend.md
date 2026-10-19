@@ -125,11 +125,14 @@ GENERATE THESE PAGE TEMPLATES
   dialog. Do not invent filenames, project activity, upload counts, or charts.
 
 The supplied **Score Library** design maps to this dashboard. It is implemented
-in `#workspace-view` in `apps/web/index.html`, with project cards, create/delete
-dialogs, empty/loading/error states, and API-backed pagination in
-`apps/web/app.js`. Cards show only the project name and created date returned by
-the API. Decorative sample projects and navigation destinations without
-implemented product features are not included.
+in `#workspace-view` in `apps/web/index.html`, with a desktop workspace rail,
+responsive project table, name search, conversion-state filters, sort control,
+create/delete dialogs, empty/loading/error states, and API-backed pagination.
+The project list API returns total counts and revision counts for these controls.
+The dashboard labels projects with a revision as “Result available”; it does
+not imply verification or musical correctness. Static sample scores, fabricated
+finding counts, and batch export are omitted because those details/actions are
+not available from the project-list API.
 
 4) NEW PROJECT / SCORE UPLOAD — route /projects/:projectId
 - Breadcrumb/back link to Projects, project name, and upload-focused layout.

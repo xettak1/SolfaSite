@@ -63,6 +63,7 @@ $("#restore-settings").addEventListener("click", () => {
 $("#settings-signout").addEventListener("click", () => $("#signout-button").click());
 $("#open-settings").addEventListener("click", () => {
   $("#settings-account").textContent = $("#account-label").textContent || "Signed-in account";
+  document.body.classList.remove("workspace-mode");
   $("#workspace-view").classList.add("hidden");
   $("#settings-view").classList.remove("hidden");
   $("#settings-feedback").textContent = "";
@@ -71,6 +72,7 @@ $("#open-settings").addEventListener("click", () => {
   window.scrollTo({ top: 0 });
 });
 $("#back-to-library").addEventListener("click", () => {
+  document.body.classList.add("workspace-mode");
   $("#settings-view").classList.add("hidden");
   $("#workspace-view").classList.remove("hidden");
   document.title = "SolfaSite - Projects";

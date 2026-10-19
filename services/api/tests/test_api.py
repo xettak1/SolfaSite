@@ -61,6 +61,63 @@ def test_project_ownership_and_request_id(client: TestClient) -> None:
     assert denied.json()["error"]["request_id"] == denied.headers["x-request-id"]
 
 
+def test_project_library_search_sort_revision_filter_and_counts(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from workers.tasks import process_musicxml
+
+    monkeypatch.setattr(process_musicxml, "apply_async", lambda *args, **kwargs: None)
+    token, _ = register(client, "library@example.com")
+    auth = {"Authorization": f"Bearer {token}"}
+    alpha = client.post("/api/v1/projects", json={"name": "Alpha hymn"}, headers=auth).json()
+    client.post("/api/v1/projects", json={"name": "Choir practice"}, headers=auth)
+    client.post("/api/v1/projects", json={"name": "Evening hymn"}, headers=auth)
+
+    fixture = Path(__file__).resolve().parents[3] / "golden" / "musicxml" / "g01_c_major_scale_satb.musicxml"
+    with fixture.open("rb") as stream:
+        uploaded = client.post(
+            f"/api/v1/projects/{alpha['id']}/uploads",
+            headers=auth,
+            files={"file": (fixture.name, stream, "application/xml")},
+        )
+    job = client.post(
+        f"/api/v1/projects/{alpha['id']}/process",
+        headers=auth,
+        json={"file_id": uploaded.json()["id"], "tonic": "C", "mode": "major"},
+    ).json()
+    process_musicxml.apply(
+        args=[
+            job["job_id"],
+            {"file_id": uploaded.json()["id"], "tonic": "C", "mode": "major", "solfa_profile": "curwen_la_minor_v1"},
+        ],
+        throw=True,
+    )
+
+    all_projects = client.get("/api/v1/projects?limit=10&sort=name", headers=auth).json()
+    assert all_projects["total"] == 3
+    assert [item["name"] for item in all_projects["items"]] == ["Alpha hymn", "Choir practice", "Evening hymn"]
+    assert all_projects["items"][0]["revision_count"] == 1
+
+    matching = client.get("/api/v1/projects?q=Hymn&sort=name", headers=auth).json()
+    assert matching["total"] == 2
+    assert {item["name"] for item in matching["items"]} == {"Alpha hymn", "Evening hymn"}
+    converted = client.get("/api/v1/projects?has_revision=true", headers=auth).json()
+    assert converted["total"] == 1 and converted["items"][0]["id"] == alpha["id"]
+    unconverted = client.get("/api/v1/projects?has_revision=false", headers=auth).json()
+    assert unconverted["total"] == 2
+    assert all(item["revision_count"] == 0 for item in unconverted["items"])
+
+
+def test_score_library_controls_are_served(client: TestClient) -> None:
+    page = client.get("/")
+    script = client.get("/app.js")
+    assert page.status_code == script.status_code == 200
+    for control_id in ("project-search", "project-sort", "project-pagination", "project-total-label"):
+        assert f'id="{control_id}"' in page.text
+    assert 'data-project-filter="converted"' in page.text
+    assert "has_revision" in script.text and "revision_count" in script.text
+
+
 def test_musicxml_process_is_idempotent_and_creates_one_revision(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -198,7 +255,7 @@ def test_pdf_job_processes_whole_book_and_interpretation_reuses_score(
     )
     assert changed.status_code == 201 and len(queued) == 1
 
-    def should_not_rerun_omr(*_args, **_kwargs):
+    def should_not_rerun_omr(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("interpretation should reuse the stored normalized score")
 
     monkeypatch.setattr(omr_source, "run_audiveris_outputs", should_not_rerun_omr)

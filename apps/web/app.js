@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
 const api = "/api/v1";
-const state = { token: sessionStorage.getItem("solfasite-token"), user: "", project: null, upload: null, page: 1, pages: 1, previewUrl: null, registering: false, projectsOffset: 0, pageSize: 10, pendingDeleteProject: null };
+const state = { token: sessionStorage.getItem("solfasite-token"), user: "", project: null, upload: null, page: 1, pages: 1, previewUrl: null, registering: false, projectsOffset: 0, pageSize: 10, pendingDeleteProject: null, projectQuery: "", projectFilter: "all", projectSort: "created", projectSearchTimer: null };
 
 function authHeaders(extra = {}) {
   return { ...extra, Authorization: `Bearer ${state.token}` };
@@ -33,6 +33,7 @@ function signOut(expired = false) {
   $("#workspace-view").classList.add("hidden");
   $("#auth-view").classList.remove("hidden");
   document.body.classList.add("auth-mode");
+  document.body.classList.remove("workspace-mode");
   $("#signout-button").classList.add("hidden");
   $("#open-settings").classList.add("hidden");
   $("#settings-view").classList.add("hidden");
@@ -48,10 +49,15 @@ async function loadProjects() {
   $("#workspace-error").textContent = "";
   $("#retry-projects").classList.add("hidden");
   list.classList.remove("hidden");
+  $("#project-table-head").classList.add("hidden");
   $("#project-empty").classList.add("hidden");
   const loading = document.createElement("p"); loading.className = "muted project-loading"; loading.textContent = "Loading your projects…"; list.append(loading);
   let result;
-  try { result = await request(`/projects?limit=${state.pageSize + 1}&offset=${state.projectsOffset}`); }
+  const params = new URLSearchParams({ limit: String(state.pageSize + 1), offset: String(state.projectsOffset), sort: state.projectSort });
+  if (state.projectQuery) params.set("q", state.projectQuery);
+  if (state.projectFilter === "converted") params.set("has_revision", "true");
+  if (state.projectFilter === "unconverted") params.set("has_revision", "false");
+  try { result = await request(`/projects?${params}`); }
   catch (error) {
     list.replaceChildren(); list.classList.remove("hidden");
     showError("#workspace-error", error); $("#retry-projects").classList.remove("hidden");
@@ -66,32 +72,46 @@ async function loadProjects() {
   list.replaceChildren();
   const empty = result.items.length === 0 && state.projectsOffset === 0;
   $("#project-empty").classList.toggle("hidden", !empty);
+  $("#project-table-head").classList.toggle("hidden", empty);
   list.classList.toggle("hidden", empty);
-  $("#project-pagination").classList.toggle("hidden", empty || (state.projectsOffset === 0 && result.items.length < state.pageSize));
+  const multiplePages = result.total > state.pageSize;
+  $("#project-pagination").classList.toggle("hidden", empty || !multiplePages);
   $("#project-page-label").textContent = result.items.length
-    ? `Showing ${state.projectsOffset + 1}–${state.projectsOffset + result.items.length} projects`
+    ? `Showing ${state.projectsOffset + 1}–${state.projectsOffset + result.items.length} of ${result.total} projects`
     : "No projects on this page";
   $("#projects-previous").disabled = state.projectsOffset === 0;
-  $("#projects-next").disabled = !hasNextPage;
+  $("#projects-next").disabled = state.projectsOffset + result.items.length >= result.total || !hasNextPage;
+  const noMatch = state.projectQuery || state.projectFilter !== "all";
+  $("#project-empty-title").textContent = noMatch ? "No matching scores" : "No projects yet";
+  $("#project-empty-copy").textContent = noMatch ? "Try a different search or filter, or create a new project." : "Create your first project to start converting scores into tonic sol-fa.";
+  $("[data-open-project-dialog]").classList.toggle("hidden", Boolean(noMatch));
+  document.querySelectorAll("[data-project-filter]").forEach((button) => {
+    const active = button.dataset.projectFilter === state.projectFilter;
+    button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active));
+  });
+  $("#project-total-label").textContent = `${result.total} ${result.total === 1 ? "project" : "projects"}`;
   for (const project of result.items) {
     const card = document.createElement("article");
-    card.className = "project-card";
+    card.className = "project-row";
+    card.setAttribute("role", "row");
     const title = document.createElement("strong");
     title.textContent = project.name;
-    const meta = document.createElement("span");
-    meta.textContent = `Created ${new Date(project.created_at).toLocaleDateString()}`;
-    const top = document.createElement("div"); top.className = "project-card-top";
-    const identity = document.createElement("div"); identity.className = "project-card-identity";
+    const meta = document.createElement("span"); meta.textContent = `Created ${new Date(project.created_at).toLocaleDateString()}`;
+    const revision = document.createElement("span"); revision.className = "project-revision"; revision.textContent = project.revision_count ? `${project.revision_count} revision${project.revision_count === 1 ? "" : "s"}` : "No revision";
+    const titleLine = document.createElement("div"); titleLine.className = "project-title-line"; titleLine.append(title, revision);
+    const identity = document.createElement("div"); identity.className = "project-row-identity"; identity.setAttribute("role", "cell");
     const icon = document.createElement("span"); icon.className = "project-card-icon"; icon.setAttribute("aria-hidden", "true"); icon.textContent = "♫";
-    const text = document.createElement("div"); text.className = "project-card-text"; text.append(title, meta);
+    const text = document.createElement("div"); text.className = "project-card-text"; text.append(titleLine, meta);
     identity.append(icon, text);
+    const dateCell = document.createElement("span"); dateCell.className = "project-date-cell"; dateCell.setAttribute("role", "cell"); dateCell.textContent = new Date(project.created_at).toLocaleDateString();
+    const statusCell = document.createElement("span"); statusCell.className = `project-status ${project.revision_count ? "has-revision" : "no-revision"}`; statusCell.setAttribute("role", "cell"); statusCell.textContent = project.revision_count ? "Revision available" : "No revision yet";
     const remove = document.createElement("button"); remove.type = "button"; remove.className = "project-delete"; remove.textContent = "Delete"; remove.setAttribute("aria-label", `Delete ${project.name}`);
     remove.addEventListener("click", () => openDeleteProject(project));
-    top.append(identity, remove);
-    const actions = document.createElement("div"); actions.className = "project-card-actions";
+    const deleteCell = document.createElement("div"); deleteCell.className = "project-delete-cell"; deleteCell.setAttribute("role", "cell"); deleteCell.append(remove);
+    const actions = document.createElement("div"); actions.className = "project-card-actions"; actions.setAttribute("role", "cell");
     const open = document.createElement("button"); open.type = "button"; open.className = "quiet-button"; open.textContent = "Open project →"; open.addEventListener("click", () => openProject(project));
     actions.append(open);
-    card.append(top, actions);
+    card.append(identity, dateCell, statusCell, actions, deleteCell);
     list.append(card);
   }
 }
@@ -283,10 +303,12 @@ function finishAuthentication(body, email) {
   $("#auth-view").classList.add("hidden");
   $("#workspace-view").classList.remove("hidden");
   document.body.classList.remove("auth-mode");
+  document.body.classList.add("workspace-mode");
   document.title = "SolfaSite - Projects";
   $("#signout-button").classList.remove("hidden");
   $("#open-settings").classList.remove("hidden");
   $("#account-label").textContent = state.user;
+  $("#sidebar-account-name").textContent = state.user;
 }
 
 async function submitCredentials(formElement, endpoint, errorSelector, buttonSelector, pendingLabel) {
@@ -341,6 +363,23 @@ document.querySelectorAll("[data-toggle-password]").forEach((button) => button.a
 $("#dismiss-session").addEventListener("click", () => $("#session-alert").classList.add("hidden"));
 
 $("#signout-button").addEventListener("click", () => signOut());
+$("#sidebar-settings").addEventListener("click", () => $("#open-settings").click());
+$("#project-search").addEventListener("input", (event) => {
+  window.clearTimeout(state.projectSearchTimer);
+  const query = event.currentTarget.value.trim();
+  state.projectSearchTimer = window.setTimeout(async () => {
+    state.projectQuery = query; state.projectsOffset = 0;
+    try { await loadProjects(); } catch { /* loadProjects shows the retryable error */ }
+  }, 250);
+});
+document.querySelectorAll("[data-project-filter]").forEach((button) => button.addEventListener("click", async () => {
+  state.projectFilter = button.dataset.projectFilter; state.projectsOffset = 0;
+  try { await loadProjects(); } catch { /* loadProjects shows the retryable error */ }
+}));
+$("#project-sort").addEventListener("change", async (event) => {
+  state.projectSort = event.currentTarget.value; state.projectsOffset = 0;
+  try { await loadProjects(); } catch { /* loadProjects shows the retryable error */ }
+});
 $("#open-project-dialog").addEventListener("click", openNewProjectDialog);
 document.querySelectorAll("[data-open-project-dialog]").forEach((button) => button.addEventListener("click", openNewProjectDialog));
 $("#cancel-project-create").addEventListener("click", () => $("#new-project-dialog").close());
@@ -350,7 +389,7 @@ $("#project-form").addEventListener("submit", async (event) => {
   const button = $("#project-submit"); button.disabled = true; $("#project-create-error").textContent = "";
   try {
     await request("/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
-    $("#new-project-dialog").close(); state.projectsOffset = 0; await loadProjects();
+    $("#new-project-dialog").close(); state.projectsOffset = 0; state.projectQuery = ""; state.projectFilter = "all"; $("#project-search").value = ""; await loadProjects();
   } catch (error) { showError("#project-create-error", error); }
   finally { button.disabled = false; }
 });
@@ -416,9 +455,11 @@ if (state.token) {
   $("#auth-view").classList.add("hidden");
   $("#workspace-view").classList.remove("hidden");
   document.body.classList.remove("auth-mode");
+  document.body.classList.add("workspace-mode");
   document.title = "SolfaSite - Projects";
   $("#signout-button").classList.remove("hidden");
   $("#open-settings").classList.remove("hidden");
   $("#account-label").textContent = "Signed in";
+  $("#sidebar-account-name").textContent = "Signed in";
   loadProjects().catch((error) => showError("#workspace-error", error));
 }
