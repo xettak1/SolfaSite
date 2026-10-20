@@ -30,3 +30,4 @@ Thumbs.db
 # Local runtime state
 *.local.json
 SOLFASITE_MASTER_AGENT_SCRIPT.md
+*.pdf

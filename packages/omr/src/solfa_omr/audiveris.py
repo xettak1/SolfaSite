@@ -37,7 +37,7 @@ def run_audiveris_outputs(source: Path, output_dir: Path, *, timeout: int = 300)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise AudiverisError(f"Could not run Audiveris: {exc}") from exc
     if completed.returncode:
-        detail = (completed.stderr or completed.stdout).strip()[-2000:]
+        detail = (completed.stderr or completed.stdout).strip()[:2000]
         raise AudiverisError(f"Audiveris exited with status {completed.returncode}: {detail}")
     candidates = sorted(output_dir.rglob("*.mxl")) + sorted(output_dir.rglob("*.musicxml"))
     if not candidates:

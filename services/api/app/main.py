@@ -453,6 +453,7 @@ def process_project(
 
             process_musicxml.apply_async(args=[job.id, body.model_dump()])
         except Exception:
+            logger.exception("Failed to enqueue processing job %s", job.id)
             job.status, job.stage, job.error_code = "failed", "enqueue", "E_QUEUE_UNAVAILABLE"
             db.commit()
             raise HTTPException(503, "Processing queue is unavailable") from None

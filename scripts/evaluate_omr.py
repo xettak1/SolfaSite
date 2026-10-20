@@ -29,7 +29,7 @@ class Note:
 
 
 def notes_by_role(score: NormalizedScore) -> dict[str, list[Note]]:
-    roles = {part.part_id: part.voice_role for part in score.parts}
+    roles: dict[str, str] = {part.part_id: part.voice_role for part in score.parts}
     notes: dict[str, list[Note]] = {}
     for measure in score.measures:
         for event in measure.events:

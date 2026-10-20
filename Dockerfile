@@ -13,7 +13,7 @@ WORKDIR /app
 # Audiveris' official Linux package includes its supported Java runtime. Keep
 # the version pinned so a rebuild does not silently change OMR behavior.
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends ca-certificates curl python3.12 python3.12-venv tesseract-ocr \
+    && apt-get install --yes --no-install-recommends ca-certificates curl libgtk-3-0t64 python3.12 python3.12-venv tesseract-ocr \
     && curl --fail --location --retry 3 \
        "https://github.com/Audiveris/audiveris/releases/download/${AUDIVERIS_VERSION}/Audiveris-${AUDIVERIS_VERSION}-ubuntu24.04-x86_64.deb" \
        --output /tmp/audiveris.deb \
@@ -36,11 +36,12 @@ RUN uv sync --frozen --no-dev --no-install-project \
 
 ENV AUDIVERIS_EXECUTABLE=/opt/audiveris/bin/Audiveris \
     XDG_CONFIG_HOME=/app/.config \
-    HOME=/app
+    HOME=/app \
+    PYTHONPATH=/app
 USER 10001:0
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
     CMD python3.12 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)" || exit 1
 
-CMD ["uv", "run", "--no-sync", "--directory", "services/api", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uv", "run", "--no-sync", "uvicorn", "--app-dir", "services/api", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
