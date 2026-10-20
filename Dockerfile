@@ -12,8 +12,8 @@ WORKDIR /app
 
 # Audiveris' official Linux package includes its supported Java runtime. Keep
 # the version pinned so a rebuild does not silently change OMR behavior.
-RUN apt-get update \
-    && apt-get install --yes --no-install-recommends ca-certificates curl libgtk-3-0t64 python3.12 python3.12-venv tesseract-ocr \
+RUN apt-get -o Acquire::Retries=10 update \
+    && apt-get install --yes -o Acquire::Retries=10 --no-install-recommends ca-certificates curl libgtk-3-0t64 python3.12 python3.12-venv tesseract-ocr \
     && curl --fail --location --retry 3 \
        "https://github.com/Audiveris/audiveris/releases/download/${AUDIVERIS_VERSION}/Audiveris-${AUDIVERIS_VERSION}-ubuntu24.04-x86_64.deb" \
        --output /tmp/audiveris.deb \
