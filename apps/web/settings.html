@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+  <title>SolfaSite - Settings</title>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com" rel="preconnect"/>
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&amp;display=swap" rel="stylesheet"/>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/tailwind.config.js"></script>
+</head>
+<body class="bg-surface font-body-md text-body-md text-on-surface antialiased">
+<main class="relative pt-12 min-h-screen bg-surface w-full">
+  <div class="flex flex-col w-full">
+    <div class="px-margin-desktop py-space-lg flex flex-col gap-space-md max-w-[1200px] mx-auto w-full">
+      <!-- Header -->
+      <div class="mb-space-sm flex flex-col md:flex-row md:items-end justify-between gap-space-md">
+        <div class="flex flex-col">
+          <div class="flex items-center gap-space-xs text-outline font-label-sm text-label-sm mb-1"><span class="material-symbols-outlined text-[15px]">settings_suggest</span><span>Workspace Settings</span></div>
+          <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight">Workspace &amp; Engine Settings</h1>
+          <p class="font-body-md text-body-md text-on-surface-variant max-w-3xl mt-0.5">Configure sol-fa notation rendering defaults, deterministic verification rules, and conversion engine profiles.</p>
+        </div>
+        <div class="flex items-center gap-space-sm self-start md:self-auto shrink-0">
+          <div class="flex items-center gap-1.5 px-3 py-1.5 rounded bg-surface-container text-on-surface-variant font-label-sm text-label-sm"><span class="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse"></span><span>Schema rev. 2.4.1</span></div>
+        </div>
+      </div>
+      <!-- Tab Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-space-sm bg-surface-container-low p-1.5 rounded-xl border border-outline-variant/30">
+        <div class="flex flex-wrap items-center gap-1.5" role="tablist">
+          <button class="tab-btn flex items-center gap-2 px-space-md py-2 rounded-lg font-label-sm text-label-sm font-semibold transition-all shadow-sm bg-[#003638] text-white" data-tab="notation" type="button"><span class="text-[15px]">&#119070;</span><span>Notation &amp; Sol-fa</span></button>
+          <button class="tab-btn flex items-center gap-2 px-space-md py-2 rounded-lg font-label-sm text-label-sm font-medium transition-all text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface" data-tab="pipeline" type="button"><span class="text-[15px]">&#119071;</span><span>Conversion Pipeline</span></button>
+          <button class="tab-btn flex items-center gap-2 px-space-md py-2 rounded-lg font-label-sm text-label-sm font-medium transition-all text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface" data-tab="verification" type="button"><span class="text-[15px]">&#119056;</span><span>Verification Engine</span></button>
+          <button class="tab-btn flex items-center gap-2 px-space-md py-2 rounded-lg font-label-sm text-label-sm font-medium transition-all text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface" data-tab="export" type="button"><span class="text-[15px]">&#9833;</span><span>Export &amp; Session</span></button>
+        </div>
+      </div>
+      <!-- TAB: Notation -->
+      <div class="tab-panel flex flex-col gap-space-md" id="panel-notation">
+        <div class="p-space-lg rounded-xl bg-surface-container-lowest border border-outline-variant/30 shadow-sm flex flex-col gap-space-md">
+          <div class="flex items-center justify-between pb-space-xs border-b border-outline-variant/20">
+            <div class="flex items-center gap-2"><span class="w-7 h-7 rounded bg-[#003638] text-white flex items-center justify-center font-bold text-[15px]">&#119070;</span><div><h2 class="font-headline-sm text-headline-sm text-on-surface">Sol-fa Syllables &amp; Inflexions</h2><p class="font-body-sm text-body-sm text-on-surface-variant">Syllable profile, octave ticks, and microtonal accidentals.</p></div></div>
+            <span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-[#D97706]/15 text-[#D97706] border border-[#D97706]/30 font-bold">Curwen Active</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+            <label class="relative flex flex-col p-space-md rounded-xl bg-surface-container-low border-2 border-[#003638] cursor-pointer hover:bg-surface-container transition-all">
+              <input checked="" name="syllable_profile" type="radio" value="curwen_la_minor_v1" class="sr-only setting-radio"/>
+              <div class="flex items-center justify-between"><div class="flex items-center gap-2"><span class="font-body-md text-body-md font-bold text-primary">Curwen Movable-Do</span><span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#0D9488]/20 text-[#0D9488]">La-minor</span></div><span class="w-4 h-4 rounded-full bg-primary flex items-center justify-center text-white text-[10px]">✓</span></div>
+              <p class="font-body-sm text-body-sm text-on-surface-variant mt-2">Preserves modal continuity for Tudor, Renaissance, and Anglican polyphony.</p>
+            </label>
+            <label class="relative flex flex-col p-space-md rounded-xl bg-surface-container-low border border-outline-variant/30 cursor-pointer hover:bg-surface-container transition-all">
+              <input name="syllable_profile" type="radio" value="movable_do_doh_minor_v1" class="sr-only setting-radio"/>
+              <div class="flex items-center justify-between"><div class="flex items-center gap-2"><span class="font-body-md text-body-md font-semibold text-on-surface">Movable-Do</span><span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface-container text-outline">Do-minor</span></div><span class="w-4 h-4 rounded-full border border-outline-variant flex items-center justify-center"></span></div>
+              <p class="font-body-sm text-body-sm text-on-surface-variant mt-2">North American ear training: tonic anchored strictly as Do with chromatic third mutations.</p>
+            </label>
+          </div>
+          <div class="pt-2 border-t border-outline-variant/20 flex flex-col gap-2">
+            <span class="font-label-md text-label-md font-semibold text-on-surface">Score Canvas Toggles</span>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-space-sm">
+              <label class="flex items-center justify-between p-space-sm rounded-lg bg-surface-container-low border border-[#0D9488]/30 cursor-pointer"><span class="font-body-sm text-body-sm font-medium text-on-surface">Lyric Underlay</span><input checked="" data-pref="lyrics" type="checkbox" class="w-4 h-4 accent-[#003638] cursor-pointer pref-check"/></label>
+              <label class="flex items-center justify-between p-space-sm rounded-lg bg-surface-container-low border border-[#D97706]/30 cursor-pointer"><span class="font-body-sm text-body-sm font-medium text-on-surface">Uncertainty Flags</span><input checked="" data-pref="flags" type="checkbox" class="w-4 h-4 accent-[#003638] cursor-pointer pref-check"/></label>
+              <label class="flex items-center justify-between p-space-sm rounded-lg bg-surface-container-low border border-[#4F46E5]/30 cursor-pointer"><span class="font-body-sm text-body-sm font-medium text-on-surface">Barlines &amp; Tactus</span><input checked="" data-pref="barlines" type="checkbox" class="w-4 h-4 accent-[#003638] cursor-pointer pref-check"/></label>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- TAB: Pipeline -->
+      <div class="tab-panel hidden flex flex-col gap-space-md" id="panel-pipeline">
+        <div class="p-space-lg rounded-xl bg-surface-container-lowest border border-outline-variant/30 shadow-sm flex flex-col gap-space-md">
+          <div class="flex items-center justify-between pb-space-xs border-b border-outline-variant/20">
+            <div class="flex items-center gap-2"><span class="w-7 h-7 rounded bg-[#0D9488] text-white flex items-center justify-center font-bold text-[15px]">&#119071;</span><div><h2 class="font-headline-sm text-headline-sm text-on-surface">MusicXML Tonality Heuristic</h2><p class="font-body-sm text-body-sm text-on-surface-variant">Parsing parameters and hexachord governance.</p></div></div>
+          </div>
+          <div class="flex flex-col gap-2">
+            <label class="flex items-start gap-space-md p-space-md rounded-xl bg-surface-container-low border-2 border-[#0D9488] cursor-pointer"><input checked="" type="radio" name="key_detection" class="accent-[#0D9488] mt-1"/><div class="flex flex-col flex-1"><span class="font-body-md text-body-md font-bold text-on-surface">Automatic Cadential Inference</span><p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Deduces key and modal finalis from authentic cadence distribution and fifths density.</p></div></label>
+            <label class="flex items-start gap-space-md p-space-md rounded-xl bg-surface-container-low border border-outline-variant/30 cursor-pointer hover:bg-surface-container"><input type="radio" name="key_detection" class="accent-[#0D9488] mt-1"/><div class="flex flex-col flex-1"><span class="font-body-md text-body-md font-semibold text-on-surface">Prompt Manual Key Confirmation</span><p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Halts parser prior to syllable allocation for manual tonic assertion.</p></div></label>
+          </div>
+        </div>
+      </div>
+      <!-- TAB: Verification -->
+      <div class="tab-panel hidden flex flex-col gap-space-md" id="panel-verification">
+        <div class="p-space-lg rounded-xl bg-surface-container-lowest border border-outline-variant/30 shadow-sm flex flex-col gap-space-md">
+          <div class="flex items-center justify-between pb-space-xs border-b border-outline-variant/20">
+            <div class="flex items-center gap-2"><span class="w-7 h-7 rounded bg-[#4F46E5] text-white flex items-center justify-center font-bold text-[15px]">&#119056;</span><div><h2 class="font-headline-sm text-headline-sm text-on-surface">Polyphonic Grammar Audits</h2><p class="font-body-sm text-body-sm text-on-surface-variant">Deterministic rule engines executed against vocal staves.</p></div></div>
+          </div>
+          <div class="flex flex-col gap-2">
+            <label class="flex items-center justify-between p-space-sm rounded-lg bg-surface-container-low border-l-4 border-l-[#E11D48] border border-outline-variant/20"><div class="flex items-center gap-space-sm"><input checked="" data-pref="voice_crossings" type="checkbox" class="w-4 h-4 accent-[#E11D48] rounded pref-check"/><div class="flex flex-col"><span class="font-body-sm text-body-sm font-semibold text-on-surface">Flag Voice Crossings</span><span class="font-body-sm text-body-sm text-on-surface-variant text-[12px]">Tenor exceeding Alto or Bass exceeding Tenor range.</span></div></div><span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-[#E11D48]/15 text-[#E11D48] font-bold border border-[#E11D48]/30">Warning</span></label>
+            <label class="flex items-center justify-between p-space-sm rounded-lg bg-surface-container-low border-l-4 border-l-[#D97706] border border-outline-variant/20"><div class="flex items-center gap-space-sm"><input checked="" data-pref="meter_audit" type="checkbox" class="w-4 h-4 accent-[#D97706] rounded pref-check"/><div class="flex flex-col"><span class="font-body-sm text-body-sm font-semibold text-on-surface">Audit Tactus Meter Discrepancies</span><span class="font-body-sm text-body-sm text-on-surface-variant text-[12px]">Incomplete measure note tallies and anacrusis gaps.</span></div></div><span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-[#D97706]/15 text-[#D97706] font-bold border border-[#D97706]/30">Review</span></label>
+          </div>
+        </div>
+      </div>
+      <!-- TAB: Export -->
+      <div class="tab-panel hidden flex flex-col gap-space-md" id="panel-export">
+        <div class="p-space-lg rounded-xl bg-surface-container-lowest border border-outline-variant/30 shadow-sm flex flex-col gap-space-md">
+          <div class="flex items-center justify-between pb-space-xs border-b border-outline-variant/20">
+            <div class="flex items-center gap-2"><span class="w-7 h-7 rounded bg-[#D97706] text-white flex items-center justify-center font-bold text-[15px]">&#9833;</span><div><h2 class="font-headline-sm text-headline-sm text-on-surface">Typesetting Outputs &amp; Session</h2><p class="font-body-sm text-body-sm text-on-surface-variant">Rehearsal binders, monospaced grids, and local persistence.</p></div></div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+            <div class="p-space-md rounded-xl bg-surface-container-low border border-outline-variant/30"><span class="font-body-md text-body-md font-bold text-on-surface">Rehearsal Folio PDF</span><p class="font-body-sm text-body-sm text-on-surface-variant text-[13px] mt-1">Dual-line systems: standard staff notation aligned with Curwen sol-fa characters.</p><div class="mt-3 pt-2 border-t border-outline-variant/20 flex items-center justify-between text-[12px]"><span class="text-outline">A4 / Letter</span><span class="text-outline font-label-sm text-label-sm uppercase">Roadmap</span></div></div>
+            <div class="p-space-md rounded-xl bg-surface-container-low border border-outline-variant/30"><span class="font-body-md text-body-md font-bold text-on-surface">Tonic Sol-Fa Text Grid</span><p class="font-body-sm text-body-sm text-on-surface-variant text-[13px] mt-1">Monospaced hymn-book grid format for chorister flashcards and braille transcriptions.</p><div class="mt-3 pt-2 border-t border-outline-variant/20 flex items-center justify-between text-[12px]"><span class="text-outline">UTF-8</span></div></div>
+          </div>
+        </div>
+      </div>
+      <!-- Save Bar -->
+      <div class="p-space-md rounded-xl bg-surface-container-lowest border border-outline-variant/30 flex flex-col sm:flex-row items-center justify-between gap-space-md shadow-sm">
+        <button class="px-space-md py-2 rounded text-outline hover:text-error hover:bg-error-container/20 font-label-sm text-label-sm transition-colors" id="reset-settings" type="button">Reset to Defaults</button>
+        <div class="flex items-center gap-space-sm w-full sm:w-auto">
+          <button class="px-space-md py-2 rounded font-label-sm text-label-sm text-on-surface-variant hover:bg-surface-container-high transition-colors" id="discard-settings" type="button">Discard</button>
+          <button class="flex-1 sm:flex-none px-space-lg py-2 rounded bg-[#003638] text-white font-label-sm text-label-sm font-semibold hover:bg-primary-container transition-colors shadow-sm flex items-center justify-center gap-2" id="save-settings" type="button"><span class="material-symbols-outlined text-[16px]">save</span><span>Save Settings</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+<script src="/shell.js"></script>
+<script>
+(function () {
+  if (!requireAuth()) return;
+  buildShell("settings");
+  // Tab switching
+  $$(".tab-btn").forEach(btn => btn.addEventListener("click", () => {
+    $$(".tab-btn").forEach(b => { b.classList.remove("bg-[#003638]","text-white","shadow-sm"); b.classList.add("text-on-surface-variant"); });
+    btn.classList.add("bg-[#003638]","text-white","shadow-sm"); btn.classList.remove("text-on-surface-variant");
+    $$(".tab-panel").forEach(p => p.classList.add("hidden"));
+    $(`#panel-${btn.dataset.tab}`).classList.remove("hidden");
+  }));
+  // Load prefs
+  const prefs = JSON.parse(localStorage.getItem("solfasite-prefs") || "{}");
+  const defaultProfile = prefs.profile || "curwen_la_minor_v1";
+  const radio = $(`input[name="syllable_profile"][value="${defaultProfile}"]`);
+  if (radio) radio.checked = true;
+  $$(".pref-check").forEach(cb => { if (prefs[cb.dataset.pref] !== undefined) cb.checked = prefs[cb.dataset.pref]; });
+  // Profile radio visual shift
+  $$(".setting-radio").forEach(radio => radio.addEventListener("change", () => {
+    $$('input[name="syllable_profile"]').forEach(r => {
+      const label = r.closest("label");
+      label.classList.remove("border-2","border-[#003638]");
+      label.classList.add("border","border-outline-variant/30");
+      const check = label.querySelector("span:last-child");
+      if (r.checked) { label.classList.add("border-2","border-[#003638]"); label.classList.remove("border","border-outline-variant/30"); }
+    });
+  }));
+  // Save
+  $("#save-settings").addEventListener("click", () => {
+    const newPrefs = { profile: $('input[name="syllable_profile"]:checked')?.value || "curwen_la_minor_v1" };
+    $$(".pref-check").forEach(cb => { newPrefs[cb.dataset.pref] = cb.checked; });
+    localStorage.setItem("solfasite-prefs", JSON.stringify(newPrefs));
+    const btn = $("#save-settings"); const span = btn.querySelector("span:last-child");
+    span.textContent = "Saved"; setTimeout(() => { span.textContent = "Save Settings"; }, 2000);
+  });
+  // Reset
+  $("#reset-settings").addEventListener("click", () => { localStorage.removeItem("solfasite-prefs"); location.reload(); });
+  // Discard
+  $("#discard-settings").addEventListener("click", () => { location.reload(); });
+})();
+</script>
+</body>
+</html>

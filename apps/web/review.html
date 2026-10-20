@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+  <title>SolfaSite - Solfa Review</title>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com" rel="preconnect"/>
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&amp;display=swap" rel="stylesheet"/>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/tailwind.config.js"></script>
+</head>
+<body class="bg-surface font-body-md text-body-md text-on-surface antialiased">
+<main class="relative pt-12 min-h-screen bg-surface w-full">
+  <div class="flex flex-col w-full">
+    <!-- Top Command & Review Header -->
+    <div class="w-full bg-surface-container-low rounded-lg p-space-md shadow-sm mb-space-lg flex flex-col gap-space-md">
+      <div class="flex flex-wrap items-center justify-between gap-space-md">
+        <div class="flex flex-col gap-space-xs">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-label-sm text-label-sm text-outline uppercase tracking-wider">Project Folio</span>
+            <span class="text-outline-variant font-solfa-cell text-xs">/</span>
+            <span class="font-headline-sm text-headline-sm text-primary font-bold tracking-tight" id="rev-title">Loading…</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-space-sm">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-surface-container-highest text-on-surface font-label-sm text-label-sm" id="rev-label">Revision —</span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-teal-100/70 text-[#0f766e] font-label-sm text-label-sm font-semibold border border-[#0D9488]/20" id="rev-key">Key —</span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm" id="rev-profile">Profile —</span>
+          </div>
+        </div>
+        <!-- Header Action Cluster -->
+        <div class="flex flex-wrap items-center gap-space-sm relative">
+          <button class="flex items-center gap-1.5 bg-[#003638] text-white px-3 py-1.5 rounded font-body-sm text-body-sm font-medium hover:bg-[#1b4d4f] transition-colors shadow-sm" id="verify-btn" type="button"><span class="material-symbols-outlined text-[17px]">verified_user</span><span>Verify Checks</span></button>
+          <button class="flex items-center gap-1.5 bg-surface-container-highest text-on-surface px-3 py-1.5 rounded font-body-sm text-body-sm hover:bg-surface-dim transition-colors" id="interp-btn" type="button"><span class="material-symbols-outlined text-[17px]">sync_alt</span><span>Change Interpretation</span></button>
+          <button class="flex items-center gap-1.5 bg-surface-container-highest text-on-surface px-3 py-1.5 rounded font-body-sm text-body-sm hover:bg-surface-dim transition-colors" id="correct-btn" type="button"><span class="material-symbols-outlined text-[17px]">music_note</span><span>Correct Pitches</span></button>
+          <!-- Export Dropdown -->
+          <div class="relative inline-block text-left">
+            <button class="flex items-center gap-1 bg-surface-container-lowest text-on-surface px-3 py-1.5 rounded font-body-sm text-body-sm hover:bg-surface-container-high transition-colors shadow-sm" id="export-btn" type="button"><span class="material-symbols-outlined text-[17px]">file_download</span><span>Export</span><span class="material-symbols-outlined text-[16px] text-outline">expand_more</span></button>
+            <div class="hidden absolute right-0 mt-1 w-64 rounded-lg bg-surface-container-lowest shadow-xl p-1 z-30 flex flex-col gap-0.5 border border-outline-variant/30" id="export-menu">
+              <div class="px-3 py-1 text-label-sm font-label-sm text-outline uppercase tracking-wider">Score Exports</div>
+              <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="json" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-primary font-bold">JSON</span> Structured Sol-fa Schema</span></button>
+              <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="csv" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-secondary font-bold">CSV</span> Pitch &amp; Measure Grid</span></button>
+              <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="html" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-tertiary font-bold">HTML</span> Clean Archival Standalone</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- Primary Workspace: 70% Score Canvas | 30% Inspector -->
+    <div class="grid grid-cols-12 gap-space-lg items-start px-margin-mobile pb-space-lg">
+      <!-- LEFT: Score Canvas -->
+      <section class="col-span-12 lg:col-span-8 flex flex-col gap-space-md">
+        <!-- Canvas Toolbar -->
+        <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-wrap items-center justify-between gap-space-md">
+          <div class="flex items-center p-0.5 bg-surface-container-high rounded text-body-sm font-body-sm">
+            <button class="px-3 py-1 rounded bg-[#003638] text-white font-medium shadow-sm transition-all flex items-center gap-1.5" id="view-sheet-btn" type="button"><span class="font-solfa-cell text-xs font-bold">d&#183;r&#183;m</span><span>Sheet Sol-fa Canvas</span></button>
+            <button class="px-3 py-1 rounded text-on-surface-variant hover:text-on-surface transition-all flex items-center gap-1.5" id="view-matrix-btn" type="button"><span class="material-symbols-outlined text-[16px]">grid_on</span><span>Structured Matrix</span></button>
+          </div>
+          <div class="flex items-center gap-space-sm text-on-surface-variant font-label-sm text-label-sm" id="score-meta">
+            <span class="px-2 py-0.5 rounded bg-surface-container font-solfa-cell font-bold text-primary" id="meta-meter">—</span>
+            <span class="text-outline-variant">•</span>
+            <span id="meta-measures">Measures —</span>
+          </div>
+        </div>
+        <!-- Score Paper Surface -->
+        <div class="bg-[#fffffc] border border-[#d6d3c9] rounded-lg shadow-md p-6 sm:p-8 relative font-serif text-black select-text overflow-x-auto">
+          <div id="score-paper">
+            <div class="text-center py-space-xl text-outline font-body-sm">Loading score…</div>
+          </div>
+        </div>
+        <!-- Verification Status Bar -->
+        <div class="bg-surface-container-low rounded-lg p-space-md shadow-sm flex items-start gap-space-sm">
+          <span class="material-symbols-outlined text-primary text-[22px] shrink-0 mt-0.5" style="font-variation-settings:'FILL' 1;">verified</span>
+          <div class="flex flex-col gap-0.5">
+            <div class="flex items-center gap-2"><span class="font-body-sm text-body-sm font-semibold text-on-surface">Deterministic Verification Engine</span><span class="px-1.5 py-0.2 bg-secondary-container text-on-secondary-container font-label-sm text-label-sm text-[10px] rounded font-bold" id="verify-badge">—</span></div>
+            <p class="font-body-sm text-body-sm text-on-surface-variant" id="verify-msg">Checks run against the converted score.</p>
+          </div>
+        </div>
+      </section>
+      <!-- RIGHT: Audit Findings & Pitch Correction -->
+      <aside class="col-span-12 lg:col-span-4 flex flex-col gap-space-md">
+        <!-- Findings Panel -->
+        <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-md">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2"><span class="material-symbols-outlined text-[20px] text-primary">rule</span><span class="font-headline-sm text-headline-sm text-on-surface font-semibold">Audit Findings</span></div>
+            <span class="bg-surface-container-high text-on-surface font-solfa-cell text-xs font-bold px-2 py-0.5 rounded" id="findings-count">0 Total</span>
+          </div>
+          <div class="flex items-center p-0.5 bg-surface-container-high rounded text-label-sm font-label-sm">
+            <button class="flex-1 py-1 rounded bg-surface-container-lowest text-on-surface font-semibold shadow-xs text-center transition-all finding-tab active" data-filter="all" id="tab-all" type="button">All</button>
+            <button class="flex-1 py-1 rounded text-outline hover:text-on-surface text-center transition-all finding-tab" data-filter="error" id="tab-error" type="button">Error</button>
+            <button class="flex-1 py-1 rounded text-outline hover:text-on-surface text-center transition-all finding-tab" data-filter="warning" id="tab-warning" type="button">Warning</button>
+            <button class="flex-1 py-1 rounded text-outline hover:text-on-surface text-center transition-all finding-tab" data-filter="review" id="tab-review" type="button">Review</button>
+          </div>
+          <div class="flex flex-col gap-space-sm" id="findings-container">
+            <div class="text-center text-outline font-body-sm py-space-sm" id="findings-empty">Loading findings…</div>
+          </div>
+        </div>
+        <!-- Pitch Correction Staging Drawer -->
+        <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-md" id="correction-drawer">
+          <div class="flex items-center justify-between pb-space-xs">
+            <div class="flex items-center gap-2"><span class="material-symbols-outlined text-[18px] text-primary">edit_note</span><span class="font-label-md text-label-md font-semibold text-on-surface">Stage Pitch Corrections</span></div>
+          </div>
+          <div class="p-3 rounded-lg bg-surface-container-low flex flex-col gap-space-sm" id="correction-form-box">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5"><span class="font-label-sm text-label-sm font-bold text-primary">Target:</span><span class="font-solfa-cell text-label-sm text-on-surface" id="correction-target">Select a note</span></div>
+            </div>
+            <div class="grid grid-cols-4 gap-2">
+              <div class="flex flex-col gap-1">
+                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-step">Step</label>
+                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-step"><option value="C">C</option><option value="D">D</option><option value="E">E</option><option value="F">F</option><option value="G">G</option><option value="A">A</option><option value="B">B</option></select>
+              </div>
+              <div class="flex flex-col gap-1">
+                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-alter">Accid.</label>
+                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-alter"><option value="0">&#9838; Nat</option><option value="1">&#9839; Sharp</option><option value="-1">&#9837; Flat</option></select>
+              </div>
+              <div class="flex flex-col gap-1">
+                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-octave">Octave</label>
+                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-octave"><option value="2">2</option><option value="3">3</option><option value="4" selected>4</option><option value="5">5</option><option value="6">6</option></select>
+              </div>
+              <div class="flex flex-col gap-1">
+                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-event">Event</label>
+                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-event"></select>
+              </div>
+            </div>
+            <div class="flex items-center justify-end pt-1">
+              <button class="px-space-sm py-1.5 rounded bg-primary text-on-primary font-label-sm text-label-sm hover:bg-primary-container transition-colors shadow-sm" id="commit-correction-btn" type="button">Create Corrected Revision</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</main>
+<script src="/shell.js"></script>
+<script>
+(function () {
+  if (!requireAuth()) return;
+  buildShell("review");
+  const projectId = new URLSearchParams(window.location.search).get("project");
+  if (!projectId) { $("#score-paper").innerHTML = '<div class="text-center py-space-xl text-error">No project specified. <a class="underline" href="/library.html">Back to library</a></div>'; return; }
+  const state = { revision: null, findings: [], correctionEventId: null };
+  async function loadRevision() {
+    try {
+      const rev = await request(`/projects/${projectId}/revisions/latest`);
+      state.revision = rev; state.findings = rev.findings || [];
+      renderHeader(rev); renderScorePaper(rev); renderFindings(state.findings);
+      populateCorrectionEvents(rev); renderVerifyStatus(rev);
+    } catch (err) { $("#score-paper").innerHTML = `<div class="text-center py-space-xl text-error">${err.message}</div>`; }
+  }
+  function renderHeader(rev) {
+    $("#rev-title").textContent = rev.project_name || "Score Review";
+    $("#rev-label").textContent = `Revision ${rev.number}${rev.parent_revision ? ` (from ${rev.parent_revision})` : " (immutable)"}`;
+    $("#rev-key").textContent = `Key: ${rev.tonic || "?"} ${rev.mode || ""}`;
+    $("#rev-profile").textContent = rev.profile_id || "curwen_la_minor_v1";
+    const measures = rev.score?.measures || [];
+    $("#meta-measures").textContent = `Measures 1\u2013${measures.length}`;
+    const ts = rev.score?.time_signature;
+    $("#meta-meter").textContent = ts ? `${ts.numerator}/${ts.denominator}` : "\u2014";
+  }
+  function renderScorePaper(rev) {
+    const parts = rev.score?.parts || [];
+    const measures = rev.score?.measures || [];
+    const results = new Map((rev.conversion?.results || []).map(r => [r.event_id, r]));
+    if (!measures.length) { $("#score-paper").innerHTML = '<div class="text-center py-space-xl text-outline">No measures found.</div>'; return; }
+    const isCompound = (rev.score?.time_signature?.numerator || 4) >= 6;
+    const CHROMATIC = new Set(["de","di","ra","fe","fi","se","si","ta","le","me","ma"]);
+    const COLORS = { de:"#0D9488", di:"#0D9488", fi:"#0D9488", ra:"#4F46E5", ta:"#4F46E5", se:"#4F46E5", le:"#4F46E5", fe:"#D97706", me:"#D97706" };
+    function syl(s) {
+      if (!s) return "?";
+      const clean = s.replace(/[?',.]/g, "").toLowerCase();
+      if (CHROMATIC.has(clean)) return `<span class="font-bold" style="color:${COLORS[clean] || "#0D9488"}">${s}</span>`;
+      return s;
+    }
+    let html = '<div class="flex flex-col gap-5 text-black">';
+    html += `<div class="text-center pb-4 mb-2"><h1 class="text-2xl sm:text-3xl font-extrabold uppercase tracking-wide inline-block border-b-2 border-black pb-0.5 font-sans">${rev.project_name || "Score"}</h1></div>`;
+    html += `<div class="flex items-end justify-between mb-4 font-serif"><span class="text-[17px] font-semibold text-neutral-900">Doh = ${rev.tonic || "C"}</span><span class="text-[15px] italic text-neutral-900">${rev.profile_id || ""}</span></div>`;
+    const SZ = 4;
+    for (let s = 0; s < measures.length; s += SZ) {
+      const sys = measures.slice(s, s + SZ);
+      html += '<div class="border-[1.5px] border-black p-2 sm:p-3 relative bg-white">';
+      html += '<div class="absolute -left-3.5 top-0 bottom-0 flex items-center justify-center text-3xl font-thin select-none pointer-events-none text-black leading-none">{</div><div class="absolute -right-3.5 top-0 bottom-0 flex items-center justify-center text-3xl font-thin select-none pointer-events-none text-black leading-none">}</div>';
+      html += '<div class="grid divide-x divide-neutral-400" style="grid-template-columns:repeat(' + sys.length + ',minmax(0,1fr))">';
+      for (const m of sys) {
+        html += '<div class="px-2 flex flex-col justify-between"><div class="text-center text-xs font-sans font-bold text-neutral-600 mb-1">' + (m.number ?? "?") + '</div><div class="font-mono text-[14px] leading-5 space-y-0.5 tracking-tight whitespace-nowrap">';
+        for (const part of parts) {
+          const evs = (m.events || []).filter(e => e.part_id === part.part_id);
+          if (!evs.length) { html += '<div class="text-neutral-400">\u2014</div>'; continue; }
+          const cells = evs.map(e => e.kind === "rest" ? '<span class="text-neutral-500">:-</span>' : syl(results.get(e.event_id)?.syllable || "?"));
+          if (isCompound && cells.length >= 3) {
+            const h = Math.ceil(cells.length / 2);
+            html += '<div class="flex items-center justify-between"><span>' + cells.slice(0, h).join(" : ") + '</span><span class="text-neutral-400 font-normal">/</span><span>' + cells.slice(h).join(" : ") + '</span></div>';
+          } else { html += '<div>' + cells.join(" : ") + '</div>'; }
+        }
+        html += '</div>';
+        const lyr = ((m.events || []).filter(e => e.part_id === (parts[0]?.part_id || "")).map(e => e.lyric || "").filter(Boolean)).join(" ");
+        if (lyr) html += '<div class="mt-2 text-center font-bold text-[13px] tracking-wide font-sans">' + lyr + '</div>';
+        html += '</div>';
+      }
+      html += '</div></div>';
+    }
+    html += '</div>';
+    $("#score-paper").innerHTML = html;
+  }
+  function renderFindings(findings) {
+    const container = $("#findings-container");
+    const counts = { error: 0, warning: 0, review: 0 };
+    findings.forEach(f => { const s = f.severity || "review"; if (counts[s] !== undefined) counts[s]++; });
+    $("#findings-count").textContent = `${findings.length} Total`;
+    $("#tab-all").textContent = `All (${findings.length})`;
+    $("#tab-error").textContent = `Error (${counts.error})`;
+    $("#tab-warning").textContent = `Warning (${counts.warning})`;
+    $("#tab-review").textContent = `Review (${counts.review})`;
+    if (!findings.length) { container.innerHTML = '<div class="text-center text-outline font-body-sm py-space-sm">No deterministic findings. This does not certify OMR accuracy.</div>'; return; }
+    const BADGE = {
+      error:   '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-error-container text-error font-label-sm text-label-sm font-semibold border border-error/30"><span class="material-symbols-outlined text-[13px]">error</span>ERROR</span>',
+      warning: '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-[#D97706] font-label-sm text-label-sm font-semibold border border-amber-300"><span class="material-symbols-outlined text-[13px]">warning</span>WARNING</span>',
+      review:  '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-100 text-[#4F46E5] font-label-sm text-label-sm font-semibold border border-indigo-200"><span class="material-symbols-outlined text-[13px]">help_center</span>REVIEW</span>',
+    };
+    container.innerHTML = findings.map((f, i) => {
+      const sev = f.severity || "review";
+      return `<div class="p-3 rounded-lg bg-surface-container-low transition-all hover:bg-surface-container flex flex-col gap-2 finding-card" data-severity="${sev}" id="finding-${i}">
+        <div class="flex items-start justify-between gap-2">${BADGE[sev] || BADGE.review}<span class="font-solfa-cell text-[10px] text-outline">${f.code || ""}</span></div>
+        <div class="flex flex-col"><span class="font-body-sm text-body-sm font-semibold text-on-surface">${f.message || f.code || "Finding"}</span></div>
+      </div>`;
+    }).join("");
+  }
+  function renderVerifyStatus(rev) {
+    const hasErrors = (rev.findings || []).some(f => f.severity === "error");
+    $("#verify-badge").textContent = hasErrors ? "REVIEW" : "PASS";
+    $("#verify-badge").className = hasErrors
+      ? "px-1.5 py-0.2 bg-error-container text-error font-label-sm text-label-sm text-[10px] rounded font-bold"
+      : "px-1.5 py-0.2 bg-secondary-container text-on-secondary-container font-label-sm text-label-sm text-[10px] rounded font-bold";
+    $("#verify-msg").textContent = hasErrors
+      ? "Errors detected. Review flagged items before export."
+      : "Syntactic checks passed. Does not guarantee musical or OMR source accuracy.";
+  }
+  function populateCorrectionEvents(rev) {
+    const sel = $("#edit-event");
+    sel.replaceChildren();
+    const results = rev.conversion?.results || [];
+    const measures = rev.score?.measures || [];
+    for (const m of measures) {
+      for (const e of (m.events || [])) {
+        if (e.kind === "rest") continue;
+        const opt = document.createElement("option");
+        opt.value = e.event_id;
+        opt.textContent = `M${m.number ?? "?"} ${e.part_id} ${pitchName(e.pitch)}`;
+        opt.dataset.step = e.pitch?.step || "C";
+        opt.dataset.alter = e.pitch?.alter || 0;
+        opt.dataset.octave = e.pitch?.octave || 4;
+        sel.append(opt);
+      }
+    }
+    if (sel.options.length) sel.options[0].dispatchEvent(new Event("change"));
+  }
+  // Event: finding tabs
+  $$(".finding-tab").forEach(tab => tab.addEventListener("click", () => {
+    $$(".finding-tab").forEach(t => { t.classList.remove("bg-surface-container-lowest","text-on-surface","font-semibold","shadow-xs","active"); t.classList.add("text-outline"); });
+    tab.classList.add("bg-surface-container-lowest","text-on-surface","font-semibold","shadow-xs","active"); tab.classList.remove("text-outline");
+    const filter = tab.dataset.filter;
+    $$(".finding-card").forEach(c => { c.style.display = (filter === "all" || c.dataset.severity === filter) ? "flex" : "none"; });
+  }));
+  // Event: export dropdown
+  const exportBtn = $("#export-btn"), exportMenu = $("#export-menu");
+  exportBtn.addEventListener("click", (e) => { e.stopPropagation(); exportMenu.classList.toggle("hidden"); });
+  document.addEventListener("click", () => { if (!exportMenu.classList.contains("hidden")) exportMenu.classList.add("hidden"); });
+  $$(".export-fmt").forEach(btn => btn.addEventListener("click", async () => {
+    try { await downloadExport(projectId, btn.dataset.fmt, state.revision?.number); } catch (err) { alert(err.message); }
+  }));
+  // Event: verify button
+  $("#verify-btn").addEventListener("click", () => { loadRevision(); });
+  // Event: change interpretation
+  $("#interp-btn").addEventListener("click", async () => {
+    const tonic = prompt("Tonic (e.g. C, F#, Bb):", state.revision?.tonic || "C");
+    if (!tonic) return;
+    const mode = prompt("Mode (major/minor):", state.revision?.mode || "major");
+    if (!mode) return;
+    const profile = prompt("Sol-fa profile:", state.revision?.profile_id || "curwen_la_minor_v1");
+    if (!profile) return;
+    try {
+      const queued = await request(`/projects/${projectId}/interpretation`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tonic, mode, solfa_profile: profile }) });
+      window.location.href = `/processing.html?project=${projectId}&job=${queued.job_id}`;
+    } catch (err) { alert(err.message); }
+  });
+  // Event: event select change
+  $("#edit-event").addEventListener("change", (e) => {
+    const opt = e.currentTarget.selectedOptions[0];
+    if (!opt) return;
+    $("#edit-step").value = opt.dataset.step;
+    $("#edit-alter").value = opt.dataset.alter;
+    $("#edit-octave").value = opt.dataset.octave;
+    $("#correction-target").textContent = opt.textContent;
+  });
+  // Event: commit correction
+  $("#commit-correction-btn").addEventListener("click", async () => {
+    const eventId = $("#edit-event").value;
+    if (!eventId) { alert("Select an event first."); return; }
+    try {
+      const created = await request(`/projects/${projectId}/corrections`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ corrections: [{ event_id: eventId, step: $("#edit-step").value, alter: Number($("#edit-alter").value), octave: Number($("#edit-octave").value) }] }) });
+      alert(`Revision ${created.number} created from revision ${created.parent_revision}.`);
+      loadRevision();
+    } catch (err) { alert(err.message); }
+  });
+  // Boot
+  loadRevision();
+
+})();
+</script>
+</body>
+</html>

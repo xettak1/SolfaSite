@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+  <title>SolfaSite - Converter &amp; Staging</title>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com" rel="preconnect"/>
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&amp;display=swap" rel="stylesheet"/>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/tailwind.config.js"></script>
+</head>
+<body class="bg-surface font-body-md text-body-md text-on-surface antialiased">
+<main class="relative pt-12 min-h-screen bg-surface w-full">
+  <div class="flex flex-col w-full">
+    <div class="px-margin-desktop py-space-lg flex flex-col gap-space-lg max-w-[1540px] mx-auto w-full">
+      <!-- Breadcrumb -->
+      <div class="flex flex-wrap items-center justify-between gap-space-sm pb-space-sm">
+        <div class="flex items-center gap-space-xs font-label-sm text-label-sm text-outline">
+          <a class="hover:text-on-surface transition-colors" href="/library.html">Projects</a>
+          <span class="text-outline-variant font-solfa-cell">/</span>
+          <span class="font-solfa-cell text-on-surface-variant font-medium" id="project-name-crumb">—</span>
+          <span class="text-outline-variant font-solfa-cell">/</span>
+          <span class="text-primary font-medium">Upload</span>
+        </div>
+        <span class="font-label-sm text-label-sm text-outline flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>Workspace Engine: v2.4-choral</span>
+      </div>
+      <!-- Header -->
+      <div class="mb-space-md max-w-3xl">
+        <div class="flex items-center gap-space-sm mb-space-xs"><span class="font-solfa-cell text-label-sm uppercase tracking-widest text-secondary font-semibold">Ingestion &amp; Syllabic Mapping</span><span class="h-px w-8 bg-outline-variant"></span><span class="font-label-sm text-label-sm text-outline">Stage 01</span></div>
+        <h1 class="font-headline-lg text-headline-lg text-primary tracking-tight">MusicXML Upload &amp; Conversion Setup</h1>
+        <p class="font-body-md text-body-md text-on-surface-variant mt-1">Supply archival digital engraving data to derive synchronized Curwen vocal syllabaries and tonic anchor points.</p>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
+        <!-- LEFT: Dropzone & staged file -->
+        <div class="lg:col-span-7 flex flex-col gap-space-lg">
+          <!-- Advisory -->
+          <div class="bg-surface-container-low rounded-xl p-space-md shadow-sm flex items-start gap-space-md">
+            <div class="p-space-xs bg-surface-container rounded-lg text-secondary shrink-0"><span class="material-symbols-outlined text-[24px]">info</span></div>
+            <div class="space-y-space-xs flex-1">
+              <div class="flex items-center gap-space-xs"><span class="font-label-md text-label-md text-secondary font-semibold uppercase tracking-wider">Format Restriction Policy</span><span class="bg-surface-variant text-on-surface-variant font-label-sm text-label-sm px-1.5 py-0.5 rounded">Browser Sandbox</span></div>
+              <p class="font-body-md text-body-md text-on-surface leading-relaxed">PDF and image score conversion is not available in the web app yet. Web upload accepts <span class="font-medium text-primary">MusicXML only</span>. (PDF/OMR conversion exists exclusively in the companion local CLI pipeline).</p>
+            </div>
+          </div>
+          <!-- Dropzone -->
+          <div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm">
+            <div class="flex items-center justify-between mb-space-md">
+              <div class="flex items-center gap-space-sm"><span class="font-label-md text-label-md text-primary font-semibold uppercase tracking-wider">Score Source Ledger</span><span class="px-1.5 py-0.5 rounded text-[10px] font-solfa-cell bg-secondary-container text-on-secondary-container font-medium">DIRECT IMPORT</span></div>
+              <span class="font-label-sm text-label-sm text-outline">UTF-8 XML Tree</span>
+            </div>
+            <div class="group relative rounded-lg p-space-xl flex flex-col items-center justify-center text-center cursor-pointer transition-all bg-surface-container-low hover:bg-surface-container shadow-inner" id="dropzone-area">
+              <input accept=".xml,.musicxml,.mxl" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" id="file-input" type="file"/>
+              <div class="w-14 h-14 rounded-full bg-surface-container-lowest shadow-sm flex items-center justify-center mb-space-md group-hover:scale-105 transition-transform text-secondary"><span class="material-symbols-outlined text-[32px]">upload_file</span></div>
+              <p class="font-headline-sm text-headline-sm text-on-surface mb-1">Drop your MusicXML score here, or <span class="text-secondary font-medium underline underline-offset-4">Browse files</span></p>
+              <p class="font-label-sm text-label-sm text-outline mt-1 font-solfa-cell">.xml, .musicxml, and .mxl only (max 25 MB)</p>
+              <div class="flex items-center gap-space-md mt-space-lg pt-space-md">
+                <span class="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-1"><span class="material-symbols-outlined text-[14px] text-secondary">verified</span> Part Extraction</span>
+                <span class="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-1"><span class="material-symbols-outlined text-[14px] text-secondary">verified</span> Polyphonic Tie Resolver</span>
+                <span class="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-1"><span class="material-symbols-outlined text-[14px] text-secondary">verified</span> Timecode Matrix</span>
+              </div>
+            </div>
+            <p id="upload-error" class="mt-space-sm text-body-sm text-error font-label-sm hidden" role="alert"></p>
+          </div>
+          <!-- Staged file card -->
+          <div id="staged-file-card" class="hidden bg-surface-container-lowest rounded-xl p-space-lg shadow-sm">
+            <div class="flex items-center justify-between pb-space-sm mb-space-md">
+              <div class="flex items-center gap-space-sm"><span class="w-2 h-2 rounded-full bg-secondary"></span><span class="font-label-md text-label-md font-semibold text-primary uppercase tracking-wide">Active Ingestion Target</span></div>
+              <span class="px-2 py-0.5 rounded bg-surface-container font-solfa-cell text-label-sm text-secondary font-semibold">STAGED</span>
+            </div>
+            <div class="p-space-md rounded-lg bg-surface-container-low flex flex-col gap-space-md">
+              <div class="flex items-start justify-between gap-space-md">
+                <div class="flex items-start gap-space-md min-w-0">
+                  <div class="w-10 h-10 rounded bg-primary-container text-on-primary-container flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[24px]">library_music</span></div>
+                  <div class="flex flex-col min-w-0">
+                    <span class="font-solfa-cell text-body-md font-bold text-on-surface truncate" id="staged-filename">—</span>
+                    <div class="flex flex-wrap items-center gap-x-space-sm gap-y-1 mt-0.5 font-label-sm text-label-sm text-outline"><span id="staged-filesize">—</span><span>•</span><span class="text-secondary font-medium">Valid MusicXML</span></div>
+                  </div>
+                </div>
+                <button class="p-1.5 rounded bg-surface-container-lowest hover:bg-error-container text-on-surface-variant hover:text-error transition-colors shadow-sm" id="remove-file-btn" title="Delete file" type="button"><span class="material-symbols-outlined text-[18px]">delete_outline</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="lg:col-span-5 flex flex-col gap-space-lg">
+          <!-- Key & Mode -->
+          <div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm space-y-space-md">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-secondary text-[20px]">tune</span><h2 class="font-headline-sm text-headline-sm text-on-surface font-semibold">Key &amp; Mode Assignment</h2></div>
+            </div>
+            <div class="flex flex-col gap-space-sm" id="key-group">
+              <label class="relative flex items-start gap-space-sm p-space-md rounded-lg cursor-pointer transition-colors bg-surface-container-low hover:bg-surface-container">
+                <input checked="" class="mt-1 accent-primary shrink-0" name="key_mode" type="radio" value="infer"/>
+                <div class="flex flex-col text-left">
+                  <span class="font-label-md text-label-md font-semibold text-primary">Infer key from score</span>
+                  <p class="font-body-sm text-body-sm text-on-surface-variant mt-1 leading-relaxed">Scans fifths in signature, cadential resolutions, and initial tonic triadic densities.</p>
+                </div>
+              </label>
+              <label class="relative flex flex-col p-space-md rounded-lg cursor-pointer transition-colors bg-surface-container-low hover:bg-surface-container">
+                <div class="flex items-start gap-space-sm">
+                  <input class="mt-1 accent-primary shrink-0" name="key_mode" type="radio" value="manual"/>
+                  <div class="flex flex-col">
+                    <span class="font-label-md text-label-md font-semibold text-on-surface">Set key manually</span>
+                    <span class="font-body-sm text-body-sm text-on-surface-variant">Override score header for modal chants or unmeasured hymns.</span>
+                  </div>
+                </div>
+                <div class="mt-space-md pt-space-md flex flex-col gap-space-sm transition-opacity opacity-50 pointer-events-none" id="manual-controls">
+                  <div class="flex flex-col gap-1">
+                    <span class="font-label-sm text-label-sm text-outline uppercase font-semibold">Tonic</span>
+                    <div class="grid grid-cols-7 gap-1" id="tonic-btns">
+                      <button class="tonic-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="C" type="button">C</button>
+                      <button class="tonic-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="D" type="button">D</button>
+                      <button class="tonic-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="E" type="button">E</button>
+                      <button class="tonic-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="F" type="button">F</button>
+                      <button class="tonic-btn active py-1.5 rounded font-solfa-cell text-label-md font-bold bg-primary text-on-primary shadow-sm" data-val="G" type="button">G</button>
+                      <button class="tonic-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="A" type="button">A</button>
+                      <button class="tonic-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="B" type="button">B</button>
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-space-sm">
+                    <div class="flex flex-col gap-1">
+                      <span class="font-label-sm text-label-sm text-outline uppercase font-semibold">Accidental</span>
+                      <div class="grid grid-cols-3 gap-1" id="acc-btns">
+                        <button class="acc-btn py-1 rounded font-solfa-cell text-label-sm bg-surface-container-lowest text-on-surface hover:bg-surface-container-high" data-val="b" type="button">&#9837; Flat</button>
+                        <button class="acc-btn active py-1 rounded font-solfa-cell text-label-sm bg-primary text-on-primary font-bold shadow-sm" data-val="" type="button">&#9838; Nat</button>
+                        <button class="acc-btn py-1 rounded font-solfa-cell text-label-sm bg-surface-container-lowest text-on-surface hover:bg-surface-container-high" data-val="#" type="button">&#9839; Shp</button>
+                      </div>
+                    </div>
+                    <div class="flex flex-col gap-1">
+                      <span class="font-label-sm text-label-sm text-outline uppercase font-semibold">Mode</span>
+                      <select class="w-full py-1.5 px-space-xs rounded bg-surface-container-lowest text-on-surface font-solfa-cell text-label-sm focus:outline-none focus:ring-1 focus:ring-primary" id="mode-select">
+                        <option value="major">Major (Ionian)</option>
+                        <option value="minor">Minor (Aeolian)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </label>
+            </div>
+          </div>
+          <!-- Syllable Profile -->
+          <div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm space-y-space-md">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-secondary text-[20px]">spellcheck</span><h2 class="font-headline-sm text-headline-sm text-on-surface font-semibold">Sol-Fa Syllable Profile</h2></div>
+            </div>
+            <div class="flex flex-col gap-space-sm" id="profile-group">
+              <label class="flex flex-col p-space-md rounded-lg bg-surface-container-low cursor-pointer transition-all hover:bg-surface-variant/60">
+                <div class="flex items-start gap-space-sm">
+                  <input checked="" class="mt-1 h-4 w-4 text-primary accent-primary cursor-pointer" name="solfa_profile" type="radio" value="curwen_la_minor_v1"/>
+                  <div class="flex-1 space-y-space-xs">
+                    <div class="flex items-center justify-between">
+                      <span class="font-label-lg text-label-lg font-semibold text-on-surface">Curwen Movable-Do (La-based minor)</span>
+                      <span class="font-label-sm text-label-sm bg-secondary-container text-on-secondary-container px-2 py-0.5 rounded font-medium">Recommended</span>
+                    </div>
+                    <p class="font-body-sm text-body-sm text-on-surface-variant">Tonic <strong class="text-primary font-mono">d</strong> in major keys, tonic <strong class="text-primary font-mono">l</strong> in relative minor. Canonical British choral sol-fa notation.</p>
+                  </div>
+                </div>
+              </label>
+              <label class="flex flex-col p-space-md rounded-lg bg-surface-container-lowest hover:bg-surface-container cursor-pointer transition-all">
+                <div class="flex items-start gap-space-sm">
+                  <input class="mt-1 h-4 w-4 text-primary accent-primary cursor-pointer" name="solfa_profile" type="radio" value="movable_do_doh_minor_v1"/>
+                  <div class="flex-1 space-y-space-xs">
+                    <span class="font-label-lg text-label-lg font-semibold text-on-surface">Movable-Do (Doh-based minor)</span>
+                    <p class="font-body-sm text-body-sm text-on-surface-variant">Tonic remains <strong class="text-primary font-mono">d</strong> in both major and parallel minor, utilizing lowered scale degrees (<span class="font-mono">me, le, te</span>).</p>
+                  </div>
+                </div>
+              </label>
+            </div>
+          </div>
+          <!-- Convert Button -->
+          <div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
+            <button class="w-full py-3.5 px-space-lg rounded-lg bg-primary hover:bg-secondary text-on-primary font-headline-sm text-headline-sm transition-all shadow-md flex items-center justify-center gap-space-sm group active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed" id="convert-btn" disabled type="button">
+              <span class="material-symbols-outlined text-[24px] group-hover:rotate-12 transition-transform">auto_stories</span>
+              <span>Convert to Sol-Fa</span>
+              <span class="material-symbols-outlined text-[20px] ml-auto">arrow_forward</span>
+            </button>
+            <div class="flex items-start gap-space-xs px-space-xs text-outline font-label-sm text-label-sm">
+              <span class="material-symbols-outlined text-[16px] text-secondary mt-0.5 shrink-0">lock</span>
+              <span class="leading-relaxed">Validates vocal staves against Curwen choral grammar. Produces immutable Revision 1.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+<script src="/shell.js"></script>
+<script>
+(function () {
+  if (!requireAuth()) return;
+  buildShell("converter");
+  const projectId = new URLSearchParams(window.location.search).get("project");
+  let uploadedFile = null;
+  const fileInput = $("#file-input"), dropzone = $("#dropzone-area");
+  const stagedCard = $("#staged-file-card"), uploadError = $("#upload-error");
+  const convertBtn = $("#convert-btn");
+  if (!projectId) { $("#project-name-crumb").textContent = "No project"; return; }
+  request(`/projects/${projectId}`).then(p => { $("#project-name-crumb").textContent = p.name; }).catch(() => {});
+  function syncManual() {
+    const manual = $('input[name="key_mode"][value="manual"]').checked;
+    $("#manual-controls").classList.toggle("opacity-50", !manual);
+    $("#manual-controls").classList.toggle("pointer-events-none", !manual);
+  }
+  $$('input[name="key_mode"]').forEach(r => r.addEventListener("change", syncManual));
+  $$(".tonic-btn").forEach(b => b.addEventListener("click", () => {
+    $$(".tonic-btn").forEach(x => { x.classList.remove("active","bg-primary","text-on-primary","shadow-sm"); x.classList.add("bg-surface-container-lowest","text-on-surface-variant"); });
+    b.classList.add("active","bg-primary","text-on-primary","shadow-sm"); b.classList.remove("bg-surface-container-lowest","text-on-surface-variant");
+  }));
+  $$(".acc-btn").forEach(b => b.addEventListener("click", () => {
+    $$(".acc-btn").forEach(x => { x.classList.remove("active","bg-primary","text-on-primary","shadow-sm","font-bold"); x.classList.add("bg-surface-container-lowest","text-on-surface"); });
+    b.classList.add("active","bg-primary","text-on-primary","shadow-sm","font-bold"); b.classList.remove("bg-surface-container-lowest","text-on-surface");
+  }));
+  ["dragenter","dragover"].forEach(ev => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add("bg-secondary-container/30"); }));
+  ["dragleave","drop"].forEach(ev => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove("bg-secondary-container/30"); }));
+  fileInput.addEventListener("change", () => { if (fileInput.files[0]) uploadFile(fileInput.files[0]); });
+  async function uploadFile(file) {
+    uploadError.classList.add("hidden");
+    const fd = new FormData(); fd.append("file", file);
+    try {
+      const result = await request(`/projects/${projectId}/uploads`, { method: "POST", body: fd });
+      uploadedFile = result;
+      $("#staged-filename").textContent = file.name;
+      $("#staged-filesize").textContent = fmtBytes(file.size);
+      stagedCard.classList.remove("hidden");
+      convertBtn.disabled = false;
+    } catch (err) { uploadError.textContent = err.message; uploadError.classList.remove("hidden"); }
+  }
+  $("#remove-file-btn").addEventListener("click", () => { uploadedFile = null; stagedCard.classList.add("hidden"); convertBtn.disabled = true; fileInput.value = ""; });
+  convertBtn.addEventListener("click", async () => {
+    convertBtn.disabled = true;
+    const label = convertBtn.querySelector("span:nth-child(2)");
+    label.textContent = "Transcribing Score…";
+    try {
+      const infer = $('input[name="key_mode"][value="infer"]').checked;
+      const tonic = infer ? "C" : $(".tonic-btn.active")?.dataset.val || "C";
+      const acc = infer ? "" : $(".acc-btn.active")?.dataset.val || "";
+      const mode = $("#mode-select").value;
+      const profile = $('input[name="solfa_profile"]:checked')?.value || "curwen_la_minor_v1";
+      const queued = await request(`/projects/${projectId}/interpretation`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tonic: `${tonic}${acc}`, mode, solfa_profile: profile }) });
+      window.location.href = `/processing.html?project=${projectId}&job=${queued.job_id}`;
+    } catch (err) { uploadError.textContent = err.message; uploadError.classList.remove("hidden"); convertBtn.disabled = false; label.textContent = "Convert to Sol-Fa"; }
+  });
+})();
+</script>
+</body>
+</html>

@@ -12,24 +12,45 @@ WORKDIR /app
 
 # Audiveris' official Linux package includes its supported Java runtime. Keep
 # the version pinned so a rebuild does not silently change OMR behavior.
-RUN apt-get -o Acquire::Retries=10 update \
-    && apt-get install --yes -o Acquire::Retries=10 --no-install-recommends ca-certificates curl libgtk-3-0t64 python3.12 python3.12-venv tesseract-ocr \
-    && curl --fail --location --retry 3 \
-       "https://github.com/Audiveris/audiveris/releases/download/${AUDIVERIS_VERSION}/Audiveris-${AUDIVERIS_VERSION}-ubuntu24.04-x86_64.deb" \
-       --output /tmp/audiveris.deb \
-    && mkdir -p /root/.local/share/applications /usr/local/share/applications \
-       /usr/share/applications /usr/share/desktop-directories /etc/xdg/menus/applications-merged \
-       /usr/share/mime/packages /usr/local/share/mime/packages /usr/share/mime \
-       /usr/share/icons/hicolor/16x16/apps /usr/share/icons/hicolor/32x32/apps \
-       /usr/share/icons/hicolor/48x48/apps /usr/share/icons/hicolor/64x64/apps \
-       /usr/share/icons/hicolor/128x128/apps /usr/share/icons/hicolor/256x256/apps \
-    && apt-get install --yes --no-install-recommends /tmp/audiveris.deb \
-    && rm -f /tmp/audiveris.deb \
-    && rm -rf /var/lib/apt/lists/*
+# The outer retry loop is deliberate: this network drops DNS/connections to the
+# Ubuntu mirrors intermittently, and fully downloaded .debs stay in apt's cache
+# between attempts, so each retry resumes rather than restarting from zero.
+# Kept in its own layer so one failed later step does not discard the apt work.
+RUN set -eux; \
+    n=0; until apt-get -o Acquire::Retries=10 update \
+         && apt-get install --yes -o Acquire::Retries=10 --no-install-recommends \
+            ca-certificates curl libgtk-3-0t64 python3.12 python3.12-venv tesseract-ocr; do \
+        n=$((n + 1)); \
+        if [ "$n" -ge 8 ]; then \
+            echo 'apt install failed after repeated attempts' >&2; exit 100; \
+        fi; \
+        echo "apt attempt $n failed; resuming" >&2; sleep 30; \
+    done
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.0 /uv /uvx /usr/local/bin/
 
+# .build-cache/ (gitignored) carries the pinned Audiveris .deb fetched on the
+# host when the build network is unreliable; clean checkouts (CI) fall back to
+# a direct curl download.
 COPY . /app
+RUN set -eux; \
+    if [ -f "/app/.build-cache/Audiveris-${AUDIVERIS_VERSION}-ubuntu24.04-x86_64.deb" ]; then \
+        cp "/app/.build-cache/Audiveris-${AUDIVERIS_VERSION}-ubuntu24.04-x86_64.deb" /tmp/audiveris.deb; \
+    else \
+        curl --fail --location --retry 10 --retry-delay 10 \
+            "https://github.com/Audiveris/audiveris/releases/download/${AUDIVERIS_VERSION}/Audiveris-${AUDIVERIS_VERSION}-ubuntu24.04-x86_64.deb" \
+            --output /tmp/audiveris.deb; \
+    fi; \
+    mkdir -p /root/.local/share/applications /usr/local/share/applications \
+        /usr/share/applications /usr/share/desktop-directories /etc/xdg/menus/applications-merged \
+        /usr/share/mime/packages /usr/local/share/mime/packages /usr/share/mime \
+        /usr/share/icons/hicolor/16x16/apps /usr/share/icons/hicolor/32x32/apps \
+        /usr/share/icons/hicolor/48x48/apps /usr/share/icons/hicolor/64x64/apps \
+        /usr/share/icons/hicolor/128x128/apps /usr/share/icons/hicolor/256x256/apps; \
+    apt-get install --yes --no-install-recommends /tmp/audiveris.deb; \
+    rm -rf /tmp/audiveris.deb /app/.build-cache; \
+    rm -rf /var/lib/apt/lists/*
+
 RUN uv sync --frozen --no-dev --no-install-project \
     && mkdir -p /app/data/uploads /app/.config/AudiverisLtd/audiveris \
     && chown -R 10001:0 /app

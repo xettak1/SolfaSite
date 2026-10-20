@@ -31,3 +31,6 @@ Thumbs.db
 *.local.json
 SOLFASITE_MASTER_AGENT_SCRIPT.md
 *.pdf
+
+# Docker build dependency cache (Audiveris .deb fetched on the host)
+.build-cache/
