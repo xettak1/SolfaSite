@@ -34,9 +34,10 @@
           <label class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider" for="signin-email">Email</label>
           <input class="px-space-sm py-2 rounded-lg bg-surface-container-low font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary" id="signin-email" name="email" type="email" autocomplete="email" placeholder="name@example.com" required />
         </div>
-        <div class="flex flex-col gap-1">
+<div class="flex flex-col gap-1 relative">
           <label class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider" for="signin-password">Password</label>
-          <input class="px-space-sm py-2 rounded-lg bg-surface-container-low font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary" id="signin-password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required />
+          <input class="px-space-sm py-2 rounded-lg bg-surface-container-low font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary pr-10" id="signin-password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required />
+            <button type="button" class="absolute right-2 top-2 bg-surface-container-low hover:bg-surface-container-high rounded px-2 py-1 text-xs font-label-sm text-label-sm text-outline-variant transition-colors" data-toggle-password="signin-password" aria-label="Show password">Show</button>
         </div>
         <p id="auth-error" class="text-body-sm text-error font-label-sm hidden" role="alert"></p>
         <button id="auth-submit" class="w-full py-2.5 rounded-lg bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-primary-container transition-colors shadow-sm flex items-center justify-center gap-space-xs" type="submit">
@@ -47,10 +48,11 @@
         <div class="flex flex-col gap-1">
           <label class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider" for="register-email">Email</label>
           <input class="px-space-sm py-2 rounded-lg bg-surface-container-low font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary" id="register-email" name="email" type="email" autocomplete="email" placeholder="name@example.com" required />
-        </div>
+        <div class="flex flex-col gap-1 relative">
         <div class="flex flex-col gap-1">
           <label class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider" for="register-password">New password</label>
-          <input class="px-space-sm py-2 rounded-lg bg-surface-container-low font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary" id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required />
+          <input class="px-space-sm py-2 rounded-lg bg-surface-container-low font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary pr-10" id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required />
+              <button type="button" class="absolute right-2 top-2 bg-surface-container-low hover:bg-surface-container-high rounded px-2 py-1 text-xs font-label-sm text-label-sm text-outline-variant transition-colors" data-toggle-password="register-password" aria-label="Show password">Show</button>
         </div>
         <p id="register-error" class="text-body-sm text-error font-label-sm hidden" role="alert"></p>
         <button id="register-submit" class="w-full py-2.5 rounded-lg bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-primary-container transition-colors shadow-sm flex items-center justify-center gap-space-xs" type="submit">
@@ -90,6 +92,7 @@
     finally { button.disabled = false; }
   }
   authForm.addEventListener("submit", (e) => { e.preventDefault(); doAuth("/auth/token", authForm, authError, authSubmit); });
+  $$("[data-toggle-password]").forEach(btn => { btn.addEventListener("click", () => { const input = $(`#${btn.dataset.togglePassword}`); const showing = input.type === "text"; input.type = showing ? "password" : "text"; btn.textContent = showing ? "Show" : "Hide"; }); });
   registerForm.addEventListener("submit", (e) => { e.preventDefault(); doAuth("/auth/register", registerForm, registerError, registerSubmit); });
 })();
 </script>

@@ -39,7 +39,7 @@
           <div class="bg-surface-container-low rounded-xl p-space-md shadow-sm flex items-start gap-space-md">
             <div class="p-space-xs bg-surface-container rounded-lg text-secondary shrink-0"><span class="material-symbols-outlined text-[24px]">info</span></div>
             <div class="space-y-space-xs flex-1">
-              <div class="flex items-center gap-space-xs"><span class="font-label-md text-label-md text-secondary font-semibold uppercase tracking-wider">Format Restriction Policy</span><span class="bg-surface-variant text-on-surface-variant font-label-sm text-label-sm px-1.5 py-0.5 rounded">Browser Sandbox</span></div>
+              <p class="font-body-md text-body-md text-on-surface leading-relaxed">Web upload accepts <span class="font-medium text-primary">MusicXML, PDF, and scanned score images</span>. PDF and image files are processed through OMR and converted to MusicXML before syllabic mapping.</p>
               <p class="font-body-md text-body-md text-on-surface leading-relaxed">PDF and image score conversion is not available in the web app yet. Web upload accepts <span class="font-medium text-primary">MusicXML only</span>. (PDF/OMR conversion exists exclusively in the companion local CLI pipeline).</p>
             </div>
           </div>
@@ -50,7 +50,7 @@
               <span class="font-label-sm text-label-sm text-outline">UTF-8 XML Tree</span>
             </div>
             <div class="group relative rounded-lg p-space-xl flex flex-col items-center justify-center text-center cursor-pointer transition-all bg-surface-container-low hover:bg-surface-container shadow-inner" id="dropzone-area">
-              <input accept=".xml,.musicxml,.mxl" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" id="file-input" type="file"/>
+              <input accept=".xml,.musicxml,.mxl,.pdf,.png,.jpg,.jpeg,.tiff,.tif" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" id="file-input" type="file"/>
               <div class="w-14 h-14 rounded-full bg-surface-container-lowest shadow-sm flex items-center justify-center mb-space-md group-hover:scale-105 transition-transform text-secondary"><span class="material-symbols-outlined text-[32px]">upload_file</span></div>
               <p class="font-headline-sm text-headline-sm text-on-surface mb-1">Drop your MusicXML score here, or <span class="text-secondary font-medium underline underline-offset-4">Browse files</span></p>
               <p class="font-label-sm text-label-sm text-outline mt-1 font-solfa-cell">.xml, .musicxml, and .mxl only (max 25 MB)</p>
