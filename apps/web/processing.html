@@ -132,7 +132,7 @@
   logLine("INFO", "Polling job status…");
   async function poll() {
     try {
-      const job = await request(`/projects/${projectId}/jobs/${jobId}`);
+      const job = await request(`/jobs/${jobId}`);
       const pct = Math.round((job.progress || 0) * 100);
       $("#progress-fill").style.width = `${pct}%`;
       $("#top-bar-fill").style.width = `${pct}%`;
