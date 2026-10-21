@@ -84,12 +84,12 @@
     try {
       const data = Object.fromEntries(new FormData(form));
       const result = await request(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-      setToken(result.token); sessionStorage.setItem("solfasite-user", data.email);
+      setToken(result.access_token); sessionStorage.setItem("solfasite-user", data.email);
       window.location.href = "/library.html";
     } catch (err) { errorEl.textContent = err.message; errorEl.classList.remove("hidden"); }
     finally { button.disabled = false; }
   }
-  authForm.addEventListener("submit", (e) => { e.preventDefault(); doAuth("/auth/login", authForm, authError, authSubmit); });
+  authForm.addEventListener("submit", (e) => { e.preventDefault(); doAuth("/auth/token", authForm, authError, authSubmit); });
   registerForm.addEventListener("submit", (e) => { e.preventDefault(); doAuth("/auth/register", registerForm, registerError, registerSubmit); });
 })();
 </script>
