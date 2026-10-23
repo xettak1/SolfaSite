@@ -42,6 +42,7 @@
               <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="json" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-primary font-bold">JSON</span> Structured Sol-fa Schema</span></button>
               <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="csv" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-secondary font-bold">CSV</span> Pitch &amp; Measure Grid</span></button>
               <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="html" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-tertiary font-bold">HTML</span> Clean Archival Standalone</span></button>
+              <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="pdf" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-tertiary font-bold">PDF</span> Staff Notation Vector</span></button>
             </div>
           </div>
         </div>
@@ -123,14 +124,144 @@
                 <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-event"></select>
               </div>
             </div>
-            <div class="flex items-center justify-end pt-1">
-              <button class="px-space-sm py-1.5 rounded bg-primary text-on-primary font-label-sm text-label-sm hover:bg-primary-container transition-colors shadow-sm" id="commit-correction-btn" type="button">Create Corrected Revision</button>
+            <div class="grid grid-cols-4 gap-2">
+              <div class="flex flex-col gap-1">
+                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-duration">Duration</label>
+                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-duration">
+                  <option value="">— unchanged —</option>
+                  <option value="4">Whole</option>
+                  <option value="2">Half</option>
+                  <option value="3">Dotted half</option>
+                  <option value="1">Quarter</option>
+                  <option value="3/2">Dotted quarter</option>
+                  <option value="1/2">Eighth</option>
+                  <option value="3/4">Dotted eighth</option>
+                  <option value="1/4">Sixteenth</option>
+                </select>
+              </div>
+              <div class="flex flex-col gap-1">
+                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-kind">Kind</label>
+                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-kind">
+                  <option value="note">Note</option>
+                  <option value="rest">Rest</option>
+                </select>
+              </div>
+              <div class="flex flex-col gap-1" id="onset-box">
+                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-onset">Onset (quarters)</label>
+                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-onset"></select>
+              </div>
+              <div class="flex flex-col gap-1 hidden" id="part-box">
+                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-part">Part</label>
+                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-part"></select>
+              </div>
+            </div>
+            <div class="flex items-center justify-between pt-1">
+              <button class="px-space-sm py-1.5 rounded border border-error/40 text-error bg-surface-container-lowest hover:bg-error-container/40 font-label-sm text-label-sm transition-colors shadow-sm hidden" id="delete-event-btn" type="button">Delete note</button>
+              <button class="px-space-sm py-1.5 rounded bg-primary text-on-primary font-label-sm text-label-sm hover:bg-primary-container transition-colors shadow-sm" id="commit-correction-btn" type="button">Apply changes</button>
             </div>
           </div>
         </div>
       </aside>
     </div>
   </div>
+      <!-- Solfa-to-Staff Conversion Panel -->
+      <div class="mt-space-lg p-space-md rounded-lg border border-outline-variant/30 bg-surface-container-low shadow-sm">
+        <div class="flex items-center justify-between mb-space-md">
+          <h3 class="font-headline-sm text-headline-sm text-primary font-semibold">Convert Sol-fa to Staff Notation</h3>
+          <span class="font-label-xs text-outline-variant uppercase tracking-wider">Reverse Conversion</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+          <div class="flex flex-col gap-space-sm">
+            <label class="font-label-sm text-label-sm text-on-surface">Sol-fa Text (SATB grid)</label>
+            <textarea id="solfa-input" rows="6" class="w-full bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm font-mono text-on-surface resize-y focus:border-primary focus:ring-1 focus:ring-primary/50" placeholder="d:m:s:l: | s:f:m:r: | ..."></textarea>
+            <div class="flex gap-space-sm text-xs">
+              <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="st-key-mode" value="auto" checked class="rounded text-primary focus:ring-primary"> Auto-detect</label>
+              <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="st-key-mode" value="manual" class="rounded text-outline focus:ring-outline"> Manual</label>
+            </div>
+            <div class="flex gap-space-sm" id="st-manual-key" style="display:none;">
+              <select id="st-tonic" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50">
+                <option value="C">C</option><option value="D">D</option><option value="E">E</option><option value="F">F</option><option value="G">G</option><option value="A">A</option><option value="B">B</option>
+              </select>
+              <select id="st-mode" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50">
+                <option value="major">major</option><option value="minor">minor</option>
+              </select>
+            </div>
+            <select id="st-profile" class="w-full bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50">
+              <option value="curwen_la_minor_v1">Curwen La-Minor</option>
+              <option value="movable_do_doh_minor_v1">Movable Do Doh-Minor</option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-space-sm justify-end">
+            <button id="convert-to-staff-btn" class="w-full bg-primary text-on-primary px-4 py-2 rounded font-body-sm font-medium hover:bg-primary/90 transition-colors shadow-sm" type="button">
+              <span class="material-symbols-outlined text-[17px]">music_off</span> Convert to Staff
+            </button>
+            <div id="st-result" class="hidden mt-space-sm p-space-sm rounded bg-surface-container-low border border-outline-variant/30">
+              <div class="flex items-center justify-between mb-space-sm">
+                <span class="font-label-sm text-label-sm text-outline uppercase">Generated Outputs</span>
+                <span id="st-key-display" class="font-label-xs text-outline-variant">Key: —</span>
+              </div>
+              <div class="flex gap-space-sm">
+                <a id="st-download-musicxml" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container transition-colors text-center" target="_blank" rel="noopener">
+                  <span class="material-symbols-outlined text-[15px]">description</span> MusicXML
+                </a>
+                <a id="st-download-pdf" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container transition-colors text-center" target="_blank" rel="noopener">
+                  <span class="material-symbols-outlined text-[15px]">picture_as_pdf</span> Staff PDF
+                </a>
+              </div>
+              <div id="st-findings" class="mt-space-sm text-xs text-outline text-on-surface-variant"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- Solfa-to-Staff Conversion Panel -->
+      <div class="mt-space-lg p-space-md rounded-lg border border-outline-variant/30 bg-surface-container-low shadow-sm">
+        <div class="flex items-center justify-between mb-space-md">
+          <h3 class="font-headline-sm text-headline-sm text-primary font-semibold">Convert Sol-fa to Staff Notation</h3>
+          <span class="font-label-xs text-outline-variant uppercase tracking-wider">Reverse Conversion</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+          <div class="flex flex-col gap-space-sm">
+            <label class="font-label-sm text-label-sm text-on-surface">Sol-fa Text (SATB grid)</label>
+            <textarea id="solfa-input" rows="6" class="w-full bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm font-mono text-on-surface resize-y focus:border-primary focus:ring-1 focus:ring-primary/50" placeholder="d:m:s:l: | s:f:m:r: | ..."></textarea>
+            <div class="flex gap-space-sm text-xs">
+              <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="st-key-mode" value="auto" checked class="rounded text-primary focus:ring-primary"> Auto-detect</label>
+              <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="st-key-mode" value="manual" class="rounded text-outline focus:ring-outline"> Manual</label>
+            </div>
+            <div class="flex gap-space-sm" id="st-manual-key" style="display:none;">
+              <select id="st-tonic" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50">
+                <option value="C">C</option><option value="D">D</option><option value="E">E</option><option value="F">F</option><option value="G">G</option><option value="A">A</option><option value="B">B</option>
+              </select>
+              <select id="st-mode" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50">
+                <option value="major">major</option><option value="minor">minor</option>
+              </select>
+            </div>
+            <select id="st-profile" class="w-full bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50">
+              <option value="curwen_la_minor_v1">Curwen La-Minor</option>
+              <option value="movable_do_doh_minor_v1">Movable Do Doh-Minor</option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-space-sm justify-end">
+            <button id="convert-to-staff-btn" class="w-full bg-primary text-on-primary px-4 py-2 rounded font-body-sm font-medium hover:bg-primary/90 transition-colors shadow-sm" type="button">
+              <span class="material-symbols-outlined text-[17px]">music_off</span> Convert to Staff
+            </button>
+            <div id="st-result" class="hidden mt-space-sm p-space-sm rounded bg-surface-container-low border border-outline-variant/30">
+              <div class="flex items-center justify-between mb-space-sm">
+                <span class="font-label-sm text-label-sm text-outline uppercase">Generated Outputs</span>
+                <span id="st-key-display" class="font-label-xs text-outline-variant">Key: —</span>
+              </div>
+              <div class="flex gap-space-sm">
+                <a id="st-download-musicxml" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container transition-colors text-center" target="_blank" rel="noopener">
+                  <span class="material-symbols-outlined text-[15px]">description</span> MusicXML
+                </a>
+                <a id="st-download-pdf" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container transition-colors text-center" target="_blank" rel="noopener">
+                  <span class="material-symbols-outlined text-[15px]">picture_as_pdf</span> Staff PDF
+                </a>
+              </div>
+              <div id="st-findings" class="mt-space-sm text-xs text-outline text-on-surface-variant"></div>
+            </div>
+          </div>
+        </div>
+      </div>
 </main>
 <script src="/shell.js"></script>
 <script>
@@ -139,10 +270,15 @@
   buildShell("review");
   const projectId = new URLSearchParams(window.location.search).get("project");
   if (!projectId) { $("#score-paper").innerHTML = '<div class="text-center py-space-xl text-error">No project specified. <a class="underline" href="/library.html">Back to library</a></div>'; return; }
-  const state = { revision: null, findings: [], correctionEventId: null };
+  const state = { revision: null, findings: [], correctionEventId: null, mode: "edit", addMeasure: null, baseline: null };
+  // Exact-rational helpers (the API stores onsets/durations as "p/q" strings).
+  const toFrac = (s) => { const [n, d = "1"] = String(s).split("/"); return { n: Number(n), d: Number(d) }; };
+  const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
+  const fracStr = (f) => { const g = gcd(f.n, f.d) || 1; const n = f.n / g, d = f.d / g; return d === 1 ? String(n) : `${n}/${d}`; };
+  const fracSub = (a, b) => { const A = toFrac(a), B = toFrac(b); return fracStr({ n: A.n * B.d - B.n * A.d, d: A.d * B.d }); };
   async function loadRevision() {
     try {
-      const rev = await request(`/projects/${projectId}/revisions/latest`);
+      const rev = await request(`/projects/${projectId}/solfa`);
       state.revision = rev; state.findings = rev.findings || [];
       renderHeader(rev); renderScorePaper(rev); renderFindings(state.findings);
       populateCorrectionEvents(rev); renderVerifyStatus(rev);
@@ -155,7 +291,7 @@
     $("#rev-profile").textContent = rev.profile_id || "curwen_la_minor_v1";
     const measures = rev.score?.measures || [];
     $("#meta-measures").textContent = `Measures 1\u2013${measures.length}`;
-    const ts = rev.score?.time_signature;
+    const ts = measures.map(m => m.time_signature).find(Boolean);
     $("#meta-meter").textContent = ts ? `${ts.numerator}/${ts.denominator}` : "\u2014";
   }
   function renderScorePaper(rev) {
@@ -163,14 +299,22 @@
     const measures = rev.score?.measures || [];
     const results = new Map((rev.conversion?.results || []).map(r => [r.event_id, r]));
     if (!measures.length) { $("#score-paper").innerHTML = '<div class="text-center py-space-xl text-outline">No measures found.</div>'; return; }
-    const isCompound = (rev.score?.time_signature?.numerator || 4) >= 6;
+    // The time signature lives on each measure, not on the score root.
+    const ts = measures.map(m => m.time_signature).find(Boolean) || null;
+    const isCompound = (ts?.numerator || 4) >= 6;
     const CHROMATIC = new Set(["de","di","ra","fe","fi","se","si","ta","le","me","ma"]);
     const COLORS = { de:"#0D9488", di:"#0D9488", fi:"#0D9488", ra:"#4F46E5", ta:"#4F46E5", se:"#4F46E5", le:"#4F46E5", fe:"#D97706", me:"#D97706" };
-    function syl(s) {
-      if (!s) return "?";
-      const clean = s.replace(/[?',.]/g, "").toLowerCase();
-      if (CHROMATIC.has(clean)) return `<span class="font-bold" style="color:${COLORS[clean] || "#0D9488"}">${s}</span>`;
-      return s;
+    function syl(r) {
+      if (!r) return "?";
+      // Prefer the syllable ("do", "me"); fall back to the letter for results
+      // that carry no syllable. The octave marker is appended as the engine
+      // renders it (e.g. "d" + "," for the octave below the reference).
+      const text = r.syllable || r.letter;
+      if (!text) return "?";
+      const marked = `${text}${r.octave_marker || ""}`;
+      const clean = text.replace(/[?',.]/g, "").toLowerCase();
+      if (CHROMATIC.has(clean)) return `<span class="font-bold" style="color:${COLORS[clean] || "#0D9488"}">${marked}</span>`;
+      return marked;
     }
     let html = '<div class="flex flex-col gap-5 text-black">';
     html += `<div class="text-center pb-4 mb-2"><h1 class="text-2xl sm:text-3xl font-extrabold uppercase tracking-wide inline-block border-b-2 border-black pb-0.5 font-sans">${rev.project_name || "Score"}</h1></div>`;
@@ -182,11 +326,18 @@
       html += '<div class="absolute -left-3.5 top-0 bottom-0 flex items-center justify-center text-3xl font-thin select-none pointer-events-none text-black leading-none">{</div><div class="absolute -right-3.5 top-0 bottom-0 flex items-center justify-center text-3xl font-thin select-none pointer-events-none text-black leading-none">}</div>';
       html += '<div class="grid divide-x divide-neutral-400" style="grid-template-columns:repeat(' + sys.length + ',minmax(0,1fr))">';
       for (const m of sys) {
-        html += '<div class="px-2 flex flex-col justify-between"><div class="text-center text-xs font-sans font-bold text-neutral-600 mb-1">' + (m.number ?? "?") + '</div><div class="font-mono text-[14px] leading-5 space-y-0.5 tracking-tight whitespace-nowrap">';
+        html += '<div class="px-2 flex flex-col justify-between group"><div class="text-center text-xs font-sans font-bold text-neutral-600 mb-1 flex items-center justify-center gap-1"><span>' + (m.number ?? "?") + '</span>'
+          + '<button class="meas-btn opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-[10px] leading-none px-1 py-0.5 rounded border border-neutral-400 text-neutral-600 hover:bg-neutral-200" data-act="add-note" data-measure="' + m.measure_id + '" title="Add a note to this bar" type="button">+note</button>'
+          + '<button class="meas-btn opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-[10px] leading-none px-1 py-0.5 rounded border border-neutral-400 text-neutral-600 hover:bg-neutral-200" data-act="add-bar" data-measure="' + m.measure_id + '" title="Insert an empty bar after this one" type="button">+bar</button>'
+          + '<button class="meas-btn opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-[10px] leading-none px-1 py-0.5 rounded border border-neutral-400 text-neutral-600 hover:bg-neutral-200" data-act="del-bar" data-measure="' + m.measure_id + '" title="Delete this bar" type="button">×</button>'
+          + '</div><div class="font-mono text-[14px] leading-5 space-y-0.5 tracking-tight whitespace-nowrap">';
         for (const part of parts) {
           const evs = (m.events || []).filter(e => e.part_id === part.part_id);
           if (!evs.length) { html += '<div class="text-neutral-400">\u2014</div>'; continue; }
-          const cells = evs.map(e => e.kind === "rest" ? '<span class="text-neutral-500">:-</span>' : syl(results.get(e.event_id)?.syllable || "?"));
+          const cells = evs.map(e => {
+            const inner = e.kind === "rest" ? '<span class="text-neutral-500">:-</span>' : syl(results.get(e.event_id));
+            return `<span class="ev-cell cursor-pointer rounded px-0.5 -mx-0.5 hover:bg-amber-100/80 transition-colors" data-event="${e.event_id}">${inner}</span>`;
+          });
           if (isCompound && cells.length >= 3) {
             const h = Math.ceil(cells.length / 2);
             html += '<div class="flex items-center justify-between"><span>' + cells.slice(0, h).join(" : ") + '</span><span class="text-neutral-400 font-normal">/</span><span>' + cells.slice(h).join(" : ") + '</span></div>';
@@ -219,38 +370,61 @@
     };
     container.innerHTML = findings.map((f, i) => {
       const sev = f.severity || "review";
-      return `<div class="p-3 rounded-lg bg-surface-container-low transition-all hover:bg-surface-container flex flex-col gap-2 finding-card" data-severity="${sev}" id="finding-${i}">
+      const reviewed = !!f.human_reviewed;
+      return `<div class="p-3 rounded-lg bg-surface-container-low transition-all hover:bg-surface-container flex flex-col gap-2 finding-card${reviewed ? " opacity-70" : ""}" data-severity="${sev}" data-reviewed="${reviewed ? "1" : "0"}" id="finding-${i}">
         <div class="flex items-start justify-between gap-2">${BADGE[sev] || BADGE.review}<span class="font-solfa-cell text-[10px] text-outline">${f.code || ""}</span></div>
         <div class="flex flex-col"><span class="font-body-sm text-body-sm font-semibold text-on-surface">${f.message || f.code || "Finding"}</span></div>
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <span class="font-label-sm text-label-sm ${reviewed ? "text-secondary font-semibold" : "text-outline"}">${reviewed ? `✓ Resolved${f.reviewed_by ? ` by ${f.reviewed_by}` : ""}` : "Open"}</span>
+          <button class="ack-btn px-2 py-0.5 rounded font-label-sm text-label-sm border transition-colors ${reviewed ? "border-outline-variant text-on-surface-variant hover:bg-surface-container-high" : "border-secondary text-secondary hover:bg-secondary-container/40"}" data-key="${f.ack_key || ""}" data-reviewed="${reviewed ? "1" : "0"}" type="button">${reviewed ? "Undo" : "Resolve"}</button>
+        </div>
       </div>`;
     }).join("");
   }
   function renderVerifyStatus(rev) {
-    const hasErrors = (rev.findings || []).some(f => f.severity === "error");
+    const findings = rev.findings || [];
+    const openErrors = findings.filter(f => f.severity === "error" && !f.human_reviewed).length;
+    const resolved = findings.filter(f => f.human_reviewed).length;
+    const hasErrors = openErrors > 0;
     $("#verify-badge").textContent = hasErrors ? "REVIEW" : "PASS";
     $("#verify-badge").className = hasErrors
       ? "px-1.5 py-0.2 bg-error-container text-error font-label-sm text-label-sm text-[10px] rounded font-bold"
       : "px-1.5 py-0.2 bg-secondary-container text-on-secondary-container font-label-sm text-label-sm text-[10px] rounded font-bold";
+    const resolvedNote = resolved ? ` ${resolved} finding${resolved === 1 ? "" : "s"} resolved by review.` : "";
     $("#verify-msg").textContent = hasErrors
-      ? "Errors detected. Review flagged items before export."
-      : "Syntactic checks passed. Does not guarantee musical or OMR source accuracy.";
+      ? `Errors detected (${openErrors} open). Review flagged items before export.${resolvedNote}`
+      : `Syntactic checks passed.${resolvedNote} Does not guarantee musical or OMR source accuracy.`;
   }
   function populateCorrectionEvents(rev) {
     const sel = $("#edit-event");
     sel.replaceChildren();
-    const results = rev.conversion?.results || [];
     const measures = rev.score?.measures || [];
     for (const m of measures) {
       for (const e of (m.events || [])) {
-        if (e.kind === "rest") continue;
         const opt = document.createElement("option");
+        const isRest = e.kind === "rest";
         opt.value = e.event_id;
-        opt.textContent = `M${m.number ?? "?"} ${e.part_id} ${pitchName(e.pitch)}`;
+        opt.textContent = `M${m.number ?? "?"} ${e.part_id} ${isRest ? "rest" : pitchName(e.pitch)}`;
         opt.dataset.step = e.pitch?.step || "C";
         opt.dataset.alter = e.pitch?.alter || 0;
         opt.dataset.octave = e.pitch?.octave || 4;
+        opt.dataset.kind = e.kind;
+        opt.dataset.duration = e.duration;
+        opt.dataset.onset = e.onset;
+        opt.dataset.measure = e.measure_id;
+        opt.dataset.part = e.part_id;
+        opt.dataset.start = m.start_offset;
+        opt.dataset.ts = m.time_signature ? `${m.time_signature.numerator}/${m.time_signature.denominator}` : "";
         sel.append(opt);
       }
+    }
+    const psel = $("#edit-part");
+    psel.replaceChildren();
+    for (const p of (rev.score?.parts || [])) {
+      const o = document.createElement("option");
+      o.value = p.part_id;
+      o.textContent = `${p.label || p.part_id}${p.voice_role && p.voice_role !== "unknown" ? ` (${p.voice_role})` : ""}`;
+      psel.append(o);
     }
     if (sel.options.length) sel.options[0].dispatchEvent(new Event("change"));
   }
@@ -268,6 +442,19 @@
   $$(".export-fmt").forEach(btn => btn.addEventListener("click", async () => {
     try { await downloadExport(projectId, btn.dataset.fmt, state.revision?.number); } catch (err) { alert(err.message); }
   }));
+  // Event: acknowledge / undo a finding
+  $("#findings-container").addEventListener("click", async (e) => {
+    const btn = e.target.closest(".ack-btn");
+    if (!btn || !btn.dataset.key) return;
+    try {
+      if (btn.dataset.reviewed === "1") {
+        await request(`/projects/${projectId}/findings/acks/${btn.dataset.key}`, { method: "DELETE" });
+      } else {
+        await request(`/projects/${projectId}/findings/acks`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keys: [btn.dataset.key] }) });
+      }
+      await loadRevision();
+    } catch (err) { alert(err.message); }
+  });
   // Event: verify button
   $("#verify-btn").addEventListener("click", () => { loadRevision(); });
   // Event: change interpretation
@@ -278,8 +465,17 @@
     if (!mode) return;
     const profile = prompt("Sol-fa profile:", state.revision?.profile_id || "curwen_la_minor_v1");
     if (!profile) return;
+    const tsAnswer = prompt("Time signature (e.g. 6/8; blank keeps the current meter):", state.revision?.time_signature || "");
+    if (tsAnswer === null) return;
+    const body = { tonic, mode, solfa_profile: profile };
+    const meter = tsAnswer.trim();
+    if (meter) {
+      if (!/^([1-9]|1[0-2])\/(2|4|8|16)$/.test(meter)) { alert("Time signature must look like 6/8 or 4/4."); return; }
+      body.time_signature = meter;
+    }
     try {
-      const queued = await request(`/projects/${projectId}/interpretation`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tonic, mode, solfa_profile: profile }) });
+      // /interpretation reuses the stored normalized score; it never re-runs OMR.
+      const queued = await request(`/projects/${projectId}/interpretation`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       window.location.href = `/processing.html?project=${projectId}&job=${queued.job_id}`;
     } catch (err) { alert(err.message); }
   });
@@ -287,25 +483,222 @@
   $("#edit-event").addEventListener("change", (e) => {
     const opt = e.currentTarget.selectedOptions[0];
     if (!opt) return;
+    setEditMode();
     $("#edit-step").value = opt.dataset.step;
     $("#edit-alter").value = opt.dataset.alter;
     $("#edit-octave").value = opt.dataset.octave;
+    $("#edit-kind").value = opt.dataset.kind === "rest" ? "rest" : "note";
+    $("#edit-duration").value = [...$("#edit-duration").options].some(o => o.value === opt.dataset.duration) ? opt.dataset.duration : "";
+    fillOnsets(opt.dataset.ts, fracSub(opt.dataset.onset, opt.dataset.start));
+    $("#edit-part").value = opt.dataset.part;
     $("#correction-target").textContent = opt.textContent;
+    state.baseline = {
+      event_id: opt.value,
+      kind: opt.dataset.kind,
+      duration: opt.dataset.duration,
+      onset_rel: fracSub(opt.dataset.onset, opt.dataset.start),
+      step: opt.dataset.step,
+      alter: Number(opt.dataset.alter),
+      octave: Number(opt.dataset.octave),
+      part: opt.dataset.part,
+    };
+    state.addMeasure = null;
+    $$("#score-paper .ev-cell").forEach(c => c.classList.toggle("bg-amber-200", c.dataset.event === opt.value));
   });
-  // Event: commit correction
+  // Event: apply edits (edit mode) or add a note (add mode)
   $("#commit-correction-btn").addEventListener("click", async () => {
-    const eventId = $("#edit-event").value;
-    if (!eventId) { alert("Select an event first."); return; }
-    try {
-      const created = await request(`/projects/${projectId}/corrections`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ corrections: [{ event_id: eventId, step: $("#edit-step").value, alter: Number($("#edit-alter").value), octave: Number($("#edit-octave").value) }] }) });
-      alert(`Revision ${created.number} created from revision ${created.parent_revision}.`);
-      loadRevision();
-    } catch (err) { alert(err.message); }
+    if (state.mode === "add") {
+      const m = state.addMeasure;
+      if (!m) { alert("Click +note on a bar first."); return; }
+      const op = {
+        op: "add_note",
+        measure_id: m.measure_id,
+        part_id: $("#edit-part").value,
+        onset: $("#edit-onset").value || "0",
+        duration: $("#edit-duration").value || "1",
+        kind: $("#edit-kind").value,
+      };
+      if (op.kind === "note") {
+        op.step = $("#edit-step").value;
+        op.alter = Number($("#edit-alter").value);
+        op.octave = Number($("#edit-octave").value);
+      }
+      await sendEdits([op]);
+      return;
+    }
+    const b = state.baseline;
+    if (!b) { alert("Select a note on the score first."); return; }
+    const kind = $("#edit-kind").value;
+    const dur = $("#edit-duration").value;
+    const onset = $("#edit-onset").value;
+    const op = { op: "update_note", event_id: b.event_id };
+    if (kind !== b.kind) op.kind = kind;
+    if (dur && dur !== b.duration) op.duration = dur;
+    if (onset && onset !== b.onset_rel) op.onset = onset;
+    if (kind === "note") {
+      const step = $("#edit-step").value, alter = Number($("#edit-alter").value), octave = Number($("#edit-octave").value);
+      if (b.kind !== "note" || step !== b.step || alter !== b.alter || octave !== b.octave) {
+        op.step = step; op.alter = alter; op.octave = octave;
+      }
+    }
+    if (Object.keys(op).length === 2) { alert("No changes to apply."); return; }
+    await sendEdits([op]);
   });
+  // Event: delete the selected note
+  $("#delete-event-btn").addEventListener("click", async () => {
+    const b = state.baseline;
+    if (!b) { alert("Select a note first."); return; }
+    if (!confirm("Delete this note from the score?")) return;
+    await sendEdits([{ op: "delete_note", event_id: b.event_id }]);
+  });
+  // Event: canvas clicks - syllables select for editing, measure buttons act
+  $("#score-paper").addEventListener("click", (e) => {
+    const cell = e.target.closest(".ev-cell");
+    if (cell) {
+      const sel = $("#edit-event");
+      sel.value = cell.dataset.event;
+      if (!sel.value) { alert("This event is not available for editing."); return; }
+      sel.dispatchEvent(new Event("change"));
+      $("#correction-drawer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return;
+    }
+    const btn = e.target.closest(".meas-btn");
+    if (!btn || !state.revision) return;
+    const measure = (state.revision.score?.measures || []).find(m => m.measure_id === btn.dataset.measure);
+    if (!measure) return;
+    if (btn.dataset.act === "add-note") {
+      setAddMode(measure);
+    } else if (btn.dataset.act === "add-bar") {
+      sendEdits([{ op: "insert_measure", after_measure_id: measure.measure_id }]);
+    } else if (btn.dataset.act === "del-bar") {
+      if (!confirm(`Delete bar ${measure.number ?? "?"}? Its notes go with it.`)) return;
+      sendEdits([{ op: "delete_measure", measure_id: measure.measure_id }]);
+    }
+  });
+  // --- edit/add mode helpers -------------------------------------------------
+  function setEditMode() {
+    state.mode = "edit";
+    $("#part-box").classList.add("hidden");
+    $("#delete-event-btn").classList.remove("hidden");
+    $("#commit-correction-btn").textContent = "Apply changes";
+  }
+  function fillOnsets(ts, preselect) {
+    const sel = $("#edit-onset");
+    sel.replaceChildren();
+    let barQuarters = 4;
+    if (ts) { const [n, d] = ts.split("/").map(Number); barQuarters = (4 * n) / d; }
+    const seen = new Set();
+    const add = (val) => {
+      if (seen.has(val)) return;
+      seen.add(val);
+      const o = document.createElement("option");
+      o.value = val; o.textContent = val;
+      sel.append(o);
+    };
+    const steps = Math.min(Math.round(barQuarters * 2), 48);
+    for (let i = 0; i < steps; i++) add(fracStr({ n: i, d: 2 }));
+    if (preselect) add(preselect);
+    sel.value = preselect && seen.has(preselect) ? preselect : "0";
+  }
+  function setAddMode(measure) {
+    state.mode = "add";
+    state.addMeasure = measure;
+    state.baseline = null;
+    $("#part-box").classList.remove("hidden");
+    $("#delete-event-btn").classList.add("hidden");
+    $("#commit-correction-btn").textContent = `Add to bar ${measure.number ?? "?"}`;
+    $("#correction-target").textContent = `New note in bar ${measure.number ?? "?"}`;
+    const ts = measure.time_signature ? `${measure.time_signature.numerator}/${measure.time_signature.denominator}` : "";
+    fillOnsets(ts, "0");
+    const den = ts ? ts.split("/")[1] : "4";
+    const unit = den === "8" ? "1/2" : den === "16" ? "1/4" : "1";
+    $("#edit-duration").value = [...$("#edit-duration").options].some(o => o.value === unit) ? unit : "1";
+    $("#edit-kind").value = "note";
+    $("#edit-step").value = "C";
+    $("#edit-alter").value = "0";
+    $("#edit-octave").value = "4";
+    $("#edit-part").selectedIndex = 0;
+    $$("#score-paper .ev-cell").forEach(c => c.classList.remove("bg-amber-200"));
+    $("#correction-drawer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  async function sendEdits(edits) {
+    try {
+      const created = await request(`/projects/${projectId}/edits`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ edits }) });
+      if (created.duplicate) {
+        alert("That change is already applied.");
+      } else {
+        alert(`Revision ${created.number} created from revision ${created.parent_revision}.`);
+      }
+      await loadRevision();
+      return created;
+    } catch (err) { alert(err.message); return null; }
+  }
+
   // Boot
   loadRevision();
 
-})();
+  // Event: solfa-to-staff key mode toggle
+  $$('input[name="st-key-mode"]').forEach(radio => radio.addEventListener("change", (e) => {
+    const manual = document.getElementById("st-manual-key");
+    if (manual) manual.style.display = e.target.value === "manual" ? "flex" : "none";
+  }));
+
+  // Event: convert to staff button
+  $("#convert-to-staff-btn").addEventListener("click", async () => {
+    const textarea = $("#solfa-input");
+    const text = textarea?.value?.trim();
+    if (!text) { alert("Enter sol-fa text first."); return; }
+
+    const keyMode = document.querySelector('input[name="st-key-mode"]:checked')?.value || "auto";
+    let tonic = null, mode = null;
+    if (keyMode === "manual") {
+      tonic = $("#st-tonic")?.value || null;
+      mode = $("#st-mode")?.value || null;
+    }
+    const profile = $("#st-profile")?.value || "curwen_la_minor_v1";
+
+    try {
+      const result = await request(`/projects/${projectId}/solfa-to-staff`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, tonic, mode, profile, source_name: "review-solfa" }),
+      });
+
+      const resultDiv = $("#st-result");
+      if (resultDiv) resultDiv.classList.remove("hidden");
+      const keyDisplay = $("#st-key-display");
+      if (keyDisplay) keyDisplay.textContent = `Key: ${result.tonic} ${result.mode}`;
+
+      // MusicXML download
+      const mxlLink = $("#st-download-musicxml");
+      if (result.musicxml && mxlLink) {
+        const blob = new Blob([atob(result.musicxml).split('').map(c => c.charCodeAt(0))], { type: "application/vnd.recordare.musicxml+xml" });
+        const url = URL.createObjectURL(blob);
+        mxlLink.href = url;
+        mxlLink.download = `${result.source_name || "solfa-staff"}.musicxml`;
+      }
+
+      // Staff PDF download
+      const pdfLink = $("#st-download-pdf");
+      if (result.staff_pdf && pdfLink) {
+        const blob = new Blob([atob(result.staff_pdf).split('').map(c => c.charCodeAt(0))], { type: "application/pdf" });
+        const url = URL.createObjectURL(blob);
+        pdfLink.href = url;
+        pdfLink.download = `${result.source_name || "solfa-staff"}.pdf`;
+      }
+
+      // Findings
+      const findingsDiv = $("#st-findings");
+      if (findingsDiv) {
+        const findings = result.findings || [];
+        if (findings.length) {
+          findingsDiv.innerHTML = findings.map(f => `<div class="mb-1"><span class="font-solfa-cell text-[10px]">${f.code}</span> ${f.message}</div>`).join("");
+        } else {
+          findingsDiv.textContent = "No review findings.";
+        }
+      }
+    } catch (err) { alert(err.message); }
+  });
 </script>
 </body>
 </html>

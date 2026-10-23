@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, EmailStr, Field
 
 
@@ -20,17 +22,24 @@ class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
 
+_METER_PATTERN = r"^([1-9]|1[0-2])/(2|4|8|16)$"
+
+
 class ProcessRequest(BaseModel):
     file_id: str
     tonic: str | None = Field(default=None, pattern="^[A-G](?:b|#)?$")
     mode: str | None = Field(default=None, pattern="^(major|minor)$")
     solfa_profile: str = "curwen_la_minor_v1"
+    # Optional meter override: every bar is judged and laid out against it.
+    time_signature: str | None = Field(default=None, pattern=_METER_PATTERN)
 
 
 class InterpretationRequest(BaseModel):
     tonic: str = Field(pattern="^[A-G](?:b|#)?$")
     mode: str = Field(pattern="^(major|minor)$")
     solfa_profile: str = "curwen_la_minor_v1"
+    # Keep the current meter when omitted; override every bar when given.
+    time_signature: str | None = Field(default=None, pattern=_METER_PATTERN)
 
 
 class PitchCorrection(BaseModel):
@@ -44,5 +53,17 @@ class CorrectionRequest(BaseModel):
     corrections: list[PitchCorrection] = Field(min_length=1, max_length=500)
 
 
+class FindingAckRequest(BaseModel):
+    keys: list[str] = Field(min_length=1, max_length=500)
+
+
 class ExportRequest(BaseModel):
     format: str = Field(pattern="^(json|csv|html|pdf)$")
+
+
+class SolfaToStaffRequest(BaseModel):
+    text: str = Field(min_length=1)
+    tonic: str | None = Field(default=None, pattern="^[A-G](?:b|#)?$")
+    mode: Literal["major", "minor"] | None = Field(default=None, pattern="^(major|minor)$")
+    profile: str = "curwen_la_minor_v1"
+    source_name: str | None = None

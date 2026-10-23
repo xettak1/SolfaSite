@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import base64
 import csv
 import hashlib
 import io
@@ -32,17 +33,20 @@ from app.auth import current_user, hash_password, issue_token, verify_password
 from app.config import settings
 from app.db import Base, engine, get_db
 from app.limits import upload_rate_limit
-from app.models import Job, Project, Revision, Upload, User, now_utc
+from app.models import FindingAck, Job, Project, Revision, Upload, User, now_utc
 from app.queue import celery_app
 from app.schemas import (
     CorrectionRequest,
     Credentials,
     ExportRequest,
+    FindingAckRequest,
     InterpretationRequest,
     ProcessRequest,
     ProjectCreate,
+    SolfaToStaffRequest,
 )
 from app.storage import storage
+from music_engine.editing import ScoreEditBatch
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("solfasite.api")
@@ -165,6 +169,48 @@ def owned_project(db: Session, project_id: str, user: User) -> Project:
     project.last_accessed_at = now_utc()
     db.commit()
     return project
+
+
+def finding_ack_key(finding: Mapping[str, Any]) -> str:
+    """Stable identity of a finding: code + message + affected references.
+
+    The client echoes this back to acknowledge (resolve) a finding. The key
+    changes automatically when the finding's wording or target changes, so an
+    acknowledgement never sticks to a different finding after re-verification.
+    """
+    payload = {
+        "code": str(finding.get("code") or ""),
+        "message": str(finding.get("message") or ""),
+        "affected": sorted(str(item) for item in finding.get("affected") or []),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def merge_acks(db: Session, project_id: str, findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Attach ``ack_key`` to every finding; mark acknowledged ones reviewed."""
+    keys = [finding_ack_key(finding) for finding in findings]
+    rows: list[FindingAck] = []
+    if keys:
+        rows = list(
+            db.scalars(
+                select(FindingAck).where(
+                    FindingAck.project_id == project_id,
+                    FindingAck.finding_key.in_(set(keys)),
+                )
+            ).all()
+        )
+    emails: dict[str, str] = {}
+    if rows:
+        for reviewer in db.scalars(select(User).where(User.id.in_({row.created_by for row in rows}))).all():
+            emails[reviewer.id] = reviewer.email
+    by_key = {row.finding_key: row for row in rows}
+    for finding, key in zip(findings, keys, strict=False):
+        finding["ack_key"] = key
+        row = by_key.get(key)
+        if row is not None:
+            finding["human_reviewed"] = True
+            finding["reviewed_by"] = emails.get(row.created_by)
+    return findings
 
 
 @app.get("/health")
@@ -394,6 +440,140 @@ def get_upload_source(
     )
 
 
+@app.get("/api/v1/projects/{project_id}/uploads")
+def list_uploads(
+    project_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    owned_project(db, project_id, user)
+    uploads = db.scalars(
+        select(Upload).where(Upload.project_id == project_id).order_by(Upload.created_at.desc())
+    ).all()
+    return {
+        "items": [
+            {
+                "id": u.id,
+                "filename": u.filename,
+                "content_type": u.content_type,
+                "size_bytes": u.size_bytes,
+                "page_count": u.page_count,
+                "created_at": u.created_at,
+            }
+            for u in uploads
+        ]
+    }
+
+
+@app.delete("/api/v1/projects/{project_id}/uploads/{upload_id}", status_code=204)
+def delete_upload(
+    project_id: str,
+    upload_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    project = owned_project(db, project_id, user)
+    upload = db.scalar(select(Upload).where(Upload.id == upload_id, Upload.project_id == project.id))
+    if upload is None:
+        raise HTTPException(404, "Upload not found")
+    storage.delete(upload.storage_key)
+    db.delete(upload)
+    db.commit()
+
+
+@app.get("/api/v1/projects/{project_id}/revisions")
+def list_revisions(
+    project_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    owned_project(db, project_id, user)
+    revisions = db.scalars(
+        select(Revision).where(Revision.project_id == project_id).order_by(Revision.number.desc())
+    ).all()
+    return {
+        "items": [
+            {
+                "id": r.id,
+                "number": r.number,
+                "upload_id": r.upload_id,
+                "tonic": r.tonic,
+                "mode": r.mode,
+                "profile_id": r.profile_id,
+                "parent_revision": r.parent_revision_id,
+                "verified": r.verified,
+                "created_at": r.created_at,
+            }
+            for r in revisions
+        ]
+    }
+
+
+@app.delete("/api/v1/projects/{project_id}/revisions/{revision_number}", status_code=204)
+def delete_revision(
+    project_id: str,
+    revision_number: int,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    project = owned_project(db, project_id, user)
+    revision = db.scalar(
+        select(Revision)
+        .where(Revision.project_id == project.id, Revision.number == revision_number)
+    )
+    if revision is None:
+        raise HTTPException(404, "Revision not found")
+    if revision.parent_revision_id is not None:
+        raise HTTPException(409, "Cannot delete a child revision; delete the parent first")
+    db.delete(revision)
+    db.commit()
+
+
+def revision_payload(db: Session, project: Project, revision: Revision) -> dict[str, Any]:
+    """The canonical revision/sol-fa response shape.
+
+    Shared by ``GET /projects/{id}/revisions/{n}`` and ``GET /projects/{id}/solfa``
+    so both routes expose exactly the same contract.
+    """
+    parent_number: int | None = None
+    if revision.parent_revision_id is not None:
+        parent = db.get(Revision, revision.parent_revision_id)
+        parent_number = parent.number if parent is not None else None
+    return {
+        "id": revision.id,
+        "number": revision.number,
+        "project_id": project.id,
+        "project_name": project.name,
+        "parent_revision": parent_number,
+        "parent_revision_id": revision.parent_revision_id,
+        "upload_id": revision.upload_id,
+        "tonic": revision.tonic,
+        "mode": revision.mode,
+        "profile_id": revision.profile_id,
+        "profile": revision.profile_id,
+        "time_signature": revision.time_signature,
+        "verified": revision.verified,
+        "score": json.loads(revision.score_json),
+        "conversion": json.loads(revision.conversion_json),
+        "findings": merge_acks(db, project.id, json.loads(revision.findings_json)),
+    }
+
+
+@app.get("/api/v1/projects/{project_id}/solfa")
+def latest_solfa(project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The most recent revision of a project, with its sol-fa conversion."""
+    project = owned_project(db, project_id, user)
+    revision = db.scalar(
+        select(Revision)
+        .where(Revision.project_id == project.id)
+        .order_by(Revision.number.desc())
+        .limit(1)
+    )
+    if revision is None:
+        raise HTTPException(404, "No revision found for this project")
+    return revision_payload(db, project, revision)
+
+
 @app.get("/api/v1/projects/{project_id}/uploads/{upload_id}/preview")
 def get_upload_preview(
     project_id: str,
@@ -436,7 +616,9 @@ def process_project(
     upload = db.scalar(select(Upload).where(Upload.id == body.file_id, Upload.project_id == project.id))
     if upload is None:
         raise HTTPException(404, "Upload not found")
-    key = hashlib.sha256(f"{upload.sha256}|{body.tonic}|{body.mode}|{body.solfa_profile}".encode()).hexdigest()
+    key = hashlib.sha256(
+        f"{upload.sha256}|{body.tonic}|{body.mode}|{body.solfa_profile}|{body.time_signature}".encode()
+    ).hexdigest()
     job = db.scalar(select(Job).where(Job.project_id == project.id, Job.idempotency_key == key))
     if job is None:
         job = Job(project_id=project.id, upload_id=upload.id, idempotency_key=key)
@@ -483,27 +665,7 @@ def get_revision(
     revision = db.scalar(select(Revision).where(Revision.project_id == project.id, Revision.number == revision_number))
     if revision is None:
         raise HTTPException(404, "Revision not found")
-    return {
-        "number": revision.number,
-        "upload_id": revision.upload_id,
-        "tonic": revision.tonic,
-        "mode": revision.mode,
-        "profile": revision.profile_id,
-        "score": json.loads(revision.score_json),
-        "conversion": json.loads(revision.conversion_json),
-        "findings": json.loads(revision.findings_json),
-    }
-
-
-@app.get("/api/v1/projects/{project_id}/solfa")
-def latest_solfa(project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
-    project = owned_project(db, project_id, user)
-    revision = db.scalar(
-        select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
-    )
-    if revision is None:
-        raise HTTPException(404, "No processed revision exists")
-    return get_revision(project_id, revision.number, user, db)
+    return revision_payload(db, project, revision)
 
 
 @app.post("/api/v1/projects/{project_id}/interpretation", status_code=201)
@@ -525,7 +687,7 @@ def interpretation(
         project_id=project.id,
         upload_id=previous.upload_id,
         idempotency_key=hashlib.sha256(
-            f"interpret|{previous.id}|{body.tonic}|{body.mode}|{body.solfa_profile}".encode()
+            f"interpret|{previous.id}|{body.tonic}|{body.mode}|{body.solfa_profile}|{body.time_signature}".encode()
         ).hexdigest(),
     )
     duplicate = db.scalar(select(Job).where(Job.project_id == project.id, Job.idempotency_key == job.idempotency_key))
@@ -580,7 +742,7 @@ def verify_project(
         "revision": revision.number,
         "verified": revision.verified,
         "checks": {"structure": True, "roundtrip": True, "recompute": True},
-        "findings": json.loads(revision.findings_json),
+        "findings": merge_acks(db, project.id, json.loads(revision.findings_json)),
     }
 
 
@@ -651,6 +813,7 @@ def correct_project(
         tonic=parent.tonic,
         mode=parent.mode,
         profile_id=parent.profile_id,
+        time_signature=parent.time_signature,
         score_json=score.model_dump_json(),
         conversion_json=conversion.model_dump_json(),
         findings_json=json.dumps([f.model_dump(mode="json") for f in findings], sort_keys=True),
@@ -665,8 +828,130 @@ def correct_project(
         "parent_revision": parent.number,
         "duplicate": False,
         "conversion": json.loads(revision.conversion_json),
-        "findings": json.loads(revision.findings_json),
+        "findings": merge_acks(db, project.id, json.loads(revision.findings_json)),
     }
+
+
+@app.post("/api/v1/projects/{project_id}/edits", status_code=201)
+def edit_project(
+    project_id: str,
+    body: ScoreEditBatch,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Apply structural score edits (notes and measures) as a child revision.
+
+    The batch applies atomically to a copy of the parent score, then the full
+    conversion and verification suite re-runs, so an edit can never bypass the
+    audit trail. Repeating an identical batch returns the existing revision.
+    """
+    project = owned_project(db, project_id, user)
+    parent = db.scalar(
+        select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
+    )
+    if parent is None:
+        raise HTTPException(409, "Process an upload before editing")
+    patch_json = json.dumps(body.model_dump(), sort_keys=True, separators=(",", ":"))
+    duplicate = db.scalar(
+        select(Revision)
+        .where(Revision.project_id == project.id, Revision.patch_json == patch_json)
+        .order_by(Revision.number.desc())
+        .limit(1)
+    )
+    if duplicate:
+        return {"number": duplicate.number, "parent_revision": parent.number, "duplicate": True}
+    from music_engine.editing import apply_edits
+    from music_engine.exceptions import EditError
+    from music_engine.models.score import KeyContext, NormalizedScore
+    from music_engine.solfa.convert import convert_score
+    from music_engine.verification.recompute import recompute_check
+    from music_engine.verification.roundtrip import roundtrip_check
+    from music_engine.verification.rules import run_all_checks
+
+    score = NormalizedScore.model_validate_json(parent.score_json)
+    try:
+        score = apply_edits(score, list(body.edits))
+    except EditError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    conversion = convert_score(
+        score,
+        KeyContext(tonic=parent.tonic, mode=cast(Literal["major", "minor"], parent.mode), source="user"),
+        profile_id=parent.profile_id,
+    )
+    fifths = score.measures[0].key_signature.fifths if score.measures and score.measures[0].key_signature else 0
+    findings = conversion.findings + run_all_checks(score)
+    findings += roundtrip_check(score, conversion, fifths, parent.mode, parent.profile_id)
+    findings += recompute_check(score, conversion, fifths, parent.mode, parent.profile_id)
+    number = (db.scalar(select(func.max(Revision.number)).where(Revision.project_id == project.id)) or 0) + 1
+    revision = Revision(
+        project_id=project.id,
+        number=number,
+        upload_id=parent.upload_id,
+        tonic=parent.tonic,
+        mode=parent.mode,
+        profile_id=parent.profile_id,
+        time_signature=parent.time_signature,
+        score_json=score.model_dump_json(),
+        conversion_json=conversion.model_dump_json(),
+        findings_json=json.dumps([f.model_dump(mode="json") for f in findings], sort_keys=True),
+        parent_revision_id=parent.id,
+        patch_json=patch_json,
+        verified=not any(f.severity in ("error", "review") for f in findings),
+    )
+    db.add(revision)
+    db.commit()
+    return {
+        "number": number,
+        "parent_revision": parent.number,
+        "duplicate": False,
+        "conversion": json.loads(revision.conversion_json),
+        "findings": merge_acks(db, project.id, json.loads(revision.findings_json)),
+    }
+
+
+@app.post("/api/v1/projects/{project_id}/findings/acks")
+def acknowledge_findings(
+    project_id: str,
+    body: FindingAckRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Mark findings as reviewed/accepted (they stay visible, now resolved)."""
+    project = owned_project(db, project_id, user)
+    wanted = list(dict.fromkeys(body.keys))
+    for key in wanted:
+        if not re.fullmatch(r"[0-9a-f]{64}", key):
+            raise HTTPException(422, f"invalid finding key {key!r}")
+    added = 0
+    for key in wanted:
+        existing = db.scalar(
+            select(FindingAck).where(FindingAck.project_id == project.id, FindingAck.finding_key == key)
+        )
+        if existing is None:
+            db.add(FindingAck(project_id=project.id, finding_key=key, created_by=user.id))
+            added += 1
+    db.commit()
+    return {"acked": added, "keys": wanted}
+
+
+@app.delete("/api/v1/projects/{project_id}/findings/acks/{ack_key}", status_code=204)
+def remove_finding_ack(
+    project_id: str,
+    ack_key: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    """Undo an acknowledgement."""
+    project = owned_project(db, project_id, user)
+    if not re.fullmatch(r"[0-9a-f]{64}", ack_key):
+        raise HTTPException(422, f"invalid finding key {ack_key!r}")
+    rows = db.scalars(
+        select(FindingAck).where(FindingAck.project_id == project.id, FindingAck.finding_key == ack_key)
+    ).all()
+    for row in rows:
+        db.delete(row)
+    db.commit()
+    return None
 
 
 @app.post("/api/v1/projects/{project_id}/exports")
@@ -680,7 +965,13 @@ def export_project(
     if revision is None:
         raise HTTPException(409, "Process an upload before export")
     if body.format == "pdf":
-        raise HTTPException(501, "PDF export is not implemented")
+        from solfa_omr.staff_pdf import render_staff_pdf
+
+        from music_engine.models.score import NormalizedScore
+        score = NormalizedScore.model_validate_json(revision.score_json)
+        pdf_bytes = render_staff_pdf(score)
+        headers = {"Content-Disposition": f'attachment; filename="solfasite-{project.id}.pdf"'}
+        return Response(pdf_bytes, media_type="application/pdf", headers=headers)
     conversion = json.loads(revision.conversion_json)
     headers = {"Content-Disposition": f'attachment; filename="solfasite-{project.id}.{body.format}"'}
     if body.format == "json":
@@ -722,6 +1013,50 @@ def export_project(
         ProfileRegistry().get(revision.profile_id),
     )
     return Response(html_text, media_type="text/html; charset=utf-8", headers=headers)
+
+
+@app.post("/api/v1/projects/{project_id}/solfa-to-staff")
+def solfa_to_staff(
+    project_id: str,
+    body: SolfaToStaffRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Parse tonic-sol-fa text and return staff notation (MusicXML + staff PDF).
+
+    Reverse conversion: solfa text -> NormalizedScore -> MusicXML + vector staff PDF.
+    """
+    _ = owned_project(db, project_id, user)
+    try:
+        from solfa_omr.solfa_pdf import parse_solfa_text
+        from solfa_omr.staff_pdf import render_staff_pdf
+
+        from music_engine.exporters.musicxml import score_to_musicxml
+
+        parsed = parse_solfa_text(
+            body.text,
+            tonic_override=body.tonic,
+            mode_override=body.mode,
+            profile_override=body.profile,
+            source_name=body.source_name or "solfa-upload",
+        )
+        musicxml_bytes = score_to_musicxml(parsed.score)
+        pdf_bytes = render_staff_pdf(parsed.score)
+
+        return JSONResponse(
+            {
+                "project_id": project_id,
+                "source_name": body.source_name,
+                "profile": parsed.profile_id,
+                "tonic": parsed.context.tonic,
+                "mode": parsed.context.mode,
+                "musicxml": base64.b64encode(musicxml_bytes).decode("ascii"),
+                "staff_pdf": base64.b64encode(pdf_bytes).decode("ascii"),
+                "findings": [f.model_dump(mode="json") for f in parsed.findings],
+            }
+        )
+    except Exception as exc:
+        raise HTTPException(400, f"Solfa-to-staff conversion failed: {exc}") from exc
 
 
 web_directory = Path(__file__).resolve().parents[3] / "apps" / "web"
