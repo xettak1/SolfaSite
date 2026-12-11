@@ -1083,7 +1083,7 @@ def solfa_to_staff(
                 "findings": [f.model_dump(mode="json") for f in parsed.findings],
             }
         )
-    except Exception as exc:
+    except ValueError as exc:  # SolfaPDFError and invalid score data: the text is at fault
         raise HTTPException(400, f"Solfa-to-staff conversion failed: {exc}") from exc
 
 

@@ -822,3 +822,32 @@ def test_revision_delete_protects_revisions_built_on_it(client: TestClient, monk
     assert client.delete(f"/api/v1/projects/{project_id}/revisions/1", headers=auth).status_code == 204
     listing = client.get(f"/api/v1/projects/{project_id}/revisions", headers=auth).json()
     assert listing["items"] == []
+
+
+def test_solfa_to_staff_returns_musicxml_and_pdf_and_rejects_bad_text(client: TestClient) -> None:
+    import base64
+
+    from music_engine.importers.musicxml import musicxml_to_score
+
+    token, _ = register(client, "reverse@example.com")
+    auth = {"Authorization": f"Bearer {token}"}
+    project = client.post("/api/v1/projects", json={"name": "Reverse"}, headers=auth).json()
+    url = f"/api/v1/projects/{project['id']}/solfa-to-staff"
+    text = "metre: 4/4\nS: d\u00b2:t':l':s' | f':m':r':d'\nB: d\u2082:s\u2082:d\u2081:- | d\u2081:-:-:-\n"
+
+    response = client.post(url, json={"text": text, "tonic": "C", "mode": "major"}, headers=auth)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert base64.b64decode(body["staff_pdf"]).startswith(b"%PDF")
+    score, _ = musicxml_to_score(base64.b64decode(body["musicxml"]), origin="reverse.musicxml")
+    first = [f"{e.pitch.step}{e.pitch.octave}" for e in score.measures[0].events if e.pitch and e.onset == "0"]
+    assert sorted(first) == ["C2", "C6"]
+
+    missing_key = client.post(url, json={"text": text}, headers=auth)
+    assert missing_key.status_code == 400
+    assert "key" in missing_key.json()["error"]["message"]
+
+    other, _ = register(client, "reverse-other@example.com")
+    denied = client.post(url, json={"text": text, "tonic": "C", "mode": "major"},
+                         headers={"Authorization": f"Bearer {other}"})
+    assert denied.status_code == 404

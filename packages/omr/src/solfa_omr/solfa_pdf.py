@@ -123,9 +123,10 @@ def _strip_octave_marker(token: str) -> tuple[str, int]:
     if not match:
         raise SolfaPDFError(f"Invalid sol-fa symbol {token!r}")
     symbol, marker = match.groups()
-    rank = marker.count("'") + sum(marker.count(mark) for mark in "¹²³")
+    # A superscript / subscript digit is a count (² = two octaves up), not one mark.
+    rank = marker.count("'") + sum(marker.count(mark) * size for size, mark in enumerate("¹²³", start=1))
     rank -= marker.count(",") + marker.count("`")
-    rank -= sum(marker.count(mark) for mark in "₁₂₃")
+    rank -= sum(marker.count(mark) * size for size, mark in enumerate("₁₂₃", start=1))
     return symbol, rank
 
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from collections import Counter
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -13,9 +15,11 @@ from solfa_omr.staff_pdf import render_staff_pdf
 
 from music_engine.exporters.musicxml import score_to_musicxml
 from music_engine.importers.musicxml import musicxml_to_score
-from music_engine.models.score import TimeSignature
+from music_engine.models.score import KeyContext, TimeSignature
+from music_engine.render.text import render_score_text
 from music_engine.solfa.convert import convert_score
 from music_engine.solfa.profiles import ProfileRegistry
+from music_engine.theory.keys import tonic_for
 
 SOLFA = """== Phase 4 scale
 key: C major (user)
@@ -110,7 +114,62 @@ S: d¹:r':m₂:f
 """
     parsed = parse_solfa_text(text)
     octaves = [event.pitch.octave for event in parsed.score.measures[0].events if event.pitch]
-    assert octaves == [5, 5, 3, 4]
+    # The digit is a count, as the forward renderer writes it: m₂ is two octaves below.
+    assert octaves == [5, 5, 2, 4]
+
+
+def test_superscript_and_subscript_digits_count_octaves() -> None:
+    text = "key: C major\nmetre: 4/4\nS: d²:d³:d₂:d₃\nB: d,,:d''':d'':d,,,\n"
+    events = parse_solfa_text(text).score.measures[0].events
+    octaves = {part: [e.pitch.octave for e in events if e.part_id == part and e.pitch] for part in ("S", "B")}
+    assert octaves == {"S": [6, 7, 2, 1], "B": [2, 7, 6, 1]}
+
+
+GOLDEN = Path(__file__).resolve().parents[3] / "golden"
+GOLDEN_PIECES = json.loads((GOLDEN / "manifest.json").read_text(encoding="utf-8"))["pieces"]
+# Structures the v1 reverse parser refuses on purpose (one key, one metre, full bars, no repeats).
+UNSUPPORTED = {
+    "g05_modulation_c_to_g",
+    "g06_pickup_bar",
+    "g19_time_change_3_4_to_4_4",
+    "g20_repeat_endings",
+    "g28_modulation_c_to_f",
+    "g30_modulation_c_to_e_flat",
+}
+# g07 ties a note across a rest, which a sol-fa hold cannot express.
+MALFORMED = {"g07_ties_and_rests"}
+
+
+@pytest.mark.parametrize("ascii_mode", [False, True], ids=["unicode", "ascii"])
+@pytest.mark.parametrize("entry", GOLDEN_PIECES, ids=[p["id"] for p in GOLDEN_PIECES])
+def test_sol_fa_text_converts_back_to_the_same_staff_notes(entry: dict, ascii_mode: bool) -> None:
+    if entry["id"] in MALFORMED:
+        pytest.skip("golden file ties a note across a rest")
+    score, _ = musicxml_to_score((GOLDEN / entry["musicxml"]).read_bytes(), origin=entry["id"])
+    mode = entry["key"][1]
+    context = KeyContext(tonic=tonic_for(entry["key"][0], mode).name(), mode=mode, source="user")
+    profile = ProfileRegistry().get(entry["profile"])
+    conversion = convert_score(score, context, entry["profile"])
+    text, _ = render_score_text(score, conversion, profile, ascii_mode=ascii_mode)
+
+    def parse():
+        return parse_solfa_text(text, tonic_override=context.tonic, mode_override=mode, profile_override=profile.id)
+
+    if entry["id"] in UNSUPPORTED:
+        with pytest.raises(SolfaPDFError):
+            parse()
+        return
+
+    def notes(s):
+        # A tied chain is split differently by sol-fa holds, so compare tied notes by onset and pitch.
+        return Counter(
+            (e.onset, e.duration if e.tie == "none" else None, e.pitch.step, e.pitch.alter, e.pitch.sounding_midi)
+            for m in s.measures
+            for e in m.events
+            if e.kind == "note" and e.pitch
+        )
+
+    assert notes(parse().score) == notes(score)
 
 
 def test_holds_extend_notes_and_tie_across_bar_lines() -> None:
