@@ -78,7 +78,7 @@ def test_la_minor_harmonic_and_melodic_colours():
     )
     _score, conversion, _f = _convert(xml, "A", "minor", LA)
     # la-based A minor: F# -> fi, G# -> si (harmonic); descending G, F -> so, fa
-    assert _syllables(conversion) == ["fi", "si", "la", "so", "fa", "mi"]
+    assert _syllables(conversion) == ["fe", "se", "lah", "soh", "fah", "me"]
 
 
 def test_recompute_check_detects_tampering():
@@ -111,8 +111,8 @@ def test_recompute_agrees_on_major_chromatic_colours():
     score, conversion, _f = _convert(xml, "C", "major", LA)
     # Raised: di ri fi si li; lowered: me le te (C major, offset-keyed tables).
     assert _syllables(conversion) == [
-        "di", "ri", "fi", "si", "li", "do",
-        "me", "le", "te", "do",
+        "de", "re", "fe", "se", "le", "doh",
+        "ma", "lo", "ta", "doh",
     ]
     assert not recompute_check(score, conversion, 0, "major", LA)
 

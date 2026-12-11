@@ -298,18 +298,17 @@
     // The time signature lives on each measure, not on the score root.
     const ts = measures.map(m => m.time_signature).find(Boolean) || null;
     const isCompound = (ts?.numerator || 4) >= 6;
-    const CHROMATIC = new Set(["de","di","ra","fe","fi","se","si","ta","le","me","ma"]);
-    const COLORS = { de:"#0D9488", di:"#0D9488", fi:"#0D9488", ra:"#4F46E5", ta:"#4F46E5", se:"#4F46E5", le:"#4F46E5", fe:"#D97706", me:"#D97706" };
     function syl(r) {
       if (!r) return "?";
-      // Prefer the syllable ("do", "me"); fall back to the letter for results
-      // that carry no syllable. The octave marker is appended as the engine
-      // renders it (e.g. "d" + "," for the octave below the reference).
-      const text = r.syllable || r.letter;
+      // Letters as printed sol-fa shows them (d r m, chromatics by full name:
+      // fe, ta); fall back to the syllable. The octave mark is appended as the
+      // engine renders it (d¹, s₁).
+      const text = r.letter || r.syllable;
       if (!text) return "?";
       const marked = `${text}${r.octave_marker || ""}`;
-      const clean = text.replace(/[?',.]/g, "").toLowerCase();
-      if (CHROMATIC.has(clean)) return `<span class="font-bold" style="color:${COLORS[clean] || "#0D9488"}">${marked}</span>`;
+      // A chromatic note's letter is its full name (two letters or more).
+      const clean = text.replace(/[?',.^v]/g, "");
+      if (clean.length > 1) return `<span class="font-bold" style="color:#0D9488">${marked}</span>`;
       return marked;
     }
     let html = '<div class="flex flex-col gap-5 text-black">';

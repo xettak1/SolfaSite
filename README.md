@@ -32,10 +32,10 @@ Demo output (excerpt of the C-major golden piece):
 == Golden 01 - C major scale, SATB
 key: C major (user)
 profile: curwen_la_minor_v1
-S: d':r':m':f' | s':l':t':d''
-A: s:l:t:d' | r':m':f':s'
-T: m':f':s':l' | t':d'':r'':m''
-B: d:s,:d:m | d:s,:d:d
+S: d' :r' :m' :f' | s' :l' :t' :d''
+A: s :l :t :d' | r' :m' :f' :s'
+T: m' :f' :s' :l' | t' :d'' :r'' :m''
+B: d :s, :d :m | d :s, :d :d
 ```
 
 (Use `--marks ascii` for the plain-text `d,`/`d'` octave fallback. Soprano and alto marks

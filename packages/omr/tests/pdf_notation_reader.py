@@ -52,12 +52,33 @@ def page_streams(pdf: bytes) -> list[str]:
     return streams
 
 
+_MARKED_HEAD = re.compile(rf"BT /(F\d) {NUM} Tf {NUM} {NUM} Td ")
+_MARKED_PART = re.compile(r"\(((?:\\.|[^\\)])*)\) Tj|(-?[\d.]+) Ts \[\((\d)\) -?[\d.]+\] TJ")
+
+
+def _marked_text(line: str) -> tuple[str, float, float, float, str] | None:
+    """A sol-fa row whose octave marks are raised/lowered digits, read back in
+    the ASCII form (d' / d,) the golden rows use."""
+    head = _MARKED_HEAD.match(line)
+    if head is None or " Ts " not in line:
+        return None
+    value = ""
+    for part in _MARKED_PART.finditer(line, head.end()):
+        if part.group(1) is not None:
+            value += part.group(1).replace("\\(", "(").replace("\\)", ")").replace("\\\\", "\\")
+        elif float(part.group(2)) != 0:
+            value += ("'" if float(part.group(2)) > 0 else ",") * int(part.group(3))
+    return head.group(1), float(head.group(2)), float(head.group(3)), float(head.group(4)), value
+
+
 def parse(stream: str) -> Page:
     page = Page()
     text_re = re.compile(rf"BT /(F\d) {NUM} Tf {NUM} {NUM} Td \((.*)\) Tj ET")
     line_re = re.compile(rf"{NUM} w {NUM} {NUM} m {NUM} {NUM} l S")
     for line in stream.splitlines():
-        if m := text_re.fullmatch(line):
+        if marked := _marked_text(line):
+            page.text.append(marked)
+        elif m := text_re.fullmatch(line):
             value = m.group(5).replace("\\(", "(").replace("\\)", ")").replace("\\\\", "\\")
             page.text.append((m.group(1), float(m.group(2)), float(m.group(3)), float(m.group(4)), value))
         elif m := line_re.fullmatch(line):

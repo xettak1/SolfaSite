@@ -47,6 +47,7 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
 
         source_revision_id = options.get("_source_revision_id")
         omr_findings: list[VerificationFinding] = []
+        solfa_context: KeyContext | None = None
         import_findings: list[VerificationFinding]
         if source_revision_id:
             source_revision = db.get(Revision, source_revision_id)
@@ -64,7 +65,41 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
             is_omr_input = Path(upload.filename).suffix.lower() in {
                 ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"
             }
-            if is_omr_input:
+            notation = options.get("source_notation") or "auto"
+            solfa_score: NormalizedScore | None = None
+            if Path(upload.filename).suffix.lower() == ".pdf" and notation != "staff":
+                job.stage, job.progress = "read_solfa", 15
+                db.commit()
+                from solfa_omr.tonic_layout import TonicLayoutError, parse_tonic_pdf
+
+                try:
+                    solfa_score, solfa_context, solfa_findings = parse_tonic_pdf(
+                        raw,
+                        source_name=Path(upload.filename).stem,
+                        tonic=options.get("tonic"),
+                        mode=cast(Literal["major", "minor"] | None, options.get("mode")),
+                        profile_id=str(options.get("solfa_profile") or "curwen_la_minor_v1"),
+                    )
+                except TonicLayoutError as exc:
+                    if notation == "solfa":
+                        job.status, job.stage, job.error_code = "failed", "read_solfa", "E_SOLFA_UNREADABLE"
+                        job.error_detail = str(exc)[:1000]
+                        db.commit()
+                        return {"status": job.status}
+            if solfa_score is not None:
+                score = solfa_score
+                import_findings = solfa_findings + [
+                    VerificationFinding(
+                        code="R_SOLFA_SOURCE_REVIEW",
+                        severity="review",
+                        message=(
+                            "This staff score was read from a printed sol-fa sheet. Check notes, rhythms "
+                            "and octaves against the source; it has not been accuracy-certified."
+                        ),
+                        affected=[f"upload:{upload.id}"],
+                    )
+                ]
+            elif is_omr_input:
                 job.stage, job.progress = "recognize", 15
                 db.commit()
                 from solfa_omr.source import OMRDocumentError, recognize_source
@@ -99,7 +134,12 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
                 job.stage, job.progress = "import", 15
                 db.commit()
                 score, import_findings = musicxml_to_score(raw, origin=upload.filename)
-        inferred, context_findings = infer_key_context(score)
+        if solfa_context is not None:
+            # The sheet's "Doh = ..." line (or the user's key) states the key.
+            inferred = solfa_context
+            context_findings: list[VerificationFinding] = []
+        else:
+            inferred, context_findings = infer_key_context(score)
         ts_option = options.get("time_signature")
         ts_text = str(ts_option) if ts_option else None
         if ts_text:
@@ -112,7 +152,7 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
         context = KeyContext(
             tonic=tonic,
             mode=cast(Literal["major", "minor"], mode),
-            source="user" if options.get("tonic") or options.get("mode") else inferred.source,
+            source="user" if options.get("tonic") or options.get("mode") or solfa_context else inferred.source,
             candidates=inferred.candidates,
         )
         profile_id = str(options.get("solfa_profile") or "curwen_la_minor_v1")

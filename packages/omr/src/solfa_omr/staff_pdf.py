@@ -154,6 +154,8 @@ def part_clefs(score: NormalizedScore) -> dict[str, str]:
     One pass over the whole score (so a part's clef is the same on every
     page): a median written pitch of middle C or above reads in treble, lower
     in bass. A part written an octave above sounding (tenor) is ``treble-8``.
+    A stated octave-down treble clef is kept; a stated bass clef is kept
+    while the part's median is at most two steps above middle C.
     Parts with no pitched notes fall back to the voice role.
     """
     positions: dict[str, list[int]] = {part.part_id: [] for part in score.parts}
@@ -168,7 +170,16 @@ def part_clefs(score: NormalizedScore) -> dict[str, str]:
     clefs: dict[str, str] = {}
     for part in score.parts:
         values = sorted(positions[part.part_id])
-        treble = values[len(values) // 2] >= middle_c if values else part.voice_role not in ("T", "B")
+        median = values[len(values) // 2] if values else None
+        if part.clef.startswith("G") and "oct -1" in part.clef:
+            clefs[part.part_id] = "treble-8"
+            continue
+        # A stated bass clef is kept while the part sits near it (a tenor
+        # around middle C); a part centred well above middle C reads in treble.
+        if part.clef.startswith("F") and (median is None or median <= middle_c + 2):
+            clefs[part.part_id] = "bass"
+            continue
+        treble = median >= middle_c if median is not None else part.voice_role not in ("T", "B")
         if not treble:
             clefs[part.part_id] = "bass"
         else:
@@ -251,7 +262,9 @@ def _draw_measure(
         clef = "bass" if part.voice_role in ("T", "B") else "treble"
     treble = clef != "bass"
     commands.append(_line(x, bottom_y, x, bottom_y + 32))
-    commands.append(_text(x + 3, bottom_y + 49, str(measure.number or measure_index + 1), 7))
+    if not measure.is_pickup:  # a pickup bar is not numbered
+        number = measure.number if measure.number is not None else measure_index + 1
+        commands.append(_text(x + 3, bottom_y + 49, str(number), 7))
     first_in_system = measure_index % MEASURES_PER_SYSTEM == 0
     fifths = measure.key_signature.fifths if measure.key_signature else 0
     ts = measure.time_signature
@@ -358,10 +371,28 @@ def _page_stream(
     return "".join(commands).encode("ascii")
 
 
+def with_inherited_signatures(score: NormalizedScore) -> NormalizedScore:
+    """A copy where every measure states the key and meter in effect.
+
+    A measure without its own key or time signature keeps the previous one;
+    drawing code reads both per measure.
+    """
+    if all(m.key_signature is not None and m.time_signature is not None for m in score.measures):
+        return score
+    key = time = None
+    measures = []
+    for measure in score.measures:
+        key = measure.key_signature or key
+        time = measure.time_signature or time
+        measures.append(measure.model_copy(update={"key_signature": key, "time_signature": time}))
+    return score.model_copy(update={"measures": measures})
+
+
 def render_staff_pdf(score: NormalizedScore) -> bytes:
     """Draw a legible vector staff PDF without a native notation dependency."""
     if not score.parts or not score.measures:
         raise ValueError("a score needs at least one part and one measure")
+    score = with_inherited_signatures(score)
     page_ranges = [
         (start, min(start + MEASURES_PER_SYSTEM, len(score.measures)))
         for start in range(0, len(score.measures), MEASURES_PER_SYSTEM)

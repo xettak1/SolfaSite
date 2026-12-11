@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pypdfium2 as pdfium
 import pytest
+from pdf_notation_reader import solfa_rows_from_pdf
 from solfa_omr.cli import main
 from solfa_omr.combined_pdf import render_staff_and_solfa_pdf
 from solfa_omr.solfa_pdf import SolfaPDFError, parse_solfa_text
@@ -255,16 +256,18 @@ def test_combined_staff_and_solfa_pdf_draws_both_notations() -> None:
         staff_text = staff_only[0].get_textpage().get_text_range()
         staff_only.close()
         assert "Doh" not in staff_text and "Key:" not in staff_text
-        # Octave marks are shown by default, folded to ASCII for the PDF font.
-        assert "S: d':r':m':f' | s':l':t':d''" in text
-        assert "B: d,:s,,:d,:m, | d,:s,,:d,:d," in text
+        # Octave marks are drawn as small raised/lowered digits (d¹, s₂), as on
+        # printed sol-fa; read back in ASCII form they match the text layout.
+        rows = solfa_rows_from_pdf(pdf_bytes)
+        assert rows["S"] == ["d' :r' :m' :f' | s' :l' :t' :d''"]
+        assert rows["B"] == ["d, :s,, :d, :m, | d, :s,, :d, :d,"]
         image = page.render(scale=1).to_pil().convert("L")
         assert image.width > 800 and image.getextrema()[0] < 250
     finally:
         document.close()
     plain = pdfium.PdfDocument(render_staff_and_solfa_pdf(parsed.score, conversion, profile, show_octave=False))
     try:
-        assert "S: d:r:m:f | s:l:t:d" in plain[0].get_textpage().get_text_range()
+        assert "S: d :r :m :f | s :l :t :d" in plain[0].get_textpage().get_text_range()
     finally:
         plain.close()
 

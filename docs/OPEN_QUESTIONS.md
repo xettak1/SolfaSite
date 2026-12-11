@@ -5,7 +5,7 @@ until the owner answers.
 
 | # | Question | Current default in code | Where it matters |
 |---|---|---|---|
-| 1 | Chromatic syllable set for your choirs (Appendix A.2 or another tradition?) | A.2: di ri fi si li / ra me se le te | profile JSON tables |
+| 1 | Chromatic syllable set for your choirs (Appendix A.2 or another tradition?) | **Decided:** Curwen, as on the choir's printed sheets: de re fe se le / ra ma ba lo ta, naturals doh ray me fah soh lah te (`curwen_la_minor_v1` v4). `movable_do_doh_minor_v1` keeps A.2 | profile JSON tables |
 | 2 | Minor-key convention: la-based or doh-based? | la-based (`curwen_la_minor_v1`) as default profile; doh-based available as second profile | profile selection per revision |
 | 3 | Names for the raised 6th/7th in minor (provisional A.3 names "ba"/"se" collide with the A.2 table) | **ANSWERED (2026-10-13)**: keep A.2 names, no overrides (DECISIONS D12). La-based minor: raised 7th -> `si`, raised 6th -> `fi`. Doh-based minor: raised 6th/7th that coincide with the parallel-major scale tone are `la`/`ti` | solfa/convert.py, solfa/profiles JSON |
 | 4 | Octave reference: unmarked octave = doh nearest middle C; ties resolve upward - correct for tenor/bass reading? | yes (nearest_middle_c, upward) | solfa/octave.py |

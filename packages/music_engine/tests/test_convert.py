@@ -78,14 +78,15 @@ SCORE_G_MAJOR_MARKER = SCORE_G
 def test_g_major_key_signature_not_a_chromatic():
     _, result = _convert(SCORE_G, "G", "major")
     letters = [r.letter for r in result.results]
-    # G is the tonic: G A B C | D F# G -> d r m f | s t d''
+    # G is the tonic: G A B C | D F# G -> d r m f | s t d'
     assert letters[:4] == ["d", "r", "m", "f"]
     assert letters[4:] == ["s", "t", "d"]
-    assert [r.octave_marker for r in result.results][4] == "'"
-    assert [r.octave_marker for r in result.results][6] == "''"
+    # Doh is G4 (the octave starting at middle C): D5 is in doh's octave, G5 is d'.
+    assert [r.octave_marker for r in result.results][4] == ""
+    assert [r.octave_marker for r in result.results][6] == "'"
     assert not any(f.code in ("E_DOUBLE_ACCIDENTAL", "E_NO_SYLLABLE") for f in result.findings)
 
-def test_lowered_leading_tone_in_g_major_is_te():
+def test_lowered_leading_tone_in_g_major_is_ta():
     xml = score_xml(
         "F Natural in G",
         [{"name": "Soprano", "measures": [
@@ -94,7 +95,7 @@ def test_lowered_leading_tone_in_g_major_is_te():
         key=(1, "major"),
     )
     _, result = _convert(xml, "G", "major")
-    assert [r.letter for r in result.results] == ["d", "te"]
+    assert [r.letter for r in result.results] == ["d", "ta"]
 
 
 def test_enharmonics_csharp_vs_dflat_in_c_major():
@@ -106,7 +107,7 @@ def test_enharmonics_csharp_vs_dflat_in_c_major():
     )
     _, result = _convert(xml, "C", "major")
     letters = [r.letter for r in result.results]
-    assert letters == ["di", "ra", "m"]
+    assert letters == ["de", "ra", "m"]
     traces = [r.trace for r in result.results]
     assert "raised" in traces[0] and "lowered" in traces[1]
 
@@ -124,7 +125,7 @@ A_MINOR = score_xml(
 def test_a_minor_la_based_with_raised_seventh():
     _, result = _convert(A_MINOR, "A", "minor")
     letters = [r.letter for r in result.results]
-    assert letters == ["l", "t", "d", "r", "m", "f", "si", "l"]
+    assert letters == ["l", "t", "d", "r", "m", "f", "se", "l"]
     # doh = C: A4/B4 are in the unmarked window; C5 and above carry marks.
     assert [r.octave_marker for r in result.results][:4] == ["", "", "'", "'"]
 
@@ -247,7 +248,7 @@ def test_g_minor_la_based_takes_doh_b_flat_without_a_false_mismatch():
         ]}],
     ).replace("<fifths>0</fifths>", "<fifths>-2</fifths>")
     _score, result = _convert(xml, "G", "minor")
-    assert [r.syllable for r in result.results] == ["la", "do", "mi", "do"]
-    # B flat just below middle C is the unmarked doh (doh B flat 3), not "an octave below B".
-    assert [r.octave_marker for r in result.results] == ["", "'", "'", ""]
+    assert [r.syllable for r in result.results] == ["lah", "doh", "me", "doh"]
+    # Doh is B flat 4 (the octave starting at middle C): G4 is the lah below it.
+    assert [r.octave_marker for r in result.results] == [",", "", "", ","]
     assert "R_TONIC_SIG_MISMATCH" not in {f.code for f in result.findings}
