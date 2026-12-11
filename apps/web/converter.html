@@ -138,6 +138,16 @@
               </label>
             </div>
           </div>
+          <!-- Source notation -->
+          <div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm space-y-space-md">
+            <div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-secondary text-[20px]">library_music</span><h2 class="font-headline-sm text-headline-sm text-on-surface font-semibold">What does the PDF show?</h2></div>
+            <select class="w-full py-2 px-space-sm rounded bg-surface-container-low text-on-surface text-body-sm focus:outline-none focus:ring-1 focus:ring-primary" id="source-notation">
+              <option value="auto">Detect automatically</option>
+              <option value="staff">Staff notation</option>
+              <option value="solfa">Tonic sol-fa sheet</option>
+            </select>
+            <p class="font-body-sm text-body-sm text-on-surface-variant">A printed sol-fa sheet (S/A, lyrics, T/B rows) is read directly and turned into a staff score; its <span class="font-mono">Doh =</span> line sets the key unless you set one below.</p>
+          </div>
           <!-- Syllable Profile -->
           <div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm space-y-space-md">
             <div class="flex items-center justify-between">
@@ -282,7 +292,7 @@
       // First conversion runs /process on the staged upload. "Infer key" omits
       // tonic/mode so the server derives them from the score; only the manual
       // override sends an explicit key.
-      const body = { file_id: uploadedFile.id, solfa_profile: profile };
+      const body = { file_id: uploadedFile.id, solfa_profile: profile, source_notation: $("#source-notation")?.value || "auto" };
       if (!infer) {
         const tonic = $(".tonic-btn.active")?.dataset.val || "C";
         const acc = $(".acc-btn.active")?.dataset.val || "";

@@ -15,10 +15,13 @@ def test_bundled_profiles_load():
 def test_la_minor_default_values():
     profile = ProfileRegistry().get("curwen_la_minor_v1")
     assert profile.minor_basis == "la"
-    assert profile.diatonic_syllable(0, minor=False) == "do"
+    # Curwen spellings: doh ray me fah soh lah te; de re fe se le / ra ma ba lo ta.
+    assert profile.diatonic_syllable(0, minor=False) == "doh"
     assert profile.diatonic_letter(4) == "s"
-    assert profile.raise_table["3"] == "fi"
-    assert profile.lower_table["4"] == "se"
+    assert profile.raise_table["3"] == "fe"
+    assert profile.raise_table["4"] == "se"
+    assert profile.lower_table["4"] == "ba"
+    assert profile.lower_table["6"] == "ta"
 
 
 def test_doh_minor_tables():

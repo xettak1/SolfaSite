@@ -5,8 +5,9 @@ measures, one staff per voice) with the matching tonic sol-fa lines printed
 underneath, so a singer can read either notation for the same bars.
 
 Staff drawing is shared with :mod:`solfa_omr.staff_pdf`; the sol-fa block is
-the ASCII text layout from :func:`music_engine.render.text.render_score_text`
-set in Courier so the beat columns of every voice line up.
+the text layout from :func:`music_engine.render.text.render_score_text`
+set in Courier so the beat columns of every voice line up, with octave marks
+drawn as small raised or lowered digits as on printed sol-fa sheets.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from solfa_omr.staff_pdf import (
     _pdf_text,
     _text,
     part_clefs,
+    with_inherited_signatures,
 )
 
 ALLOWED_METERS = {(2, 4), (3, 4), (4, 4), (6, 8)}
@@ -47,6 +49,40 @@ SOLFA_BOTTOM_LIMIT = 36
 
 def _mono_text(x: float, y: float, value: str, size: float) -> str:
     return f"BT /F2 {size:.2f} Tf {x:.2f} {y:.2f} Td ({_pdf_text(value)}) Tj ET\n"
+
+
+_RAISED = {"¹": "1", "²": "2", "³": "3"}
+_LOWERED = {"₁": "1", "₂": "2", "₃": "3"}
+MARK_SCALE = 0.7  # octave-mark digits are set smaller, raised or lowered
+
+
+def _solfa_text(x: float, y: float, value: str, size: float) -> str:
+    """One sol-fa row in Courier, octave marks drawn as small raised or lowered
+    digits (d¹, s₁) the way printed sol-fa shows them.
+
+    Each mark still takes one full column (a TJ kern makes up the narrower
+    digit), so the pulses of every voice stay aligned.
+    """
+    if not any(char in _RAISED or char in _LOWERED for char in value):
+        return _mono_text(x, y, value, size)
+    small = size * MARK_SCALE
+    kern = -(COURIER_ADVANCE * (size - small)) / small * 1000
+    parts = [f"BT /F2 {size:.2f} Tf {x:.2f} {y:.2f} Td"]
+    run = ""
+    for char in value:
+        digit = _RAISED.get(char) or _LOWERED.get(char)
+        if digit is None:
+            run += char
+            continue
+        if run:
+            parts.append(f"({_pdf_text(run)}) Tj")
+            run = ""
+        rise = size * 0.45 if char in _RAISED else -size * 0.25
+        parts.append(f"/F2 {small:.2f} Tf {rise:.2f} Ts [({digit}) {kern:.1f}] TJ /F2 {size:.2f} Tf 0 Ts")
+    if run:
+        parts.append(f"({_pdf_text(run)}) Tj")
+    parts.append("ET\n")
+    return " ".join(parts)
 
 
 def _supported_measures(score: NormalizedScore) -> list[Measure]:
@@ -145,7 +181,7 @@ def _build_page_stream(
         page_score,
         page_conversion,
         profile,
-        ascii_mode=True,
+        ascii_mode=False,
         show_lyrics=False,
         show_octave=show_octave,
     )
@@ -168,7 +204,7 @@ def _build_page_stream(
             commands.append(_text(MARGIN_X, y, "... (sol-fa continues; see the text export)", 7))
             break
         if line.strip():
-            commands.append(_mono_text(MARGIN_X, y, line, size))
+            commands.append(_solfa_text(MARGIN_X, y, line, size))
         y -= line_height
 
     commands.append("Q\n")
@@ -188,6 +224,7 @@ def render_staff_and_solfa_pdf(
     """
     if not score.parts or not score.measures:
         raise ValueError("a score needs at least one part and one measure")
+    score = with_inherited_signatures(score)
     measures = _supported_measures(score)
     if not measures:
         raise ValueError("no measures in a supported meter (2/4, 3/4, 4/4, 6/8)")

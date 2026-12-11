@@ -172,10 +172,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f' | s':l':t':d''",
-            "A: s:l:t:d' | r':m':f':s'",
-            "T: m':f':s':l' | t':d'':r'':m''",
-            "B: d:s,:d:m | d:s,:d:d",
+            "S: d' :r' :m' :f' | s' :l' :t' :d''",
+            "A: s :l :t :d' | r' :m' :f' :s'",
+            "T: m' :f' :s' :l' | t' :d'' :r'' :m''",
+            "B: d :s, :d :m | d :s, :d :d",
         ],
     },
     {
@@ -204,10 +204,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f' | s':l':t':d''",
-            "A: s:l:t:d' | r':m':f':s'",
-            "T: m':f':s':l' | t':d'':t':d''",
-            "B: d:l,:s:d | d:f:s:m",
+            "S: d :r :m :f | s :l :t :d'",
+            "A: s, :l, :t, :d | r :m :f :s",
+            "T: m :f :s :l | t :d' :t :d'",
+            "B: d, :l,, :s, :d, | d, :f, :s, :m,",
         ],
     },
     {
@@ -236,10 +236,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: l:t:d':r' | m':f':si':l'",
-            "A: m:f:s:l | s:f:m:r",
-            "T: d':m':r':d' | t:d':r':d'",
-            "B: l,:l,:m,:l, | l,:si,:l,:l,",
+            "S: l :t :d' :r' | m' :f' :se' :l'",
+            "A: m :f :s :l | s :f :m :r",
+            "T: d' :m' :r' :d' | t :d' :r' :d'",
+            "B: l, :l, :m, :l, | l, :se, :l, :l,",
         ],
     },
     {
@@ -274,10 +274,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: di':di':ra':ra' | d':r':m':f'",
-            "A: ra':ra':di':di' | s:l:t:d'",
-            "T: m':r':d':r' | d':d':r':r'",
-            "B: d:s,:d:s, | d:s,:d:d",
+            "S: de' :de' :ra' :ra' | d' :r' :m' :f'",
+            "A: ra' :ra' :de' :de' | s :l :t :d'",
+            "T: m' :r' :d' :r' | d' :d' :r' :r'",
+            "B: d :s, :d :s, | d :s, :d :d",
         ],
     },
     {
@@ -308,10 +308,10 @@ PIECES: list[dict] = [
         "expected": [
             "metre: 4/4",
             "key changes: bar 2: d = s",
-            "S: d':r':m':f' | d'':r'':m'':d''",
-            "A: s:l:t:d' | s':l':m':s'",
-            "T: m':f':s':l' | t':d'':t':d''",
-            "B: d:s,:d:s, | d:s:d:m",
+            "S: d' :r' :m' :f' | d' :r' :m' :d'",
+            "A: s :l :t :d' | s :l :m :s",
+            "T: m' :f' :s' :l' | t :d' :t :d'",
+            "B: d :s, :d :s, | d, :s, :d, :m,",
         ],
     },
     {
@@ -340,10 +340,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: s | d':r':t:d'",
-            "A: m | s:l:s:s",
-            "T: d' | m':f':s':m'",
-            "B: s, | d:d:s,:d",
+            "S: s | d' :r' :t :d'",
+            "A: m | s :l :s :s",
+            "T: d' | m' :f' :s' :m'",
+            "B: s, | d :d :s, :d",
         ],
     },
     {
@@ -372,10 +372,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':-::r' | -:r':m':s'",
-            "A: :s:l:- | -:t:d':-",
-            "T: m':m':f':m' | d':-:m':-",
-            "B: ::: | d:-:s,:-",
+            "S: d' :- : :r' | - :r' :m' :s'",
+            "A: :s :l :- | - :t :d' :-",
+            "T: m' :m' :f' :m' | d' :- :m' :-",
+            "B: : : : | d :- :s, :-",
         ],
     },
     {
@@ -402,10 +402,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f'",
-            "A: s:s:s:s",
-            "T: m':f':s':l'",
-            "B: d:s,:d:s,",
+            "S: d' :r' :m' :f'",
+            "A: s :s :s :s",
+            "T: m' :f' :s' :l'",
+            "B: d :s, :d :s,",
         ],
     },
     {
@@ -467,10 +467,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f' | s':l':t':d''",
-            "A: s:l:t:d' | r':m':f':s'",
-            "T: m:f:s:l | t:d':r':m'",
-            "B: d:-:s,:- | d:-:-:-",
+            "S: d' :r' :m' :f' | s' :l' :t' :d''",
+            "A: s :l :t :d' | r' :m' :f' :s'",
+            "T: m :f :s :l | t :d' :r' :m'",
+            "B: d :- :s, :- | d :- :- :-",
         ],
     },
     {
@@ -499,10 +499,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f' | s':l':t':d''",
-            "A: s:l:t:d' | r':m':r':d'",
-            "T: m':f':s':l' | s':f':m':r'",
-            "B: d:s,:d:m | f:m:r:d",
+            "S: d :r :m :f | s :l :t :d'",
+            "A: s, :l, :t, :d | r :m :r :d",
+            "T: m :f :s :l | s :f :m :r",
+            "B: d, :s,, :d, :m, | f, :m, :r, :d,",
         ],
     },
     {
@@ -532,10 +532,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f' | s':l':f':r'",
-            "A: s:l:t:d' | t:l:s:f",
-            "T: m':f':s':l' | s':f':m':r'",
-            "B: d:s,:d:m | f:s:f:d",
+            "S: d' :r' :m' :f' | s' :l' :f' :r'",
+            "A: s :l :t :d' | t :l :s :f",
+            "T: m' :f' :s' :l' | s' :f' :m' :r'",
+            "B: d :s, :d :m | f :s :f :d",
         ],
     },
     {
@@ -572,10 +572,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 3/4",
-            "S: d':r':m' | f':m':r' | m':f':s' | d':-:-",
-            "A: s:s:s | l:s:f | s:l:t | m:-:-",
-            "T: m':m':m' | f':m':r' | m':r':m' | d':-:-",
-            "B: d:s,:d | f:s,:s, | d:s,:s, | d:-:-",
+            "S: d' :r' :m' | f' :m' :r' | m' :f' :s' | d' :- :-",
+            "A: s :s :s | l :s :f | s :l :t | m :- :-",
+            "T: m' :m' :m' | f' :m' :r' | m' :r' :m' | d' :- :-",
+            "B: d :s, :d | f :s, :s, | d :s, :s, | d :- :-",
         ],
     },
     {
@@ -605,10 +605,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':-.m':f':-.s' | l':-.f':m':-.r'",
-            "A: s:-.f:m:-.r | d':-.l:s:-.f",
-            "T: d':-.r':m':-.f' | m':-.f':m':-.r'",
-            "B: d:-:s,:- | d:-:s,:-",
+            "S: d' :- .m' :f' :- .s' | l' :- .f' :m' :- .r'",
+            "A: s :- .f :m :- .r | d' :- .l :s :- .f",
+            "T: d' :- .r' :m' :- .f' | m' :- .f' :m' :- .r'",
+            "B: d :- :s, :- | d :- :s, :-",
         ],
     },
     {
@@ -637,10 +637,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: l:t:d':r' | m':fi':si':l'",
-            "A: d:r:m:f | s:l:s:m",
-            "T: m:f:s:l | t:l:s:fi",
-            "B: l,:t,:d:r | m:r:d:t,",
+            "S: l :t :d' :r' | m' :fe' :se' :l'",
+            "A: d :r :m :f | s :l :s :m",
+            "T: m :f :s :l | t :l :s :fe",
+            "B: l, :t, :d :r | m :r :d :t,",
         ],
     },
     {
@@ -679,11 +679,11 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f' | s':l':s':f'",
+            "S: d' :r' :m' :f' | s' :l' :s' :f'",
             "Sl: Glo- ry ho- ly | sing- ing praise now",
-            "A: m:f:s:l | s:f:m:r",
-            "T: d':r':m':f' | m':r':d':t",
-            "B: d:s,:d:s, | d:f:s,:d",
+            "A: m :f :s :l | s :f :m :r",
+            "T: d' :r' :m' :f' | m' :r' :d' :t",
+            "B: d :s, :d :s, | d :f :s, :d",
         ],
     },
     {
@@ -720,11 +720,11 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f' | s':l':t':d''",
+            "S: d' :r' :m' :f' | s' :l' :t' :d''",
             "Sl: Be- hold the _ | Lamb",
-            "A: m:f:s:l | s:f:m:r",
-            "T: d':r':m':f' | m':r':d':t",
-            "B: d:s,:d:s, | d:f:s,:d",
+            "A: m :f :s :l | s :f :m :r",
+            "T: d' :r' :m' :f' | m' :r' :d' :t",
+            "B: d :s, :d :s, | d :f :s, :d",
         ],
     },
     {
@@ -803,10 +803,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre changes: metre 3/4; bar 3: 4/4",
-            "S: d':r':m' | f':s':l' | t':s':m':d' | d':-:-:-",
-            "A: s:l:t | d':t:l | s:m:d:m | m:-:-:-",
-            "T: m':f':s' | m':r':d' | r':d':s:d' | d':-:-:-",
-            "B: d:s,:d | f:m:r | s:d:s,:d | d:-:-:-",
+            "S: d' :r' :m' | f' :s' :l' | t' :s' :m' :d' | d' :- :- :-",
+            "A: s :l :t | d' :t :l | s :m :d :m | m :- :- :-",
+            "T: m' :f' :s' | m' :r' :d' | r' :d' :s :d' | d' :- :- :-",
+            "B: d :s, :d | f :m :r | s :d :s, :d | d :- :- :-",
         ],
     },
     {
@@ -847,10 +847,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: |:  d':r':m':f' | s':m':d':s |[1]  m':f':s':l'  :||[2]  s:l:t:d'",
-            "A: |:  s:l:t:d' | m':r':d':t |[1]  d':r':m':r'  :||[2]  d':t:l:s",
-            "T: |:  m':f':s':l' | s':f':m':r' |[1]  m':f':s':f'  :||[2]  m':r':d':m'",
-            "B: |:  d:s,:d:m | d:r:m:f |[1]  s:f:m:r  :||[2]  d:d:s,:d",
+            "S: |:  d' :r' :m' :f' | s' :m' :d' :s |[1]  m' :f' :s' :l'  :||[2]  s :l :t :d'",
+            "A: |:  s :l :t :d' | m' :r' :d' :t |[1]  d' :r' :m' :r'  :||[2]  d' :t :l :s",
+            "T: |:  m' :f' :s' :l' | s' :f' :m' :r' |[1]  m' :f' :s' :f'  :||[2]  m' :r' :d' :m'",
+            "B: |:  d :s, :d :m | d :r :m :f |[1]  s :f :m :r  :||[2]  d :d :s, :d",
         ],
     },
     {
@@ -879,10 +879,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: l:t:d':r' | m':fi':si':l'",
-            "A: m:f:s:l | s:f:m:r",
-            "T: d':r':m':f' | m':r':d':t",
-            "B: l,:m:l,:d | m:l:si:l",
+            "S: l :t :d' :r' | m' :fe' :se' :l'",
+            "A: m :f :s :l | s :f :m :r",
+            "T: d' :r' :m' :f' | m' :r' :d' :t",
+            "B: l, :m :l, :d | m :l :se :l",
         ],
     },
     {
@@ -911,10 +911,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':di':r':ri' | m':f':fi':si'",
-            "A: s:l:s:f | l:li:t:d'",
-            "T: m':m':r':r' | f':f':f':m'",
-            "B: d:m:s,:s, | f:f:s,:d",
+            "S: d' :de' :r' :re' | m' :f' :fe' :se'",
+            "A: s :l :s :f | l :le :t :d'",
+            "T: m' :m' :r' :r' | f' :f' :f' :m'",
+            "B: d :m :s, :s, | f :f :s, :d",
         ],
     },
     {
@@ -947,10 +947,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':t:te:l | le:s:se:f | me:ra:d:d",
-            "A: m:m:r:r | d:d:d:d | s,:l,:t,:d",
-            "T: s':s':f':f' | m':m':r':r' | d':d':r':m'",
-            "B: d:d:s,:s, | l,:l,:r:r | s,:s,:s,:d",
+            "S: d' :t :ta :l | lo :s :ba :f | ma :ra :d :d",
+            "A: m :m :r :r | d :d :d :d | s, :l, :t, :d",
+            "T: s' :s' :f' :f' | m' :m' :r' :r' | d' :d' :r' :m'",
+            "B: d :d :s, :s, | l, :l, :r :r | s, :s, :s, :d",
         ],
     },
     {
@@ -980,10 +980,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f' | s':l':t':d''",
-            "A: s:l:s:f | m:f:s:m",
-            "T: d':r':m':f' | m':r':d':t",
-            "B: d:s,:d:m | f:m:r:d",
+            "S: d' :r' :m' :f' | s' :l' :t' :d''",
+            "A: s :l :s :f | m :f :s :m",
+            "T: d' :r' :m' :f' | m' :r' :d' :t",
+            "B: d :s, :d :m | f :m :r :d",
         ],
     },
     {
@@ -1021,10 +1021,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f' | s':la':ti':d'' | d'':t':l':s' | f':m':r':d'",
-            "A: m:f:s:l | t:d':t:s | l:s:f:m | r:d:t,:d",
-            "T: s:l:t:d' | r':m':r':d' | d':t:l:s | f:s:l:t",
-            "B: d:r:m:f | s:f:m:r | d:t,:l,:s, | l,:t,:d:d",
+            "S: d' :r' :m' :f' | s' :la' :ti' :d'' | d'' :t' :l' :s' | f' :m' :r' :d'",
+            "A: m :f :s :l | t :d' :t :s | l :s :f :m | r :d :t, :d",
+            "T: s :l :t :d' | r' :m' :r' :d' | d' :t :l :s | f :s :l :t",
+            "B: d :r :m :f | s :f :m :r | d :t, :l, :s, | l, :t, :d :d",
         ],
     },
     {
@@ -1054,10 +1054,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f' | s':l':ti':d''",
-            "A: m:f:s:l | t:d':t:s",
-            "T: s:l:t:d' | r':m':f':m'",
-            "B: d:m:s,:d | l,:t,:d:d",
+            "S: d' :r' :m' :f' | s' :l' :ti' :d''",
+            "A: m :f :s :l | t :d' :t :s",
+            "T: s :l :t :d' | r' :m' :f' :m'",
+            "B: d :m :s, :d | l, :t, :d :d",
         ],
     },
     {
@@ -1086,10 +1086,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f' | s':si':l':s'",
-            "A: s:l:t:d' | r':d':t:l",
-            "T: m':f':s':l' | t':l':s':f'",
-            "B: l:m:l:d' | r':d':t:l",
+            "S: d :r :m :f | s :se :l :s",
+            "A: s, :l, :t, :d | r :d :t, :l,",
+            "T: m :f :s :l | t :l :s :f",
+            "B: l, :m, :l, :d | r :d :t, :l,",
         ],
     },
     {
@@ -1120,10 +1120,10 @@ PIECES: list[dict] = [
         "expected": [
             "metre: 4/4",
             "key changes: bar 2: d = f",
-            "S: d':r':m':f' | r':m':f':d'",
-            "A: s:l:t:d' | s:l:s:m",
-            "T: m':f':s':l' | m':f':m':r'",
-            "B: d:s,:d:s, | d,:s,:d:d",
+            "S: d' :r' :m' :f' | r' :m' :f' :d'",
+            "A: s :l :t :d' | s :l :s :m",
+            "T: m' :f' :s' :l' | m' :f' :m' :r'",
+            "B: d :s, :d :s, | d, :s, :d :d",
         ],
     },
     {
@@ -1152,10 +1152,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 4/4",
-            "S: d':r':m':f' | s':l':t':d''",
-            "A: s:l:t:d' | t:l:s:f",
-            "T: m':f':s':l' | s':f':m':r'",
-            "B: d:s,:d:m | f:m:r:d",
+            "S: d' :r' :m' :f' | s' :l' :t' :d''",
+            "A: s :l :t :d' | t :l :s :f",
+            "T: m' :f' :s' :l' | s' :f' :m' :r'",
+            "B: d :s, :d :m | f :m :r :d",
         ],
     },
     {
@@ -1187,10 +1187,10 @@ PIECES: list[dict] = [
         "expected": [
             "metre: 4/4",
             "key changes: bar 2: d = m",
-            "S: d':r':m':s' | f':m':r':d'",
-            "A: s:l:t:d' | l:s:f:m",
-            "T: d':r':m':f' | d':r':m':d'",
-            "B: d:s,:d:m | d:s,:d:d",
+            "S: d' :r' :m' :s' | f' :m' :r' :d'",
+            "A: s :l :t :d' | l :s :f :m",
+            "T: d' :r' :m' :f' | d' :r' :m' :d'",
+            "B: d :s, :d :m | d :s, :d :d",
         ],
     },
     {
@@ -1220,10 +1220,10 @@ PIECES: list[dict] = [
         ],
         "expected": [
             "metre: 2/4",
-            "S: d':r' | m':f'",
-            "A: s:l | t:d'",
-            "T: m':f' | s':l'",
-            "B: d:s, | d:s,",
+            "S: d' :r' | m' :f'",
+            "A: s :l | t :d'",
+            "T: m' :f' | s' :l'",
+            "B: d :s, | d :s,",
         ],
     },
 ]

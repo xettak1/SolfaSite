@@ -32,6 +32,9 @@ class ProcessRequest(BaseModel):
     solfa_profile: str = "curwen_la_minor_v1"
     # Optional meter override: every bar is judged and laid out against it.
     time_signature: str | None = Field(default=None, pattern=_METER_PATTERN)
+    # What a PDF shows: "auto" reads a printed sol-fa table when there is one
+    # and otherwise runs staff recognition.
+    source_notation: Literal["auto", "staff", "solfa"] = "auto"
 
 
 class InterpretationRequest(BaseModel):

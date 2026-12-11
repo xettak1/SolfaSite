@@ -3,13 +3,26 @@
 from __future__ import annotations
 
 import math
+import re
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 from functools import reduce
 from typing import cast
 
-from music_engine.models.score import NormalizedScore
+from music_engine.models.score import NormalizedScore, Part
 
+_CLEF_TEXT = re.compile(r"^([GFC])-(\d)(?:\(oct ([+-]?\d)\))?")
+
+
+def _clef_of(part: Part) -> tuple[str, int, int]:
+    """(sign, line, octave change) from the part's clef text, e.g. "G-2(oct -1)".
+
+    Parts without a readable clef fall back to bass clef for tenor and bass.
+    """
+    match = _CLEF_TEXT.match(part.clef or "")
+    if match:
+        return match.group(1), int(match.group(2)), int(match.group(3) or 0)
+    return ("F", 4, 0) if part.voice_role in ("T", "B") else ("G", 2, 0)
 
 def _element(parent: ET.Element, name: str, value: str | int | None = None) -> ET.Element:
     child = ET.SubElement(parent, name)
@@ -89,9 +102,12 @@ def score_to_musicxml(score: NormalizedScore) -> bytes:
                 _element(time, "beat-type", measure.time_signature.denominator)
             clef = _element(attributes, "clef")
             clef.set("number", str(part.staff_index))
-            sign, line = ("F", 4) if part.voice_role in ("T", "B") else ("G", 2)
+            sign, line, octave_change = _clef_of(part)
             _element(clef, "sign", sign)
             _element(clef, "line", line)
+            if octave_change:
+                # Treble-8 tenor: written an octave above its sounding pitch.
+                _element(clef, "clef-octave-change", octave_change)
 
             cursor = Fraction(0)
             events = sorted(

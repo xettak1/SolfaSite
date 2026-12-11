@@ -1,5 +1,5 @@
 metre: 4/4
-S: di':di':ra':ra' | d':r':m':f'
-A: ra':ra':di':di' | s:l:t:d'
-T: m':r':d':r' | d':d':r':r'
-B: d:s,:d:s, | d:s,:d:d
+S: de' :de' :ra' :ra' | d' :r' :m' :f'
+A: ra' :ra' :de' :de' | s :l :t :d'
+T: m' :r' :d' :r' | d' :d' :r' :r'
+B: d :s, :d :s, | d :s, :d :d

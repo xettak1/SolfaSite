@@ -1,6 +1,6 @@
 metre: 4/4
-S: d':r':m':f' | s':l':t':d''
+S: d' :r' :m' :f' | s' :l' :t' :d''
 Sl: Be- hold the _ | Lamb
-A: m:f:s:l | s:f:m:r
-T: d':r':m':f' | m':r':d':t
-B: d:s,:d:s, | d:f:s,:d
+A: m :f :s :l | s :f :m :r
+T: d' :r' :m' :f' | m' :r' :d' :t
+B: d :s, :d :s, | d :f :s, :d

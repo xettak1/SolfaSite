@@ -13,7 +13,7 @@ from __future__ import annotations
 from fractions import Fraction
 
 from music_engine.models.findings import VerificationFinding
-from music_engine.models.score import Measure, NormalizedScore, TimeSignature
+from music_engine.models.score import Measure, MusicEvent, NormalizedScore, TimeSignature
 from music_engine.models.solfa import ConversionResult, SolfaResult
 from music_engine.solfa.profiles import ConventionProfile
 from music_engine.theory.keys import parse_tonic, transpose_tonic
@@ -184,6 +184,14 @@ def render_measure_cells(
             covered_to = max(covered_to, beat_end)
             continue
 
+        beat_sep, sub_sep = separators(ts, profile)
+        if not _is_compound_measure(ts):
+            placed = _curwen_pulse(window, beat_start, blen, by_event, profile, ascii_mode, show_octave)
+            if placed is not None:
+                cells.append(placed)
+                covered_to = max(covered_to, beat_end)
+                continue
+
         # Sub-divided beat: lay the smallest common grid out across the window.
         min_dur = min(e.duration_f for e in window if e.duration_f >= 0) or blen
         n_sub = max(1, int(blen / min_dur)) if blen >= min_dur else 1
@@ -225,11 +233,69 @@ def render_measure_cells(
                 )
                 continue
             sub_cells.append(_syl_text(result, profile, ascii_mode, show_octave))
-        _beat_sep, sub_sep = separators(ts, profile)
         cells.append(sub_sep.join(sub_cells))
 
     del covered_to
     return cells, findings
+
+
+_QUARTER_PLACES = {Fraction(0), Fraction(1, 4), Fraction(1, 2), Fraction(3, 4)}
+
+
+def _curwen_pulse(
+    window: list[MusicEvent],
+    beat_start: Fraction,
+    blen: Fraction,
+    by_event: dict[str, SolfaResult],
+    profile: ConventionProfile,
+    ascii_mode: bool,
+    show_octave: bool,
+) -> str | None:
+    """One divided pulse in Curwen punctuation, as printed sol-fa sheets show it.
+
+    ``.`` marks the half pulse, ``,`` a quarter step and ``.,`` the three-quarter
+    point; a note held from before the pulse prints ``-`` and a rest is blank:
+    ``d .r``, ``d .,r``, ``d ,r .m ,f``, ``- .f ,f``. Returns None when a note
+    starts off the quarter grid (triplets, finer values), which the caller
+    lays out on an even grid instead.
+    """
+    places: list[tuple[Fraction, str]] = []
+    for event in sorted(window, key=lambda e: e.onset_f):
+        place = (event.onset_f - beat_start) / blen
+        if place < 0:
+            # Sounding into this pulse from before it: held (a rest stays blank).
+            places.append((Fraction(0), "" if event.kind == "rest" else profile.hold_symbol))
+            continue
+        if place not in _QUARTER_PLACES:
+            return None
+        if event.kind == "rest":
+            text = profile.rest_symbol if options_rest(profile) else ""
+        elif event.tie in ("stop", "continue"):
+            text = profile.hold_symbol
+        else:
+            result = by_event.get(event.event_id)
+            if result is None or result.syllable is None:
+                return None
+            text = _syl_text(result, profile, ascii_mode, show_octave)
+        places.append((place, text))
+    if not places or places[0][0] != 0:
+        places.insert(0, (Fraction(0), ""))
+    half, quarter = profile.half_beat_separator, profile.quarter_beat_separator
+    parts: list[str] = []
+    previous: Fraction | None = None
+    for place, text in places:
+        if previous is None:
+            parts.append(text)
+        elif place == Fraction(1, 2):
+            parts.append(half + text)
+        elif place == Fraction(3, 4) and previous != Fraction(1, 2):
+            parts.append(half + quarter + text)
+        else:
+            parts.append(quarter + text)
+        previous = place
+    if parts[0] == "" and len(parts) > 1:
+        return " ".join(parts[1:]) if parts[1] else None
+    return " ".join(parts)
 
 
 def _metre_changes_line(score: NormalizedScore) -> str:
@@ -388,7 +454,11 @@ def render_score_text(
             )
             findings.extend(cell_findings)
             beat_sep, _sub_sep = separators(measure.time_signature, profile)
-            body = f" {beat_sep.join(cells)} "
+            if _is_compound_measure(measure.time_signature):
+                body = f" {beat_sep.join(cells)} "
+            else:
+                # Printed sol-fa spacing: a space before each pulse mark, "d :r .m :f".
+                body = f" {(' ' + beat_sep).join(cells)} "
             left = "|: " if measure.repeat_start else ""
             if measure.repeat_ending is not None:
                 left = f"[{measure.repeat_ending}] {left}"

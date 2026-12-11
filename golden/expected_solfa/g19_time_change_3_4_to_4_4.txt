@@ -1,5 +1,5 @@
 metre changes: metre 3/4; bar 3: 4/4
-S: d':r':m' | f':s':l' | t':s':m':d' | d':-:-:-
-A: s:l:t | d':t:l | s:m:d:m | m:-:-:-
-T: m':f':s' | m':r':d' | r':d':s:d' | d':-:-:-
-B: d:s,:d | f:m:r | s:d:s,:d | d:-:-:-
+S: d' :r' :m' | f' :s' :l' | t' :s' :m' :d' | d' :- :- :-
+A: s :l :t | d' :t :l | s :m :d :m | m :- :- :-
+T: m' :f' :s' | m' :r' :d' | r' :d' :s :d' | d' :- :- :-
+B: d :s, :d | f :m :r | s :d :s, :d | d :- :- :-

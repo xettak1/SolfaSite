@@ -34,10 +34,10 @@ def doh_reference_midi(doh_pc: int, tie_resolves: str = "upward") -> int:
     return best
 
 
-# Voices sung from the bass staff. Under the "per_staff" octave reference their
-# unmarked octave is the one an octave below the treble voices' unmarked octave
-# (the doh of the bass staff), as in printed SATB sol-fa where tenor and bass
-# are marked relative to their own staff.
+# Voices sung from the bass staff. Under the "per_staff" octave reference the
+# treble voices' unmarked doh is the one in the octave that starts at middle C
+# (C4..B4) and tenor and bass use the doh an octave below (C3..B3), as printed
+# SATB sol-fa does: with doh B flat, soprano d is B flat 4 and bass d is B flat 3.
 LOWER_STAFF_ROLES = frozenset({"T", "B"})
 
 
@@ -57,10 +57,9 @@ def lower_staff_part_ids(parts: Iterable[Part]) -> frozenset[str]:
 
 def doh_reference_for(doh_pc: int, octave_reference: str, tie_resolves: str, lower_staff: bool) -> int:
     """MIDI pitch of the unmarked doh for a voice under the given profile setting."""
-    reference = doh_reference_midi(doh_pc, tie_resolves)
-    if octave_reference == "per_staff" and lower_staff:
-        reference -= 12
-    return reference
+    if octave_reference == "per_staff":
+        return MIDDLE_C_MIDI + doh_pc - (12 if lower_staff else 0)
+    return doh_reference_midi(doh_pc, tie_resolves)
 
 
 def octave_rank(sounding_midi: int, reference_midi: int) -> int:

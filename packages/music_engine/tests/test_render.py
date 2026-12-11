@@ -60,7 +60,7 @@ def test_holds_within_and_across_bars():
     )
     lines = _lines_for(xml)
     # beat1 sings, the second beat it holds shows '-', then the next note sings.
-    assert lines == ["S: d':-:r':- | d:m':-:r'"]
+    assert lines == ["S: d' :- :r' :- | d :m' :- :r'"]
 
 
 def test_tie_across_barline_renders_hold():
@@ -72,7 +72,7 @@ def test_tie_across_barline_renders_hold():
         ]}],
     )
     lines = _lines_for(xml)
-    assert lines == ["S: d':-:r':- | -:r':m':f'"]
+    assert lines == ["S: d' :- :r' :- | - :r' :m' :f'"]
 
 
 def test_rest_blank_cell_and_eighth_subdivision():
@@ -88,7 +88,7 @@ def test_rest_blank_cell_and_eighth_subdivision():
     )
     lines = _lines_for(xml)
     # beat2 is a rest (blank), beat3 carries two eighths joined by '.'.
-    assert lines == ["S: d'::r'.m':s'"]
+    assert lines == ["S: d' : :r' .m' :s'"]
 
 
 def test_compound_meter_6_8_group_punctuation():
@@ -119,7 +119,7 @@ def test_pickup_bar_shorter_grid():
         ]}],
     )
     lines = _lines_for(xml)
-    assert lines == ["S: s | d':r':m':f'"]
+    assert lines == ["S: s | d' :r' :m' :f'"]
 
 
 def test_simple_duple_2_4_renders_two_beats():
@@ -132,7 +132,7 @@ def test_simple_duple_2_4_renders_two_beats():
         time=(2, 4),
     )
     lines = _lines_for(xml)
-    assert lines == ["S: d':r' | m':d'"]
+    assert lines == ["S: d' :r' | m' :d'"]
 
 
 def test_cut_time_2_2_uses_half_note_beats():
@@ -147,7 +147,7 @@ def test_cut_time_2_2_uses_half_note_beats():
     )
     lines = _lines_for(xml)
     # Two half-note beats per bar; quarter pairs share a beat; the whole note holds both.
-    assert lines == ["S: d':r' | m'.r':d'.r' | m':-"]
+    assert lines == ["S: d' :r' | m' .r' :d' .r' | m' :-"]
 
 
 def test_html_and_text_agree_when_a_shared_staff_voice_drops_out():

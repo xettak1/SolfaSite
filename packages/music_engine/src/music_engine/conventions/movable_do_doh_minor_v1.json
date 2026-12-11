@@ -1,7 +1,7 @@
 {
   "schema_version": "1",
   "id": "movable_do_doh_minor_v1",
-  "version": 2,
+  "version": 3,
   "description": "Movable-do, doh-based minor (the tonic of a minor key is 'do'; me/le/te name the lowered scale degrees).",
   "minor_basis": "doh",
   "letters": ["d", "r", "m", "f", "s", "l", "t"],

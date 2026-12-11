@@ -147,7 +147,9 @@ def _symbol_pitch(
     direction = 0
     if symbol in profile.letters:
         offset = profile.letters.index(symbol)
-    elif symbol in {"do", "re", "mi", "fa", "so", "la", "ti", "me", "le", "te"}:
+    else:
+        # The profile's own spellings decide: in Curwen "re" is raised ray and
+        # "me"/"te" are the plain 3rd and 7th.
         syllable_table = profile.minor_syllables if mode == "minor" else profile.syllables
         if symbol in syllable_table:
             offset = syllable_table.index(symbol)
@@ -192,15 +194,63 @@ def _symbol_pitch(
     return WrittenPitch(step=step, alter=alter, octave=octave)
 
 
-def _measure_groups(text: str, compound: bool) -> list[list[list[str]]]:
+# One symbol with its octave marks; an ASCII low mark "," is part of the
+# symbol unless a note or hold follows it directly ("d,r" = d, then r a
+# quarter later; "d," = low d).
+_PULSE_TOKEN = re.compile(
+    r"(?P<sym>(?:[A-Za-z]+[\^v]?|-)(?:['`¹²³₁₂₃]|,(?![A-Za-z\-]))*)|(?P<sep>\.,|\.|,)"
+)
+
+Slot = tuple[str, Fraction]  # symbol ("" = rest, "-" = hold) and its share of the pulse
+
+
+def _pulse_slots(pulse: str) -> list[Slot]:
+    """A pulse in Curwen punctuation -> slots: "." is the half pulse, "," a
+    quarter step and ".," the three-quarter point ("d .,r", "- .f ,f").
+    Without quarter marks the pulse splits evenly at each "." as before."""
+    text = re.sub(r"\s+", "", pulse)
+    tokens = [(m.lastgroup, m.group()) for m in _PULSE_TOKEN.finditer(text)]
+    if "".join(value for _kind, value in tokens) != text or not any(
+        kind == "sep" and "," in value for kind, value in tokens
+    ):
+        slots = text.split(".")
+        return [(slot, Fraction(1, len(slots))) for slot in slots]
+    placed: list[tuple[Fraction, str]] = []
+    position = Fraction(0)
+    pending = ""
+    for kind, value in tokens:
+        if kind == "sep":
+            pending += value
+            continue
+        if pending:
+            if "." in pending and "," in pending:
+                position = Fraction(3, 4)
+            elif pending.startswith("."):
+                position = Fraction(1, 2)
+            else:
+                position = position + Fraction(len(pending), 4)
+            pending = ""
+        if placed and position <= placed[-1][0] or position >= 1:
+            raise SolfaPDFError(f"Pulse {pulse.strip()!r} has punctuation that does not fit one pulse")
+        placed.append((position, value))
+    if not placed or placed[0][0] > 0:
+        placed.insert(0, (Fraction(0), ""))
+    ends = [place for place, _ in placed[1:]] + [Fraction(1)]
+    return [(value, end - place) for (place, value), end in zip(placed, ends, strict=True)]
+
+
+def _measure_groups(text: str, compound: bool) -> list[list[list[Slot]]]:
     bars = [part.strip() for part in text.split("|") if part.strip()]
-    result: list[list[list[str]]] = []
+    result: list[list[list[Slot]]] = []
     for bar in bars:
         beat_groups = bar.split("/") if compound else bar.split(":")
-        measure: list[list[str]] = []
+        measure: list[list[Slot]] = []
         for beat in beat_groups:
-            slots = beat.split(":") if compound else beat.split(".")
-            measure.append([re.sub(r"\s+", "", slot) for slot in slots])
+            if compound:
+                slots = beat.split(":")
+                measure.append([(re.sub(r"\s+", "", slot), Fraction(1, len(slots))) for slot in slots])
+            else:
+                measure.append(_pulse_slots(beat))
         result.append(measure)
     return result
 
@@ -284,7 +334,7 @@ def parse_solfa_text(
         if role in populated
     ]
     compound = signature.numerator >= 6 and signature.numerator % 3 == 0
-    grouped: dict[str, list[list[list[str]]]] = {
+    grouped: dict[str, list[list[list[Slot]]]] = {
         role: [measure for row in lines for measure in _measure_groups(row, compound)]
         for role, lines in populated.items()
     }
@@ -333,9 +383,8 @@ def parse_solfa_text(
             if len(beat_groups) > total_beats:
                 raise SolfaPDFError(f"{role} measure {m_index + 1} has too many beat groups")
             for beat in beat_groups:
-                group_length = beat_length
-                slot_length = group_length / len(beat)
-                for symbol in beat:
+                for symbol, share in beat:
+                    slot_length = beat_length * share
                     absolute_onset = measure_starts[m_index] + offset
                     if symbol in ("", "0", "rest", "R"):
                         active = None
@@ -428,6 +477,19 @@ def parse_solfa_pdf(
     profile_id: str | None = None,
 ) -> ParsedSolfaPDF:
     text, used_ocr = extract_pdf_text(data, filename)
+    if not used_ocr and not re.search(r"(?m)^\s*[SATB]\s*:", text):
+        # No labelled "S:" rows (labels are capitals; "s :" is a note): a printed
+        # hymnal-style sol-fa table.
+        from solfa_omr.tonic_layout import TonicLayoutError, parse_tonic_pdf
+
+        try:
+            score, context, layout_findings = parse_tonic_pdf(
+                data, source_name=Path(filename).stem, tonic=tonic, mode=mode,
+                profile_id=profile_id or DEFAULT_PROFILE_ID,
+            )
+        except TonicLayoutError as exc:
+            raise SolfaPDFError(str(exc)) from exc
+        return ParsedSolfaPDF(score, context, layout_findings, False, profile_id or DEFAULT_PROFILE_ID)
     parsed = parse_solfa_text(
         text,
         tonic_override=tonic,
