@@ -257,18 +257,19 @@ def _draw_measure(
     ts = measure.time_signature
     prev_ts = previous.time_signature if previous is not None else None
     prev_fifths = previous.key_signature.fifths if previous is not None and previous.key_signature else 0
-    meter_text = f"{ts.numerator}/{ts.denominator}" if ts else None
-    show_meter = meter_text is not None and (
+    meter_text: str | None = None
+    if ts is not None and (
         first_in_system or prev_ts is None or (prev_ts.numerator, prev_ts.denominator) != (ts.numerator, ts.denominator)
-    )
-    first_note_offset = 10
+    ):
+        meter_text = f"{ts.numerator}/{ts.denominator}"
+    first_note_offset: float = 10
     if first_in_system:
         commands.append(_text(x + 3, bottom_y + 39, CLEF_LABELS[clef], 7))
-        if show_meter:
+        if meter_text:
             commands.append(_text(x + 38, bottom_y + 39, meter_text, 7))
         first_note_offset = 64 + _draw_key_signature(commands, x + 58, bottom_y, treble, fifths, None)
     else:
-        if show_meter:
+        if meter_text:
             commands.append(_text(x + 6, bottom_y + 39, meter_text, 7))
         if fifths != prev_fifths:
             first_note_offset = 16 + _draw_key_signature(commands, x + 8, bottom_y, treble, fifths, prev_fifths)

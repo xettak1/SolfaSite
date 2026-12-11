@@ -52,7 +52,7 @@ function fmtTime(iso) { if (!iso) return ""; return new Date(iso).toLocaleTimeSt
 function pitchName(pitch) { if (!pitch) return "—"; const acc = pitch.alter > 0 ? "#".repeat(pitch.alter) : pitch.alter < 0 ? "b".repeat(-pitch.alter) : ""; return `${pitch.step}${acc}${pitch.octave}`; }
 async function downloadExport(projectId, format, revision) {
   const res = await fetch(`${api}/projects/${projectId}/exports`, { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ format }) });
-  if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.detail || `Export failed (${res.status})`); }
+  if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.error?.message || b.detail || `Export failed (${res.status})`); }
   const blob = await res.blob(); const url = URL.createObjectURL(blob); const a = document.createElement("a");
   a.href = url; const ext = format === "combined-pdf" ? "staff-solfa.pdf" : format;
   a.download = `solfasite-revision-${revision || "latest"}.${ext}`; a.click(); URL.revokeObjectURL(url);

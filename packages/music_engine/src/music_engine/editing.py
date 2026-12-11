@@ -326,11 +326,15 @@ def _update_note(score: NormalizedScore, op: UpdateNoteOp) -> None:
             ),
         )
 
+    # A longer note must still fit in its bar, whether or not it also moves.
+    rel = event.onset_f - measure.start_offset_f
+    if op.onset is not None:
+        rel = _parse_onset(op.onset, "update_note")
+    if op.onset is not None or op.duration is not None:
+        _check_within_bar(measure, rel, dur, "update_note")
     if op.duration is not None:
         event.duration = format_fraction(dur)
     if op.onset is not None:
-        rel = _parse_onset(op.onset, "update_note")
-        _check_within_bar(measure, rel, dur, "update_note")
         event.onset = format_fraction(measure.start_offset_f + rel)
         _sort_events(measure)
 
@@ -362,11 +366,14 @@ def _insert_measure(score: NormalizedScore, op: InsertMeasureOp) -> None:
         position = score.measures.index(anchor) + 1
     meter = _resolve_new_meter(score, op, anchor)
     span = Fraction(4 * meter.numerator, meter.denominator)
-    if anchor is not None:
+    if position < len(score.measures):
+        # Take the slot where the following bar begins now. (A pickup's
+        # declared meter length is longer than the pickup, so anchor start +
+        # bar length would overlap the bar after it.)
+        start = score.measures[position].start_offset_f
+    elif anchor is not None:
         anchor_extent = anchor.total_length_f if anchor.total_length_f is not None else span
         start = anchor.start_offset_f + anchor_extent
-    elif score.measures:
-        start = score.measures[0].start_offset_f
     else:
         start = Fraction(0)
     key_signature = None

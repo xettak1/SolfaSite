@@ -761,3 +761,64 @@ def test_finding_acknowledgement_flow(
     reverted = client.get(f"/api/v1/projects/{project['id']}/solfa", headers=auth).json()
     still_there = [f for f in reverted["findings"] if f["ack_key"] == key]
     assert still_there and not still_there[0]["human_reviewed"]
+
+
+def _processed_g01(client: TestClient, monkeypatch: pytest.MonkeyPatch, email: str) -> tuple[dict[str, str], str]:
+    from workers.tasks import process_musicxml
+
+    monkeypatch.setattr(process_musicxml, "apply_async", lambda *args, **kwargs: None)
+    token, _ = register(client, email)
+    auth = {"Authorization": f"Bearer {token}"}
+    project_id = client.post("/api/v1/projects", json={"name": "Revisions"}, headers=auth).json()["id"]
+    upload_id = _upload_g01(client, auth, project_id)
+    job = client.post(
+        f"/api/v1/projects/{project_id}/process",
+        headers=auth,
+        json={"file_id": upload_id, "tonic": "C", "mode": "major"},
+    ).json()
+    process_musicxml.apply(
+        args=[
+            job["job_id"],
+            {"file_id": upload_id, "tonic": "C", "mode": "major", "solfa_profile": "curwen_la_minor_v1"},
+        ],
+        throw=True,
+    )
+    return auth, project_id
+
+
+def test_reverting_a_correction_is_a_new_revision_not_a_duplicate(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    auth, project_id = _processed_g01(client, monkeypatch, "revert@example.com")
+    revision = client.get(f"/api/v1/projects/{project_id}/revisions/1", headers=auth).json()
+    event = next(e for m in revision["score"]["measures"] for e in m["events"] if e["kind"] == "note")
+
+    def correct(step: str) -> dict:
+        body = {"corrections": [{"event_id": event["event_id"], "step": step, "alter": 0, "octave": 5}]}
+        response = client.post(f"/api/v1/projects/{project_id}/corrections", headers=auth, json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    assert correct("D")["number"] == 2
+    assert correct("D")["duplicate"] is True  # a retry is still idempotent
+    assert correct("E")["number"] == 3
+    back = correct("D")  # same patch as revision 2, but a new change on top of 3
+    assert back["duplicate"] is False and back["number"] == 4
+    latest = client.get(f"/api/v1/projects/{project_id}/solfa", headers=auth).json()
+    pitch = next(e for m in latest["score"]["measures"] for e in m["events"] if e["event_id"] == event["event_id"])
+    assert pitch["pitch"]["step"] == "D"
+
+
+def test_revision_delete_protects_revisions_built_on_it(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    auth, project_id = _processed_g01(client, monkeypatch, "revdelete@example.com")
+    revision = client.get(f"/api/v1/projects/{project_id}/revisions/1", headers=auth).json()
+    event = next(e for m in revision["score"]["measures"] for e in m["events"] if e["kind"] == "note")
+    body = {"corrections": [{"event_id": event["event_id"], "step": "D", "alter": 0, "octave": 5}]}
+    assert client.post(f"/api/v1/projects/{project_id}/corrections", headers=auth, json=body).status_code == 201
+
+    blocked = client.delete(f"/api/v1/projects/{project_id}/revisions/1", headers=auth)
+    assert blocked.status_code == 409 and "Revision 2" in blocked.json()["error"]["message"]
+    assert client.delete(f"/api/v1/projects/{project_id}/revisions/2", headers=auth).status_code == 204
+    assert client.delete(f"/api/v1/projects/{project_id}/revisions/1", headers=auth).status_code == 204
+    listing = client.get(f"/api/v1/projects/{project_id}/revisions", headers=auth).json()
+    assert listing["items"] == []

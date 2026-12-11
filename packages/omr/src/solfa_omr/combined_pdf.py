@@ -101,7 +101,7 @@ def _build_page_stream(
     # Staff system.
     measure_width = (PAGE_WIDTH - MARGIN_X - STAFF_LEFT) / len(page_measures)
     row_step = _row_step(len(score.parts))
-    lowest_bottom = FIRST_STAFF_BOTTOM
+    lowest_bottom: float = FIRST_STAFF_BOTTOM
     for part_index, part in enumerate(score.parts):
         placed: list[tuple] = []
         bottom_y = FIRST_STAFF_BOTTOM - part_index * row_step

@@ -34,3 +34,6 @@ SOLFASITE_MASTER_AGENT_SCRIPT.md
 
 # Docker build dependency cache (Audiveris .deb fetched on the host)
 .build-cache/
+# Test / CI leftovers
+.api-tests-*/
+migrations-check.db

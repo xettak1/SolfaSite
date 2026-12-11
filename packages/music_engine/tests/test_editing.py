@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
+
 import pytest
 from conftest import measure, note, rests, score_xml
 
@@ -311,3 +313,26 @@ def test_failed_batch_leaves_input_untouched(imports):
     with pytest.raises(EditError, match="unknown event_id"):
         apply_edits(score, list(batch.edits))
     assert score.model_dump() == snapshot
+
+
+def test_update_note_duration_alone_must_fit_the_bar(imports):
+    score = _full_score(imports)
+    last = score.measures[0].events[-1]  # beat 4 of a full 4/4 bar
+    with pytest.raises(EditError, match="extends past the bar"):
+        apply_edits(score, [UpdateNoteOp(event_id=last.event_id, duration="2")])
+    first = score.measures[0].events[0]
+    updated = apply_edits(score, [UpdateNoteOp(event_id=first.event_id, duration="1/2")])
+    assert updated.measures[0].events[0].duration_f == Fraction(1, 2)
+
+
+def test_insert_measure_after_pickup_keeps_timeline_contiguous(imports):
+    pickup = [note("G", 4, 1)]
+    full = [note(step, 4, 1) for step in ("C", "D", "E", "F")]
+    xml = score_xml("Pickup", [{"name": "Soprano", "measures": [measure(pickup), measure(full)]}])
+    score, _ = imports(xml)
+    after_pickup = score.measures[1].start_offset_f
+    updated = apply_edits(score, [InsertMeasureOp(after_measure_id=score.measures[0].measure_id)])
+    inserted, shifted = updated.measures[1], updated.measures[2]
+    assert inserted.start_offset_f == after_pickup
+    assert shifted.start_offset_f == inserted.start_offset_f + 4
+    assert shifted.events[0].onset_f == shifted.start_offset_f

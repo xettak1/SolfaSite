@@ -152,8 +152,9 @@
       if (job.status === "failed") {
         $("#status-label").textContent = "Pipeline Failed";
         $("#status-dot").innerHTML = '<span class="relative inline-flex rounded-full h-3 w-3 bg-error"></span>';
-        $("#job-stage-text").textContent = job.error || "Job failed.";
-        logLine("ERROR", job.error || "Job failed.");
+        const reason = job.error_detail || job.error_code || "Job failed.";
+        $("#job-stage-text").textContent = reason;
+        logLine("ERROR", reason);
         return;
       }
       renderStages(Math.max(0, stageIdx), stageIdx > 0 ? stageIdx : 0);

@@ -38,6 +38,12 @@ def render_score_html(
     )
 
     by_event = results_by_event(conversion)
+    # Voices sharing a staff fill each other's beats (as in the text layout),
+    # so a resting second voice is a blank cell, not a '?' gap.
+    staff_members: dict[int, set[str]] = {}
+    for part in score.parts:
+        staff_members.setdefault(part.staff_index, set()).add(part.part_id)
+    staff_parts_for = {part.part_id: staff_members[part.staff_index] for part in score.parts}
     roles: dict[str, str] = {p.part_id: p.voice_role for p in score.parts}
     order = ("S", "A", "T", "B")
     part_ids = sorted(
@@ -50,10 +56,9 @@ def render_score_html(
         for i in range(0, len(score.measures), _MEASURES_PER_SYSTEM)
     ]
 
+    all_lyrics = _lyric_cells_by_measure(score) if show_lyrics else {}
     lyric_rows: dict[str, dict[str, list[str]]] = (
-        {p.part_id: _lyric_cells_by_measure(score).get(p.part_id, {}) for p in score.parts}
-        if show_lyrics
-        else {}
+        {p.part_id: all_lyrics.get(p.part_id, {}) for p in score.parts} if show_lyrics else {}
     )
 
     esc = html.escape
@@ -112,7 +117,14 @@ def render_score_html(
             out.append(f"<td class='role'>{esc(role)}</td>")
             for measure in system:
                 cells, _ = render_measure_cells(
-                    measure, part_id, conversion, profile, ascii_mode, show_octave=show_octave, by_event=by_event
+                    measure,
+                    part_id,
+                    conversion,
+                    profile,
+                    ascii_mode,
+                    staff_parts_for.get(part_id),
+                    show_octave=show_octave,
+                    by_event=by_event,
                 )
                 out.append(f"<td>{esc(' '.join(cells))}</td>")
             out.append("</tr>")

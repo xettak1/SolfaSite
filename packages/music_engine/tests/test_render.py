@@ -148,3 +148,28 @@ def test_cut_time_2_2_uses_half_note_beats():
     lines = _lines_for(xml)
     # Two half-note beats per bar; quarter pairs share a beat; the whole note holds both.
     assert lines == ["S: d':r' | m'.r':d'.r' | m':-"]
+
+
+def test_html_and_text_agree_when_a_shared_staff_voice_drops_out():
+    # Two voices on one staff: when the alto has no note on a beat the soprano
+    # covers, both layouts show a blank cell rather than a '?' gap.
+    import pathlib
+    import re
+
+    from music_engine.importers.musicxml import musicxml_to_score
+    from music_engine.render.html import render_score_html
+
+    golden = pathlib.Path(__file__).resolve().parents[3] / "golden" / "musicxml"
+    score, _ = musicxml_to_score(
+        (golden / "g08_two_staff_piano_satb.musicxml").read_bytes(), origin="g08"
+    )
+    first = score.measures[0]
+    alto_beat_two = next(e for e in first.events if e.part_id.endswith("-a") and e.onset == "1")
+    first.events.remove(alto_beat_two)
+    conversion = convert_score(score, KeyContext(tonic="C", mode="major", source="user"), "curwen_la_minor_v1")
+    profile = ProfileRegistry().get("curwen_la_minor_v1")
+    text, _ = render_score_text(score, conversion, profile)
+    html_text, _ = render_score_html(score, conversion, profile)
+    alto_text = next(line for line in text.splitlines() if line.startswith("A:"))
+    assert "?" not in alto_text
+    assert not any("?" in cell for cell in re.findall(r"<td>([^<]*)</td>", html_text))

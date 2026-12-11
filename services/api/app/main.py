@@ -476,9 +476,11 @@ def delete_upload(
     upload = db.scalar(select(Upload).where(Upload.id == upload_id, Upload.project_id == project.id))
     if upload is None:
         raise HTTPException(404, "Upload not found")
-    storage.delete(upload.storage_key)
+    storage_key = upload.storage_key
     db.delete(upload)
     db.commit()
+    # Only drop the stored file once the database no longer references it.
+    storage.delete(storage_key)
 
 
 @app.get("/api/v1/projects/{project_id}/revisions")
@@ -523,10 +525,32 @@ def delete_revision(
     )
     if revision is None:
         raise HTTPException(404, "Revision not found")
-    if revision.parent_revision_id is not None:
-        raise HTTPException(409, "Cannot delete a child revision; delete the parent first")
+    child = db.scalar(select(Revision.number).where(Revision.parent_revision_id == revision.id).limit(1))
+    if child is not None:
+        raise HTTPException(409, f"Revision {child} is derived from this revision; delete it first")
     db.delete(revision)
     db.commit()
+
+
+def find_duplicate_patch(db: Session, latest: Revision, patch_json: str) -> Revision | None:
+    """The revision an identical patch already produced *from this point*.
+
+    A retried request finds either the latest revision itself (it was the
+    result) or a sibling made from the same parent. A patch equal to an older,
+    superseded one (e.g. D -> E -> back to D) is a new change, not a duplicate.
+    """
+    if latest.patch_json == patch_json:
+        return latest
+    return db.scalar(
+        select(Revision)
+        .where(
+            Revision.project_id == latest.project_id,
+            Revision.parent_revision_id == latest.id,
+            Revision.patch_json == patch_json,
+        )
+        .order_by(Revision.number.desc())
+        .limit(1)
+    )
 
 
 def revision_payload(db: Session, project: Project, revision: Revision) -> dict[str, Any]:
@@ -767,15 +791,7 @@ def correct_project(
     if len(corrections) != len(body.corrections):
         raise HTTPException(422, "Each event_id may appear only once")
     patch_json = json.dumps([item.model_dump() for item in body.corrections], sort_keys=True, separators=(",", ":"))
-    duplicate = db.scalar(
-        select(Revision)
-        .where(
-            Revision.project_id == project.id,
-            Revision.patch_json == patch_json,
-        )
-        .order_by(Revision.number.desc())
-        .limit(1)
-    )
+    duplicate = find_duplicate_patch(db, parent, patch_json)
     if duplicate:
         return {"number": duplicate.number, "parent_revision": parent.number, "duplicate": True}
     score = NormalizedScore.model_validate_json(parent.score_json)
@@ -852,12 +868,7 @@ def edit_project(
     if parent is None:
         raise HTTPException(409, "Process an upload before editing")
     patch_json = json.dumps(body.model_dump(), sort_keys=True, separators=(",", ":"))
-    duplicate = db.scalar(
-        select(Revision)
-        .where(Revision.project_id == project.id, Revision.patch_json == patch_json)
-        .order_by(Revision.number.desc())
-        .limit(1)
-    )
+    duplicate = find_duplicate_patch(db, parent, patch_json)
     if duplicate:
         return {"number": duplicate.number, "parent_revision": parent.number, "duplicate": True}
     from music_engine.editing import apply_edits
