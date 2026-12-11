@@ -77,8 +77,8 @@ def _expected_note(
         )
     if abs(diff) >= 2:
         return None, None, diff, f"double alteration ({diff:+d})"
-    if diff > 0 and minor:
-        override = profile.minor_raise_overrides.get(str(offset))
+    if diff > 0:
+        override = profile.minor_raise_overrides.get(str(offset)) if minor else None
         if override:
             return override, override, diff, "minor raised colour"
         name = profile.raise_table.get(str(offset))
@@ -175,7 +175,10 @@ def recompute_check(
                         origin="deterministic",
                     )
                 )
-            rank = octave_rank(event.pitch.sounding_midi, doh_reference_midi(doh.pc))
+            rank = octave_rank(
+                event.pitch.sounding_midi,
+                doh_reference_midi(doh.pc, profile.octave_tie_resolves),
+            )
             got_rank = _marker_rank(result.octave_marker)
             if result.octave_direction == "below":
                 got_rank = -got_rank

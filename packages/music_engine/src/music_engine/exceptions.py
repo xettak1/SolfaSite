@@ -23,3 +23,8 @@ class UnsupportedTheoryError(MusicEngineError):
 
 class ConversionError(MusicEngineError):
     """Raised when a score cannot be converted (e.g. ambiguous tonic with no user choice)."""
+
+
+class EditError(MusicEngineError):
+    """Raised when a requested score edit (meter override, note/measure operation)
+    cannot be applied. The message names the operation and the offending id."""

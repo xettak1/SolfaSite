@@ -972,6 +972,23 @@ def export_project(
         pdf_bytes = render_staff_pdf(score)
         headers = {"Content-Disposition": f'attachment; filename="solfasite-{project.id}.pdf"'}
         return Response(pdf_bytes, media_type="application/pdf", headers=headers)
+    if body.format == "combined-pdf":
+        from solfa_omr.combined_pdf import render_staff_and_solfa_pdf
+
+        from music_engine.models.score import NormalizedScore
+        from music_engine.models.solfa import ConversionResult
+        from music_engine.solfa.profiles import ProfileRegistry
+
+        try:
+            pdf_bytes = render_staff_and_solfa_pdf(
+                NormalizedScore.model_validate_json(revision.score_json),
+                ConversionResult.model_validate_json(revision.conversion_json),
+                ProfileRegistry().get(revision.profile_id),
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        headers = {"Content-Disposition": f'attachment; filename="solfasite-{project.id}-staff-solfa.pdf"'}
+        return Response(pdf_bytes, media_type="application/pdf", headers=headers)
     conversion = json.loads(revision.conversion_json)
     headers = {"Content-Disposition": f'attachment; filename="solfasite-{project.id}.{body.format}"'}
     if body.format == "json":

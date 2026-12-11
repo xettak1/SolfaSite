@@ -7,11 +7,15 @@ from pathlib import Path
 import pypdfium2 as pdfium
 import pytest
 from solfa_omr.cli import main
+from solfa_omr.combined_pdf import render_staff_and_solfa_pdf
 from solfa_omr.solfa_pdf import SolfaPDFError, parse_solfa_text
 from solfa_omr.staff_pdf import render_staff_pdf
 
 from music_engine.exporters.musicxml import score_to_musicxml
 from music_engine.importers.musicxml import musicxml_to_score
+from music_engine.models.score import TimeSignature
+from music_engine.solfa.convert import convert_score
+from music_engine.solfa.profiles import ProfileRegistry
 
 SOLFA = """== Phase 4 scale
 key: C major (user)
@@ -171,3 +175,50 @@ def test_reverse_cli_writes_musicxml_pdf_and_review_report(tmp_path: Path) -> No
     staff_pdf.close()
     assert main(["reverse", str(source), "--output-dir", str(output)]) == 2
 
+
+
+def test_combined_staff_and_solfa_pdf_draws_both_notations() -> None:
+    parsed = parse_solfa_text(SOLFA)
+    conversion = convert_score(parsed.score, parsed.context, profile_id=parsed.profile_id)
+    profile = ProfileRegistry().get(parsed.profile_id)
+    pdf_bytes = render_staff_and_solfa_pdf(parsed.score, conversion, profile)
+    document = pdfium.PdfDocument(pdf_bytes)
+    try:
+        assert len(document) == 1
+        page = document[0]
+        # Standard PDF fonts map ' to quoteright, which extracts as U+2019.
+        text = page.get_textpage().get_text_range().replace("’", "'")
+        assert "Tonic Sol-fa" in text
+        # Octave marks are shown by default, folded to ASCII for the PDF font.
+        assert "S: d':r':m':f' | s':l':t':d''" in text
+        assert "B: d,:s,,:d,:m, | d,:s,,:d,:d," in text
+        image = page.render(scale=1).to_pil().convert("L")
+        assert image.width > 800 and image.getextrema()[0] < 250
+    finally:
+        document.close()
+    plain = pdfium.PdfDocument(render_staff_and_solfa_pdf(parsed.score, conversion, profile, show_octave=False))
+    try:
+        assert "S: d:r:m:f | s:l:t:d" in plain[0].get_textpage().get_text_range()
+    finally:
+        plain.close()
+
+
+def test_combined_pdf_skips_unsupported_meters_and_rejects_empty_result() -> None:
+    parsed = parse_solfa_text(SOLFA)
+    conversion = convert_score(parsed.score, parsed.context, profile_id=parsed.profile_id)
+    profile = ProfileRegistry().get(parsed.profile_id)
+    five_four = TimeSignature(numerator=5, denominator=4)
+    first, *rest = parsed.score.measures
+    mixed = parsed.score.model_copy(
+        update={"measures": [first.model_copy(update={"time_signature": five_four}), *rest]}
+    )
+    assert len(pdfium.PdfDocument(render_staff_and_solfa_pdf(mixed, conversion, profile))) == 1
+    unsupported = parsed.score.model_copy(
+        update={
+            "measures": [
+                measure.model_copy(update={"time_signature": five_four}) for measure in parsed.score.measures
+            ]
+        }
+    )
+    with pytest.raises(ValueError, match="supported meter"):
+        render_staff_and_solfa_pdf(unsupported, conversion, profile)

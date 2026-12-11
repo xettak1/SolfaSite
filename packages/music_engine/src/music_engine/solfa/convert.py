@@ -193,7 +193,7 @@ def _convert_note(
                                f"{_degree_text(offset)} ({name})")
 
     sounding = pitch.sounding_midi
-    ref = doh_reference_midi(doh.pc)
+    ref = doh_reference_midi(doh.pc, profile.octave_tie_resolves)
     rank = octave_rank(sounding, ref)
     direction = "" if rank == 0 else ("above" if rank > 0 else "below")
     marker = marker_for_rank(rank, options.ascii_marks)
@@ -390,7 +390,10 @@ def convert_score(
                 )
                 continue
             result = _convert_note(event, doh, _key_tonic(doh, mode_here, profile), mode_here, fifths, profile, opts)
-            rank = octave_rank(event.pitch.sounding_midi, doh_reference_midi(doh.pc))
+            rank = octave_rank(
+                event.pitch.sounding_midi,
+                doh_reference_midi(doh.pc, profile.octave_tie_resolves),
+            )
             result.trace = _trace_text(event, doh, mode_here, result, rank)
             if result.syllable is None or result.letter is None:
                 double = abs(result.chromatic_alteration) >= 2

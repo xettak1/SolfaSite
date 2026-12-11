@@ -39,6 +39,7 @@ class Project(Base):
     uploads: Mapped[list[Upload]] = relationship(cascade="all, delete-orphan")
     jobs: Mapped[list[Job]] = relationship(cascade="all, delete-orphan")
     revisions: Mapped[list[Revision]] = relationship(cascade="all, delete-orphan")
+    finding_acks: Mapped[list[FindingAck]] = relationship(cascade="all, delete-orphan")
 
 
 class Upload(Base):
@@ -79,6 +80,7 @@ class Revision(Base):
     tonic: Mapped[str] = mapped_column(String(2))
     mode: Mapped[str] = mapped_column(String(12))
     profile_id: Mapped[str] = mapped_column(String(80))
+    time_signature: Mapped[str | None] = mapped_column(String(10), nullable=True)
     score_json: Mapped[str] = mapped_column(Text)
     conversion_json: Mapped[str] = mapped_column(Text)
     findings_json: Mapped[str] = mapped_column(Text)
@@ -89,3 +91,20 @@ class Revision(Base):
     verified: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     __table_args__ = (UniqueConstraint("project_id", "number", name="uq_revision_project_number"),)
+
+
+class FindingAck(Base):
+    """A finding the project owner acknowledged as reviewed and accepted.
+
+    Keyed by a hash of the finding's code/message/affected references, so an
+    acknowledgement sticks to that exact finding and stops applying as soon as
+    the score changes and the finding disappears or rewords itself.
+    """
+
+    __tablename__ = "finding_acks"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    finding_key: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("project_id", "finding_key", name="uq_ack_project_key"),)

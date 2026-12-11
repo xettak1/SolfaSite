@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from celery import Task
 from sqlalchemy import func, select
@@ -100,6 +100,13 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
                 db.commit()
                 score, import_findings = musicxml_to_score(raw, origin=upload.filename)
         inferred, context_findings = infer_key_context(score)
+        ts_option = options.get("time_signature")
+        ts_text = str(ts_option) if ts_option else None
+        if ts_text:
+            # Meter override: every bar is judged and laid out against it.
+            from music_engine.editing import apply_time_signature, parse_time_signature
+
+            score = apply_time_signature(score, parse_time_signature(ts_text))
         tonic = options.get("tonic") or inferred.tonic
         mode = options.get("mode") or inferred.mode
         context = KeyContext(
@@ -119,6 +126,9 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
         finding_models = {f.model_dump_json() for f in findings}
         findings_json = "[" + ",".join(sorted(finding_models)) + "]"
 
+        ts_condition: Any = (
+            Revision.time_signature == ts_text if ts_text is not None else Revision.time_signature.is_(None)
+        )
         existing = db.scalar(
             select(Revision).where(
                 Revision.project_id == job.project_id,
@@ -126,6 +136,7 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
                 Revision.tonic == tonic,
                 Revision.mode == mode,
                 Revision.profile_id == profile_id,
+                ts_condition,
             )
         )
         if existing is None:
@@ -139,6 +150,7 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
                 tonic=tonic,
                 mode=mode,
                 profile_id=profile_id,
+                time_signature=ts_text,
                 score_json=score.model_dump_json(),
                 conversion_json=converted.model_dump_json(),
                 findings_json=findings_json,

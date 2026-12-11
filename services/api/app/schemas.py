@@ -58,7 +58,7 @@ class FindingAckRequest(BaseModel):
 
 
 class ExportRequest(BaseModel):
-    format: str = Field(pattern="^(json|csv|html|pdf)$")
+    format: str = Field(pattern="^(json|csv|html|pdf|combined-pdf)$")
 
 
 class SolfaToStaffRequest(BaseModel):

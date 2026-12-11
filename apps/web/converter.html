@@ -167,6 +167,41 @@
               </label>
             </div>
           </div>
+          <!-- Time Signature -->
+          <div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm space-y-space-md">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-secondary text-[20px]">schedule</span><h2 class="font-headline-sm text-headline-sm text-on-surface font-semibold">Time Signature</h2></div>
+            </div>
+            <div class="flex flex-col gap-space-sm" id="ts-group">
+              <label class="relative flex items-start gap-space-sm p-space-md rounded-lg cursor-pointer transition-colors bg-surface-container-low hover:bg-surface-container">
+                <input checked="" class="mt-1 accent-primary shrink-0" name="ts_mode" type="radio" value="infer"/>
+                <div class="flex flex-col text-left">
+                  <span class="font-label-md text-label-md font-semibold text-primary">Use the meter in the score</span>
+                  <p class="font-body-sm text-body-sm text-on-surface-variant mt-1 leading-relaxed">Bars are judged and grouped against the time signature recognized from the engraving.</p>
+                </div>
+              </label>
+              <label class="relative flex flex-col p-space-md rounded-lg cursor-pointer transition-colors bg-surface-container-low hover:bg-surface-container">
+                <div class="flex items-start gap-space-sm">
+                  <input class="mt-1 accent-primary shrink-0" name="ts_mode" type="radio" value="manual"/>
+                  <div class="flex flex-col">
+                    <span class="font-label-md text-label-md font-semibold text-on-surface">Set the meter manually</span>
+                    <span class="font-body-sm text-body-sm text-on-surface-variant">Overrides every bar: 6/8 gives each bar room for six eighth-notes in the sol-fa canvas and in the measure checks.</span>
+                  </div>
+                </div>
+                <div class="mt-space-md pt-space-md grid grid-cols-3 gap-1 transition-opacity opacity-50 pointer-events-none" id="ts-controls">
+                  <button class="ts-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="2/4" type="button">2/4</button>
+                  <button class="ts-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="3/4" type="button">3/4</button>
+                  <button class="ts-btn active py-1.5 rounded font-solfa-cell text-label-md font-bold bg-primary text-on-primary shadow-sm" data-val="4/4" type="button">4/4</button>
+                  <button class="ts-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="6/4" type="button">6/4</button>
+                  <button class="ts-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="2/2" type="button">2/2</button>
+                  <button class="ts-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="3/8" type="button">3/8</button>
+                  <button class="ts-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="6/8" type="button">6/8</button>
+                  <button class="ts-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="9/8" type="button">9/8</button>
+                  <button class="ts-btn py-1.5 rounded font-solfa-cell text-label-md font-bold text-on-surface-variant bg-surface-container-lowest hover:bg-surface-container-high transition-colors" data-val="12/8" type="button">12/8</button>
+                </div>
+              </label>
+            </div>
+          </div>
           <!-- Convert Button -->
           <div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
             <button class="w-full py-3.5 px-space-lg rounded-lg bg-primary hover:bg-secondary text-on-primary font-headline-sm text-headline-sm transition-all shadow-md flex items-center justify-center gap-space-sm group active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed" id="convert-btn" disabled type="button">
@@ -201,7 +236,13 @@
     $("#manual-controls").classList.toggle("opacity-50", !manual);
     $("#manual-controls").classList.toggle("pointer-events-none", !manual);
   }
+  function syncTs() {
+    const manual = $('input[name="ts_mode"][value="manual"]').checked;
+    $("#ts-controls").classList.toggle("opacity-50", !manual);
+    $("#ts-controls").classList.toggle("pointer-events-none", !manual);
+  }
   $$('input[name="key_mode"]').forEach(r => r.addEventListener("change", syncManual));
+  $$('input[name="ts_mode"]').forEach(r => r.addEventListener("change", syncTs));
   $$(".tonic-btn").forEach(b => b.addEventListener("click", () => {
     $$(".tonic-btn").forEach(x => { x.classList.remove("active","bg-primary","text-on-primary","shadow-sm"); x.classList.add("bg-surface-container-lowest","text-on-surface-variant"); });
     b.classList.add("active","bg-primary","text-on-primary","shadow-sm"); b.classList.remove("bg-surface-container-lowest","text-on-surface-variant");
@@ -209,6 +250,10 @@
   $$(".acc-btn").forEach(b => b.addEventListener("click", () => {
     $$(".acc-btn").forEach(x => { x.classList.remove("active","bg-primary","text-on-primary","shadow-sm","font-bold"); x.classList.add("bg-surface-container-lowest","text-on-surface"); });
     b.classList.add("active","bg-primary","text-on-primary","shadow-sm","font-bold"); b.classList.remove("bg-surface-container-lowest","text-on-surface");
+  }));
+  $$(".ts-btn").forEach(b => b.addEventListener("click", () => {
+    $$(".ts-btn").forEach(x => { x.classList.remove("active","bg-primary","text-on-primary","shadow-sm"); x.classList.add("bg-surface-container-lowest","text-on-surface-variant"); });
+    b.classList.add("active","bg-primary","text-on-primary","shadow-sm"); b.classList.remove("bg-surface-container-lowest","text-on-surface-variant");
   }));
   ["dragenter","dragover"].forEach(ev => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add("bg-secondary-container/30"); }));
   ["dragleave","drop"].forEach(ev => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove("bg-secondary-container/30"); }));
@@ -231,12 +276,23 @@
     const label = convertBtn.querySelector("span:nth-child(2)");
     label.textContent = "Transcribing Score…";
     try {
+      if (!uploadedFile) throw new Error("Upload a score file first.");
       const infer = $('input[name="key_mode"][value="infer"]').checked;
-      const tonic = infer ? "C" : $(".tonic-btn.active")?.dataset.val || "C";
-      const acc = infer ? "" : $(".acc-btn.active")?.dataset.val || "";
-      const mode = $("#mode-select").value;
       const profile = $('input[name="solfa_profile"]:checked')?.value || "curwen_la_minor_v1";
-      const queued = await request(`/projects/${projectId}/interpretation`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tonic: `${tonic}${acc}`, mode, solfa_profile: profile }) });
+      // First conversion runs /process on the staged upload. "Infer key" omits
+      // tonic/mode so the server derives them from the score; only the manual
+      // override sends an explicit key.
+      const body = { file_id: uploadedFile.id, solfa_profile: profile };
+      if (!infer) {
+        const tonic = $(".tonic-btn.active")?.dataset.val || "C";
+        const acc = $(".acc-btn.active")?.dataset.val || "";
+        body.tonic = `${tonic}${acc}`;
+        body.mode = $("#mode-select").value;
+      }
+      if ($('input[name="ts_mode"][value="manual"]').checked) {
+        body.time_signature = $(".ts-btn.active")?.dataset.val || "4/4";
+      }
+      const queued = await request(`/projects/${projectId}/process`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       window.location.href = `/processing.html?project=${projectId}&job=${queued.job_id}`;
     } catch (err) { uploadError.textContent = err.message; uploadError.classList.remove("hidden"); convertBtn.disabled = false; label.textContent = "Convert to Sol-Fa"; }
   });

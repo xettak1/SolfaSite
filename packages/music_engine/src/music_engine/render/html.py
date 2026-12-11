@@ -17,6 +17,7 @@ from music_engine.render.text import (
     _lyric_cells_by_measure,
     render_measure_cells,
     render_score_text,
+    results_by_event,
 )
 from music_engine.solfa.profiles import ConventionProfile
 
@@ -29,12 +30,14 @@ def render_score_html(
     profile: ConventionProfile,
     ascii_mode: bool = False,
     show_lyrics: bool = True,
+    show_octave: bool = True,
 ) -> tuple[str, list[VerificationFinding]]:
     """Render the full SATB layout as a self-contained HTML document."""
     _text, findings = render_score_text(
-        score, conversion, profile, ascii_mode=ascii_mode, show_lyrics=show_lyrics
+        score, conversion, profile, ascii_mode=ascii_mode, show_lyrics=show_lyrics, show_octave=show_octave
     )
 
+    by_event = results_by_event(conversion)
     roles: dict[str, str] = {p.part_id: p.voice_role for p in score.parts}
     order = ("S", "A", "T", "B")
     part_ids = sorted(
@@ -109,7 +112,7 @@ def render_score_html(
             out.append(f"<td class='role'>{esc(role)}</td>")
             for measure in system:
                 cells, _ = render_measure_cells(
-                    measure, part_id, conversion, profile, ascii_mode
+                    measure, part_id, conversion, profile, ascii_mode, show_octave=show_octave, by_event=by_event
                 )
                 out.append(f"<td>{esc(' '.join(cells))}</td>")
             out.append("</tr>")

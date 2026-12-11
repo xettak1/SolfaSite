@@ -11,6 +11,7 @@ Rules enforced here:
 from __future__ import annotations
 
 from fractions import Fraction
+from functools import lru_cache
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -20,6 +21,7 @@ STEPS: tuple[str, ...] = ("C", "D", "E", "F", "G", "A", "B")
 SCHEMA_VERSION = "1.0.0"
 
 
+@lru_cache(maxsize=4096)
 def parse_fraction(value: str) -> Fraction:
     """Parse an exact rational from its canonical string form ("p/q" or "n").
 

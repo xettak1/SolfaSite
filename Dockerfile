@@ -51,7 +51,7 @@ RUN set -eux; \
     rm -rf /tmp/audiveris.deb /app/.build-cache; \
     rm -rf /var/lib/apt/lists/*
 
-RUN uv sync --frozen --no-dev --no-install-project \
+RUN uv sync --no-dev --no-install-project \
     && mkdir -p /app/data/uploads /app/.config/AudiverisLtd/audiveris \
     && chown -R 10001:0 /app
 

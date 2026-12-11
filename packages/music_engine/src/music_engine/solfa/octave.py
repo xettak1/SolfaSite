@@ -14,6 +14,8 @@ def doh_reference_midi(doh_pc: int, tie_resolves: str = "upward") -> int:
     """MIDI pitch of the doh (given pitch class) nearest to middle C (C4 = 60)."""
     if not 0 <= doh_pc < 12:
         raise ValueError(f"pitch class out of range: {doh_pc}")
+    if tie_resolves not in ("upward", "downward"):
+        raise ValueError(f"unsupported tie resolution {tie_resolves!r}")
     best: int | None = None
     best_dist = -1
     for octave in range(0, 10):
@@ -23,12 +25,7 @@ def doh_reference_midi(doh_pc: int, tie_resolves: str = "upward") -> int:
             best, best_dist = midi, dist
         elif dist == best_dist:
             # Equidistant candidates are exactly one octave apart; pick per policy.
-            if tie_resolves == "upward":
-                best = max(best, midi)
-            elif tie_resolves == "downward":
-                best = min(best, midi)
-            else:
-                raise ValueError(f"unsupported tie resolution {tie_resolves!r}")
+            best = max(best, midi) if tie_resolves == "upward" else min(best, midi)
     assert best is not None
     return best
 

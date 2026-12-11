@@ -126,7 +126,7 @@ def result_to_pitch(
         return None
     if rank and result.octave_direction == "below":
         rank = -rank
-    ref = doh_reference_midi(doh.pc)
+    ref = doh_reference_midi(doh.pc, profile.octave_tie_resolves)
     window_start = ref + 12 * rank
 
     pc = (_PC[letter] + alter) % 12

@@ -133,7 +133,7 @@
   async function poll() {
     try {
       const job = await request(`/jobs/${jobId}`);
-      const pct = Math.round((job.progress || 0) * 100);
+      const pct = job.progress || 0;
       $("#progress-fill").style.width = `${pct}%`;
       $("#top-bar-fill").style.width = `${pct}%`;
       $("#progress-text").textContent = `${pct}% complete`;

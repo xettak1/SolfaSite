@@ -32,13 +32,14 @@ def register(client: TestClient, email: str) -> tuple[str, str]:
 
 
 def test_browser_upload_client_is_served_by_api(client: TestClient) -> None:
-    page = client.get("/")
-    script = client.get("/app.js")
-    styles = client.get("/styles.css")
+    page = client.get("/converter.html")
+    script = client.get("/shell.js")
+    styles = client.get("/tailwind.config.js")
     assert page.status_code == script.status_code == styles.status_code == 200
-    assert 'id="upload-form"' in page.text
-    assert ".pdf" in page.text and "Human review required." in page.text
-    assert "process-error" in script.text
+    assert 'id="file-input"' in page.text
+    assert 'accept="' in page.text and ".pdf" in page.text and ".musicxml" in page.text
+    assert 'id="upload-error"' in page.text
+    assert '"/api/v1"' in script.text
 
 
 def make_pdf(page_count: int = 1) -> bytes:
@@ -109,13 +110,13 @@ def test_project_library_search_sort_revision_filter_and_counts(
 
 
 def test_score_library_controls_are_served(client: TestClient) -> None:
-    page = client.get("/")
-    script = client.get("/app.js")
+    page = client.get("/library.html")
+    script = client.get("/shell.js")
     assert page.status_code == script.status_code == 200
-    for control_id in ("project-search", "project-sort", "project-pagination", "project-total-label"):
+    for control_id in ("filter-input", "sort-select", "pagination-bar", "stat-total"):
         assert f'id="{control_id}"' in page.text
-    assert 'data-project-filter="converted"' in page.text
-    assert "has_revision" in script.text and "revision_count" in script.text
+    assert 'value="created"' in page.text and 'value="name"' in page.text
+    assert "revision" in script.text and "downloadExport" in script.text
 
 
 def test_musicxml_process_is_idempotent_and_creates_one_revision(
@@ -150,6 +151,110 @@ def test_musicxml_process_is_idempotent_and_creates_one_revision(
     assert result.status_code == 200
     assert result.json()["tonic"] == "C"
     assert client.get(f"/api/v1/projects/{project['id']}", headers=auth).json()["revisions"] == 1
+
+
+def test_solfa_route_and_revision_route_share_one_response_contract(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``/solfa`` and ``/revisions/{n}`` must expose the same revision shape.
+
+    Regression test for the duplicated ``/solfa`` route definitions: FastAPI
+    resolves the first registered route, so the second (differently shaped)
+    handler was silently unreachable.
+    """
+    from workers.tasks import process_musicxml
+
+    monkeypatch.setattr(process_musicxml, "apply_async", lambda *args, **kwargs: None)
+    token, _ = register(client, "contract@example.com")
+    auth = {"Authorization": f"Bearer {token}"}
+    project = client.post("/api/v1/projects", json={"name": "Contract"}, headers=auth).json()
+    fixture = Path(__file__).resolve().parents[3] / "golden" / "musicxml" / "g01_c_major_scale_satb.musicxml"
+    with fixture.open("rb") as stream:
+        uploaded = client.post(
+            f"/api/v1/projects/{project['id']}/uploads",
+            headers=auth,
+            files={"file": (fixture.name, stream, "application/xml")},
+        )
+    assert uploaded.status_code == 201
+    job = client.post(
+        f"/api/v1/projects/{project['id']}/process",
+        headers=auth,
+        json={
+            "file_id": uploaded.json()["id"],
+            "tonic": "C",
+            "mode": "major",
+            "solfa_profile": "curwen_la_minor_v1",
+        },
+    )
+    assert job.status_code == 202
+    process_musicxml.apply(
+        args=[
+            job.json()["job_id"],
+            {
+                "file_id": uploaded.json()["id"],
+                "tonic": "C",
+                "mode": "major",
+                "solfa_profile": "curwen_la_minor_v1",
+            },
+        ],
+        throw=True,
+    )
+
+    solfa = client.get(f"/api/v1/projects/{project['id']}/solfa", headers=auth)
+    revision = client.get(f"/api/v1/projects/{project['id']}/revisions/1", headers=auth)
+    assert solfa.status_code == revision.status_code == 200
+    solfa_body = {k: v for k, v in solfa.json().items() if k != "request_id"}
+    revision_body = {k: v for k, v in revision.json().items() if k != "request_id"}
+    assert solfa_body == revision_body
+
+    payload = solfa.json()
+    # The review UI reads exactly these fields.
+    for field in (
+        "id",
+        "number",
+        "project_id",
+        "project_name",
+        "parent_revision",
+        "upload_id",
+        "tonic",
+        "mode",
+        "profile_id",
+        "score",
+        "conversion",
+        "findings",
+    ):
+        assert field in payload, field
+    assert payload["number"] == 1
+    assert payload["project_name"] == "Contract"
+    assert payload["profile_id"] == "curwen_la_minor_v1"
+    assert payload["tonic"] == "C" and payload["mode"] == "major"
+    assert payload["parent_revision"] is None
+    assert payload["score"]["measures"]
+    assert payload["conversion"]["results"]
+    assert isinstance(payload["findings"], list)
+
+
+def test_only_one_solfa_route_is_registered() -> None:
+    """The API must expose exactly one ``/projects/{id}/solfa`` endpoint."""
+    from app.main import app
+
+    paths = [
+        path
+        for route in app.routes
+        if (path := getattr(route, "path", None)) == "/api/v1/projects/{project_id}/solfa"
+    ]
+    assert len(paths) == 1, paths
+
+
+def test_solfa_route_is_owner_scoped(client: TestClient) -> None:
+    owner_token, _ = register(client, "solfa-owner@example.com")
+    other_token, _ = register(client, "solfa-other@example.com")
+    owner_auth = {"Authorization": f"Bearer {owner_token}"}
+    other_auth = {"Authorization": f"Bearer {other_token}"}
+    project = client.post("/api/v1/projects", json={"name": "Owned"}, headers=owner_auth).json()
+    denied = client.get(f"/api/v1/projects/{project['id']}/solfa", headers=other_auth)
+    assert denied.status_code == 404
+    assert denied.json()["error"]["request_id"] == denied.headers["x-request-id"]
 
 
 def test_pdf_and_image_upload_preview_and_source_are_owner_scoped(client: TestClient) -> None:
@@ -354,15 +459,17 @@ def test_correction_verification_and_exports(client: TestClient, monkeypatch: py
     assert repeated.json()["duplicate"] is True and repeated.json()["number"] == 2
     verified = client.post(f"/api/v1/projects/{project['id']}/verify", headers=auth)
     assert verified.status_code == 200 and "recompute" in verified.json()["checks"]
-    for export_format, content_type in (("json", "application/json"), ("csv", "text/csv"), ("html", "text/html")):
+    for export_format, content_type in (
+        ("json", "application/json"),
+        ("csv", "text/csv"),
+        ("html", "text/html"),
+        ("pdf", "application/pdf"),
+        ("combined-pdf", "application/pdf"),
+    ):
         response = client.post(
             f"/api/v1/projects/{project['id']}/exports", headers=auth, json={"format": export_format}
         )
         assert response.status_code == 200 and response.headers["content-type"].startswith(content_type)
-    assert (
-        client.post(f"/api/v1/projects/{project['id']}/exports", headers=auth, json={"format": "pdf"}).status_code
-        == 501
-    )
 
 
 def test_retention_cleanup_removes_old_project_and_storage(client: TestClient) -> None:
@@ -402,3 +509,255 @@ def test_retention_cleanup_removes_old_project_and_storage(client: TestClient) -
         assert db.get(Project, project_response["id"]) is None
         assert db.get(User, user_id) is not None
     assert not (Path(settings.storage_root).resolve() / key).exists()
+
+
+def _upload_g01(client: TestClient, auth: dict[str, str], project_id: str) -> str:
+    fixture = Path(__file__).resolve().parents[3] / "golden" / "musicxml" / "g01_c_major_scale_satb.musicxml"
+    with fixture.open("rb") as stream:
+        uploaded = client.post(
+            f"/api/v1/projects/{project_id}/uploads",
+            headers=auth,
+            files={"file": (fixture.name, stream, "application/xml")},
+        )
+    assert uploaded.status_code == 201, uploaded.text
+    return uploaded.json()["id"]
+
+
+def test_time_signature_validation_and_meter_override(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from workers.tasks import process_musicxml
+
+    monkeypatch.setattr(process_musicxml, "apply_async", lambda *args, **kwargs: None)
+    token, _ = register(client, "meter@example.com")
+    auth = {"Authorization": f"Bearer {token}"}
+    project = client.post("/api/v1/projects", json={"name": "Meter"}, headers=auth).json()
+    file_id = _upload_g01(client, auth, project["id"])
+
+    bad = client.post(
+        f"/api/v1/projects/{project['id']}/process",
+        headers=auth,
+        json={"file_id": file_id, "tonic": "C", "mode": "major", "time_signature": "6/3"},
+    )
+    assert bad.status_code == 422, bad.text
+
+    with_meter = {"file_id": file_id, "tonic": "C", "mode": "major", "time_signature": "6/8"}
+    first = client.post(f"/api/v1/projects/{project['id']}/process", headers=auth, json=with_meter)
+    second = client.post(f"/api/v1/projects/{project['id']}/process", headers=auth, json=with_meter)
+    plain = client.post(
+        f"/api/v1/projects/{project['id']}/process",
+        headers=auth,
+        json={"file_id": file_id, "tonic": "C", "mode": "major"},
+    )
+    assert first.status_code == second.status_code == plain.status_code == 202
+    assert first.json()["job_id"] == second.json()["job_id"]  # identical requests share one job
+    assert plain.json()["job_id"] != first.json()["job_id"]  # a different meter is a new job
+
+    process_musicxml.apply(
+        args=[
+            first.json()["job_id"],
+            {**with_meter, "solfa_profile": "curwen_la_minor_v1"},
+        ],
+        throw=True,
+    )
+    revision = client.get(f"/api/v1/projects/{project['id']}/revisions/1", headers=auth).json()
+    assert revision["time_signature"] == "6/8"
+    measures = revision["score"]["measures"]
+    assert measures
+    assert all(m["time_signature"]["numerator"] == 6 for m in measures)
+    assert all(m["time_signature"]["denominator"] == 8 for m in measures)
+
+    process_musicxml.apply(
+        args=[
+            plain.json()["job_id"],
+            {"file_id": file_id, "tonic": "C", "mode": "major", "solfa_profile": "curwen_la_minor_v1"},
+        ],
+        throw=True,
+    )
+    second_revision = client.get(f"/api/v1/projects/{project['id']}/revisions/2", headers=auth).json()
+    assert second_revision["time_signature"] is None
+    assert second_revision["score"]["measures"][0]["time_signature"]["numerator"] == 4
+
+    # Interpretation can set or change the meter without re-running OMR.
+    interp = client.post(
+        f"/api/v1/projects/{project['id']}/interpretation",
+        headers=auth,
+        json={"tonic": "C", "mode": "major", "time_signature": "2/2"},
+    )
+    assert interp.status_code == 201, interp.text
+    process_musicxml.apply(
+        args=[
+            interp.json()["job_id"],
+            {
+                "tonic": "C",
+                "mode": "major",
+                "solfa_profile": "curwen_la_minor_v1",
+                "time_signature": "2/2",
+                "_source_revision_id": second_revision["id"],
+            },
+        ],
+        throw=True,
+    )
+    third = client.get(f"/api/v1/projects/{project['id']}/revisions/3", headers=auth).json()
+    assert third["time_signature"] == "2/2"
+    assert all(m["time_signature"]["numerator"] == 2 for m in third["score"]["measures"])
+    latest = client.get(f"/api/v1/projects/{project['id']}/solfa", headers=auth).json()
+    assert latest["time_signature"] == "2/2"
+
+
+def test_structural_edits_create_child_revisions(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from workers.tasks import process_musicxml
+
+    monkeypatch.setattr(process_musicxml, "apply_async", lambda *args, **kwargs: None)
+    token, _ = register(client, "edits@example.com")
+    auth = {"Authorization": f"Bearer {token}"}
+    project = client.post("/api/v1/projects", json={"name": "Editable"}, headers=auth).json()
+    file_id = _upload_g01(client, auth, project["id"])
+    job = client.post(
+        f"/api/v1/projects/{project['id']}/process",
+        headers=auth,
+        json={"file_id": file_id, "tonic": "C", "mode": "major"},
+    ).json()
+    process_musicxml.apply(
+        args=[
+            job["job_id"],
+            {"file_id": file_id, "tonic": "C", "mode": "major", "solfa_profile": "curwen_la_minor_v1"},
+        ],
+        throw=True,
+    )
+    rev1 = client.get(f"/api/v1/projects/{project['id']}/revisions/1", headers=auth).json()
+    part_id = rev1["score"]["parts"][0]["part_id"]
+    measure_ids = [m["measure_id"] for m in rev1["score"]["measures"]]
+    target_measure = rev1["score"]["measures"][1]
+    victim = target_measure["events"][0]
+
+    # Delete a note -> child revision; identical replay deduplicates.
+    delete_op = {"edits": [{"op": "delete_note", "event_id": victim["event_id"]}]}
+    deleted = client.post(f"/api/v1/projects/{project['id']}/edits", headers=auth, json=delete_op)
+    assert deleted.status_code == 201, deleted.text
+    assert deleted.json()["number"] == 2 and deleted.json()["parent_revision"] == 1
+    replay = client.post(f"/api/v1/projects/{project['id']}/edits", headers=auth, json=delete_op)
+    assert replay.json()["duplicate"] is True and replay.json()["number"] == 2
+
+    # Add a rest into that bar.
+    add_op = {
+        "edits": [
+            {
+                "op": "add_note",
+                "measure_id": target_measure["measure_id"],
+                "part_id": part_id,
+                "onset": "3",
+                "duration": "1",
+                "kind": "rest",
+            }
+        ]
+    }
+    added = client.post(f"/api/v1/projects/{project['id']}/edits", headers=auth, json=add_op)
+    assert added.status_code == 201, added.text
+    assert added.json()["number"] == 3
+    rev3 = client.get(f"/api/v1/projects/{project['id']}/revisions/3", headers=auth).json()
+    ids = [e["event_id"] for m in rev3["score"]["measures"] for e in m["events"]]
+    assert victim["event_id"] not in ids
+    assert any(i.startswith("edit-") for i in ids)
+
+    # Insert a bar and delete it again: numbering stays sequential.
+    inserted = client.post(
+        f"/api/v1/projects/{project['id']}/edits",
+        headers=auth,
+        json={"edits": [{"op": "insert_measure", "after_measure_id": target_measure["measure_id"]}]},
+    )
+    assert inserted.status_code == 201, inserted.text
+    rev4 = client.get(f"/api/v1/projects/{project['id']}/revisions/4", headers=auth).json()
+    assert len(rev4["score"]["measures"]) == len(measure_ids) + 1
+    assert [m["number"] for m in rev4["score"]["measures"]] == list(
+        range(1, len(rev4["score"]["measures"]) + 1)
+    )
+    created_measure = next(
+        m for m in rev4["score"]["measures"] if m["measure_id"] not in measure_ids
+    )
+    removed = client.post(
+        f"/api/v1/projects/{project['id']}/edits",
+        headers=auth,
+        json={"edits": [{"op": "delete_measure", "measure_id": created_measure["measure_id"]}]},
+    )
+    assert removed.status_code == 201 and removed.json()["number"] == 5
+
+    # Unknown references are rejected with context.
+    bad = client.post(
+        f"/api/v1/projects/{project['id']}/edits",
+        headers=auth,
+        json={"edits": [{"op": "delete_note", "event_id": "nope"}]},
+    )
+    assert bad.status_code == 422 and "nope" in bad.json()["error"]["message"]
+
+    # Owner scoping: another account cannot edit this project.
+    other_token, _ = register(client, "edits-other@example.com")
+    denied = client.post(
+        f"/api/v1/projects/{project['id']}/edits",
+        headers={"Authorization": f"Bearer {other_token}"},
+        json=delete_op,
+    )
+    assert denied.status_code == 404
+
+
+def test_finding_acknowledgement_flow(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from workers.tasks import process_musicxml
+
+    monkeypatch.setattr(process_musicxml, "apply_async", lambda *args, **kwargs: None)
+    token, _ = register(client, "acks@example.com")
+    auth = {"Authorization": f"Bearer {token}"}
+    project = client.post("/api/v1/projects", json={"name": "Flags"}, headers=auth).json()
+    file_id = _upload_g01(client, auth, project["id"])
+    job = client.post(
+        f"/api/v1/projects/{project['id']}/process",
+        headers=auth,
+        json={"file_id": file_id, "tonic": "C", "mode": "major"},
+    ).json()
+    process_musicxml.apply(
+        args=[
+            job["job_id"],
+            {"file_id": file_id, "tonic": "C", "mode": "major", "solfa_profile": "curwen_la_minor_v1"},
+        ],
+        throw=True,
+    )
+
+    # Any deterministic finding can be acknowledged; use the first one on the revision.
+    solfa = client.get(f"/api/v1/projects/{project['id']}/solfa", headers=auth).json()
+    assert solfa["findings"], "golden conversion should surface at least one review finding"
+    target = solfa["findings"][0]
+    key = target["ack_key"]
+    assert len(key) == 64 and target["human_reviewed"] is False
+
+    acked = client.post(
+        f"/api/v1/projects/{project['id']}/findings/acks", headers=auth, json={"keys": [key]}
+    )
+    assert acked.status_code == 200 and acked.json()["acked"] == 1
+    repeat = client.post(
+        f"/api/v1/projects/{project['id']}/findings/acks", headers=auth, json={"keys": [key]}
+    )
+    assert repeat.json()["acked"] == 0  # idempotent
+
+    after = client.get(f"/api/v1/projects/{project['id']}/solfa", headers=auth).json()
+    resolved = [f for f in after["findings"] if f["ack_key"] == key]
+    assert resolved and resolved[0]["human_reviewed"] is True
+    assert resolved[0]["reviewed_by"] == "acks@example.com"
+
+    verified = client.post(f"/api/v1/projects/{project['id']}/verify", headers=auth).json()
+    assert any(f["ack_key"] == key and f["human_reviewed"] for f in verified["findings"])
+
+    invalid = client.post(
+        f"/api/v1/projects/{project['id']}/findings/acks", headers=auth, json={"keys": ["nope"]}
+    )
+    assert invalid.status_code == 422
+
+    undone = client.delete(
+        f"/api/v1/projects/{project['id']}/findings/acks/{key}", headers=auth
+    )
+    assert undone.status_code == 204
+    reverted = client.get(f"/api/v1/projects/{project['id']}/solfa", headers=auth).json()
+    still_there = [f for f in reverted["findings"] if f["ack_key"] == key]
+    assert still_there and not still_there[0]["human_reviewed"]

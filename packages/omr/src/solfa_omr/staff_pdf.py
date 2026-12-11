@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import zlib
 from fractions import Fraction
+from functools import lru_cache
 
 from music_engine.models.score import Measure, NormalizedScore, Part, WrittenPitch
 from music_engine.theory.keys import major_tonic_of_fifths, minor_tonic_of_fifths, signature_alter
@@ -39,6 +41,7 @@ def _ellipse(x: float, y: float, rx: float, ry: float, fill: bool) -> str:
     return path
 
 
+@lru_cache(maxsize=256)
 def _is_dotted(duration: Fraction) -> bool:
     base = Fraction(1, 64)
     while base * 2 <= duration:
@@ -82,15 +85,15 @@ def _draw_note(
     bottom_step: str,
     bottom_octave: int,
     duration: Fraction,
-    fifths: int,
+    accidental: str | None,
     lyric: str | None,
-) -> None:
+) -> tuple[float, bool]:
+    """Draw one note; returns the head's y and whether its stem points up."""
     bottom_position = bottom_octave * 7 + "CDEFGAB".index(bottom_step)
     position = _diatonic_position(pitch)
     y = bottom_y + (position - bottom_position) * 4
-    if pitch.alter != signature_alter(pitch.step, fifths):
-        accidental = "#" if pitch.alter > 0 else "b" if pitch.alter < 0 else "n"
-        commands.append(_text(x - 14, y - 4, accidental, 12))
+    if accidental:
+        commands.append(_text(x - 14 - 5 * (len(accidental) - 1), y - 4, accidental, 12))
 
     # Draw ledger lines outside the five-line staff.
     if y < bottom_y:
@@ -106,8 +109,8 @@ def _draw_note(
 
     open_head = duration >= 2
     commands.append(_ellipse(x, y, 5.8, 3.8, not open_head))
+    stem_up = y < bottom_y + 16
     if duration < 4:
-        stem_up = y < bottom_y + 16
         stem_x = x + 5 if stem_up else x - 5
         stem_end = y + 27 if stem_up else y - 27
         commands.append(_line(stem_x, y, stem_x, stem_end, 1.1))
@@ -130,6 +133,98 @@ def _draw_note(
         commands.append(_ellipse(x + 10, y, 1.2, 1.2, True))
     if lyric:
         commands.append(_text(x - 9, bottom_y - 13, lyric, 7))
+    return y, stem_up
+
+
+ACCIDENTAL_GLYPHS = {2: "x", 1: "#", 0: "n", -1: "b", -2: "bb"}
+CLEF_LABELS = {"treble": "Treble", "treble-8": "Treble 8", "bass": "Bass"}
+SHARP_ORDER = {
+    True: (("F", 5), ("C", 5), ("G", 5), ("D", 5), ("A", 4), ("E", 5), ("B", 4)),
+    False: (("F", 3), ("C", 3), ("G", 3), ("D", 3), ("A", 2), ("E", 3), ("B", 2)),
+}
+FLAT_ORDER = {
+    True: (("B", 4), ("E", 5), ("A", 4), ("D", 5), ("G", 4), ("C", 5), ("F", 4)),
+    False: (("B", 2), ("E", 3), ("A", 2), ("D", 3), ("G", 2), ("C", 3), ("F", 2)),
+}
+
+
+def part_clefs(score: NormalizedScore) -> dict[str, str]:
+    """Pick, per part id, the clef that keeps most of its notes on the staff.
+
+    One pass over the whole score (so a part's clef is the same on every
+    page): a median written pitch of middle C or above reads in treble, lower
+    in bass. A part written an octave above sounding (tenor) is ``treble-8``.
+    Parts with no pitched notes fall back to the voice role.
+    """
+    positions: dict[str, list[int]] = {part.part_id: [] for part in score.parts}
+    octave_down: set[str] = set()
+    for measure in score.measures:
+        for event in measure.events:
+            if event.pitch is not None and event.part_id in positions:
+                positions[event.part_id].append(_diatonic_position(event.pitch))
+                if event.pitch.sounding_octave_shift == -1:
+                    octave_down.add(event.part_id)
+    middle_c = 4 * 7
+    clefs: dict[str, str] = {}
+    for part in score.parts:
+        values = sorted(positions[part.part_id])
+        treble = values[len(values) // 2] >= middle_c if values else part.voice_role not in ("T", "B")
+        if not treble:
+            clefs[part.part_id] = "bass"
+        else:
+            clefs[part.part_id] = "treble-8" if part.part_id in octave_down else "treble"
+    return clefs
+
+
+def _draw_key_signature(
+    commands: list[str], x: float, bottom_y: float, treble: bool, fifths: int, previous: int | None
+) -> float:
+    """Draw a key signature (cancelling naturals first on a change); returns its width."""
+    glyphs: list[tuple[str, str, int]] = []
+    if previous is not None and previous != 0:
+        old_order = SHARP_ORDER[treble] if previous > 0 else FLAT_ORDER[treble]
+        keep = min(abs(fifths), abs(previous)) if (fifths > 0) == (previous > 0) else 0
+        glyphs += [("n", step, octave) for step, octave in old_order[keep : abs(previous)]]
+    order = SHARP_ORDER[treble] if fifths > 0 else FLAT_ORDER[treble]
+    glyphs += [("#" if fifths > 0 else "b", step, octave) for step, octave in order[: min(abs(fifths), 7)]]
+    bottom_position = 4 * 7 + 2 if treble else 2 * 7 + 4
+    for index, (glyph, step, octave) in enumerate(glyphs):
+        y = bottom_y + (octave * 7 + "CDEFGAB".index(step) - bottom_position) * 4
+        commands.append(_text(x + index * 8, y - 3, glyph, 9))
+    return len(glyphs) * 8
+
+
+def _draw_ties(commands: list[str], placed: list[tuple], right_edge: float, page_end: Fraction) -> None:
+    """Draw tie arcs between placed notes of one staff.
+
+    A tie joins a note to the note of the same pitch that starts exactly where
+    it ends. When that note is on the next page the arc runs to the staff's
+    edge; when the score has no such note (malformed tie) only a short stub is
+    drawn, so a bad tie is visible but never joins the wrong notes.
+    """
+    by_onset: dict[tuple[Fraction, str, int, int], tuple[float, float]] = {}
+    for event, x, y, _ in placed:
+        pitch = event.pitch
+        by_onset[(event.onset_f, pitch.step, pitch.octave, pitch.alter)] = (x, y)
+    for event, x, y, stem_up in placed:
+        if event.tie not in ("start", "continue"):
+            continue
+        pitch = event.pitch
+        end = event.onset_f + event.duration_f
+        target = by_onset.get((end, pitch.step, pitch.octave, pitch.alter))
+        x1 = x + 6
+        if target is not None:
+            x2 = target[0] - 6
+        elif end >= page_end:
+            x2 = right_edge - 2
+        else:
+            x2 = x1 + 14
+        sign = -1 if stem_up else 1  # curve away from the stem
+        y0 = y + sign * 5
+        commands.append(
+            f"0.90 w {x1:.2f} {y0:.2f} m {x1 + (x2 - x1) * 0.25:.2f} {y0 + sign * 5:.2f} "
+            f"{x1 + (x2 - x1) * 0.75:.2f} {y0 + sign * 5:.2f} {x2:.2f} {y0:.2f} c S\n"
+        )
 
 
 def _draw_measure(
@@ -141,39 +236,43 @@ def _draw_measure(
     width: float,
     bottom_y: float,
     measure_count: int,
+    clef: str | None = None,
+    previous: Measure | None = None,
+    placed: list[tuple] | None = None,
 ) -> None:
+    """Draw one measure of one part.
+
+    ``previous`` is the measure before this one in the score: a key or meter
+    change against it is shown even mid-system. Accidentals follow the usual
+    rule (an accidental lasts to the barline at that staff position), and
+    ``placed`` collects (event, x, y, stem_up) for :func:`_draw_ties`.
+    """
+    if clef is None:
+        clef = "bass" if part.voice_role in ("T", "B") else "treble"
+    treble = clef != "bass"
     commands.append(_line(x, bottom_y, x, bottom_y + 32))
     commands.append(_text(x + 3, bottom_y + 49, str(measure.number or measure_index + 1), 7))
     first_in_system = measure_index % MEASURES_PER_SYSTEM == 0
+    fifths = measure.key_signature.fifths if measure.key_signature else 0
+    ts = measure.time_signature
+    prev_ts = previous.time_signature if previous is not None else None
+    prev_fifths = previous.key_signature.fifths if previous is not None and previous.key_signature else 0
+    meter_text = f"{ts.numerator}/{ts.denominator}" if ts else None
+    show_meter = meter_text is not None and (
+        first_in_system or prev_ts is None or (prev_ts.numerator, prev_ts.denominator) != (ts.numerator, ts.denominator)
+    )
     first_note_offset = 10
     if first_in_system:
-        treble = part.voice_role not in ("T", "B")
-        commands.append(_text(x + 3, bottom_y + 39, "Treble" if treble else "Bass", 7))
-        if measure.time_signature:
-            commands.append(
-                _text(
-                    x + 38,
-                    bottom_y + 39,
-                    f"{measure.time_signature.numerator}/{measure.time_signature.denominator}",
-                    7,
-                )
-            )
-        fifths = measure.key_signature.fifths if measure.key_signature else 0
-        sharp_order = (("F", 5), ("C", 5), ("G", 5), ("D", 5), ("A", 4), ("E", 5), ("B", 4))
-        flat_order = (("B", 4), ("E", 5), ("A", 4), ("D", 5), ("G", 4), ("C", 5), ("F", 4))
-        if not treble:
-            sharp_order = (("F", 3), ("C", 3), ("G", 3), ("D", 3), ("A", 2), ("E", 3), ("B", 2))
-            flat_order = (("B", 2), ("E", 3), ("A", 2), ("D", 3), ("G", 2), ("C", 3), ("F", 2))
-        count = min(abs(fifths), 7)
-        order = sharp_order if fifths > 0 else flat_order
-        accidental = "#" if fifths > 0 else "b"
-        first_note_offset = 64 + count * 8
-        for index, (step, octave) in enumerate(order[:count]):
-            position = octave * 7 + "CDEFGAB".index(step)
-            bottom_step, bottom_octave = ("E", 4) if treble else ("G", 2)
-            bottom_position = bottom_octave * 7 + "CDEFGAB".index(bottom_step)
-            y = bottom_y + (position - bottom_position) * 4
-            commands.append(_text(x + 58 + index * 8, y - 3, accidental, 9))
+        commands.append(_text(x + 3, bottom_y + 39, CLEF_LABELS[clef], 7))
+        if show_meter:
+            commands.append(_text(x + 38, bottom_y + 39, meter_text, 7))
+        first_note_offset = 64 + _draw_key_signature(commands, x + 58, bottom_y, treble, fifths, None)
+    else:
+        if show_meter:
+            commands.append(_text(x + 6, bottom_y + 39, meter_text, 7))
+        if fifths != prev_fifths:
+            first_note_offset = 16 + _draw_key_signature(commands, x + 8, bottom_y, treble, fifths, prev_fifths)
+    carried: dict[tuple[str, int], int] = {}
     length = measure.total_length_f or Fraction(4)
     events = sorted(
         (event for event in measure.events if event.part_id == part.part_id),
@@ -185,25 +284,38 @@ def _draw_measure(
         if event.kind == "rest":
             _draw_rest(commands, event_x, bottom_y, Fraction(event.duration))
         elif event.pitch is not None:
-            bottom_step, bottom_octave = ("G", 2) if part.voice_role in ("T", "B") else ("E", 4)
-            fifths = measure.key_signature.fifths if measure.key_signature else 0
-            _draw_note(
+            bottom_step, bottom_octave = ("E", 4) if treble else ("G", 2)
+            pitch = event.pitch
+            slot = (pitch.step, pitch.octave)
+            current = carried.get(slot, signature_alter(pitch.step, fifths))
+            accidental = ACCIDENTAL_GLYPHS[pitch.alter] if pitch.alter != current else None
+            carried[slot] = pitch.alter
+            y, stem_up = _draw_note(
                 commands,
-                event.pitch,
+                pitch,
                 event_x,
                 bottom_y,
                 bottom_step,
                 bottom_octave,
                 Fraction(event.duration),
-                fifths,
+                accidental,
                 event.lyric,
             )
+            if placed is not None:
+                placed.append((event, event_x, y, stem_up))
     commands.append(_line(x + width, bottom_y, x + width, bottom_y + 32))
     if measure_index == measure_count - 1:
         commands.append(_line(x + width + 2, bottom_y, x + width + 2, bottom_y + 32, 1.4))
 
 
-def _page_stream(score: NormalizedScore, start: int, stop: int, page_index: int, page_count: int) -> bytes:
+def _page_stream(
+    score: NormalizedScore,
+    start: int,
+    stop: int,
+    page_index: int,
+    page_count: int,
+    clefs: dict[str, str],
+) -> bytes:
     commands = ["q\n0 G 0 g\n"]
     title = score.movement_title or "SolfaSite staff score"
     commands.append(_text(MARGIN_X, 560, title, 15))
@@ -222,6 +334,7 @@ def _page_stream(score: NormalizedScore, start: int, stop: int, page_index: int,
     top_bottom = 485
     for part_index, part in enumerate(score.parts):
         bottom_y = top_bottom - part_index * row_step
+        placed: list[tuple] = []
         commands.append(_text(MARGIN_X, bottom_y + 12, part.voice_role, 10))
         for line_index in range(5):
             y = bottom_y + line_index * 8
@@ -238,7 +351,12 @@ def _page_stream(score: NormalizedScore, start: int, stop: int, page_index: int,
                 width,
                 bottom_y,
                 len(score.measures),
+                clefs[part.part_id],
+                score.measures[measure_index - 1] if measure_index > 0 else None,
+                placed,
             )
+        last = score.measures[stop - 1]
+        _draw_ties(commands, placed, PAGE_WIDTH - MARGIN_X, last.start_offset_f + (last.total_length_f or 0))
     commands.append("Q\n")
     return "".join(commands).encode("ascii")
 
@@ -261,10 +379,16 @@ def render_staff_pdf(score: NormalizedScore) -> bytes:
     pages_id = add(b"")
     font_id = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     page_ids: list[int] = []
+    clefs = part_clefs(score)
     for page_index, (start, stop) in enumerate(page_ranges):
-        stream = _page_stream(score, start, stop, page_index, len(page_ranges))
+        stream = _page_stream(score, start, stop, page_index, len(page_ranges), clefs)
+        packed = zlib.compress(stream, 6)
         content_id = add(
-            b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"endstream"
+            b"<< /Length "
+            + str(len(packed)).encode("ascii")
+            + b" /Filter /FlateDecode >>\nstream\n"
+            + packed
+            + b"\nendstream"
         )
         page_id = add(
             (

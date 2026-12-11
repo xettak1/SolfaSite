@@ -94,6 +94,29 @@ def test_recompute_check_detects_tampering():
     assert any(f.code == "E_RECOMPUTE_MISMATCH" for f in findings)
 
 
+def test_recompute_agrees_on_major_chromatic_colours():
+    # Regression: raised chromatics in a *major* key were looked up in the
+    # lower table by the recompute path (si->se, fi->None, ri->ra).
+    xml = score_xml(
+        "Major chromatics",
+        [{"name": "Soprano", "measures": [
+            measure([note("C", 4, 1, alter=1), note("D", 4, 1, alter=1),
+                     note("F", 4, 1, alter=1), note("G", 4, 1, alter=1),
+                     note("A", 4, 1, alter=1), note("C", 5, 1)]),
+            measure([note("E", 4, 1, alter=-1), note("A", 4, 1, alter=-1),
+                     note("B", 4, 1, alter=-1), note("C", 4, 1)]),
+        ]}],
+        key=(0, "major"),
+    )
+    score, conversion, _f = _convert(xml, "C", "major", LA)
+    # Raised: di ri fi si li; lowered: me le te (C major, offset-keyed tables).
+    assert _syllables(conversion) == [
+        "di", "ri", "fi", "si", "li", "do",
+        "me", "le", "te", "do",
+    ]
+    assert not recompute_check(score, conversion, 0, "major", LA)
+
+
 def test_every_unsupported_case_yields_finding():
     # Double accidental (F##) in C major must be an explicit error finding.
     xml = score_xml(

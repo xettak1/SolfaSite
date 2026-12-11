@@ -24,7 +24,6 @@ function requireAuth() {
   return true;
 }
 function signOut() { setToken(null); window.location.href = "/index.html"; }
-function signOut() { setToken(null); window.location.href = "/index.html"; }
 
 const NAV_ITEMS = [
   { id: "library",   icon: "library_books", label: "Scores Library",      href: "/library.html" },
@@ -55,5 +54,6 @@ async function downloadExport(projectId, format, revision) {
   const res = await fetch(`${api}/projects/${projectId}/exports`, { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ format }) });
   if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.detail || `Export failed (${res.status})`); }
   const blob = await res.blob(); const url = URL.createObjectURL(blob); const a = document.createElement("a");
-  a.href = url; a.download = `solfasite-revision-${revision || "latest"}.${format}`; a.click(); URL.revokeObjectURL(url);
+  a.href = url; const ext = format === "combined-pdf" ? "staff-solfa.pdf" : format;
+  a.download = `solfasite-revision-${revision || "latest"}.${ext}`; a.click(); URL.revokeObjectURL(url);
 }

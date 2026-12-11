@@ -57,6 +57,11 @@ def _is_compound_measure(ts: TimeSignature | None) -> bool:
     return ts is not None and ts.numerator >= 6 and ts.numerator % 3 == 0
 
 
+def results_by_event(conversion: ConversionResult) -> dict[str, SolfaResult]:
+    """Index conversion results by event id for repeated per-measure rendering."""
+    return {result.event_id: result for result in conversion.results}
+
+
 def render_measure_cells(
     measure: Measure,
     part_id: str,
@@ -64,9 +69,16 @@ def render_measure_cells(
     profile: ConventionProfile,
     ascii_mode: bool,
     shared_staff_part_ids: set[str] | None = None,
+    show_octave: bool = True,
+    by_event: dict[str, SolfaResult] | None = None,
 ) -> tuple[list[str], list[VerificationFinding]]:
-    """Render one measure for one part into beat cells (with sub-cells dotted in)."""
-    by_event = {r.event_id: r for r in conversion.results}
+    """Render one measure for one part into beat cells (with sub-cells dotted in).
+
+    Callers rendering many measures should pass ``by_event`` (see
+    :func:`results_by_event`) so the lookup is built once, not per measure.
+    """
+    if by_event is None:
+        by_event = results_by_event(conversion)
     events = [e for e in measure.events if e.part_id == part_id]
     staff_part_ids = shared_staff_part_ids if shared_staff_part_ids is not None else {part_id}
     findings: list[VerificationFinding] = []
@@ -136,7 +148,7 @@ def render_measure_cells(
                 if event.kind == "rest":
                     cells.append(profile.rest_symbol if options_rest(profile) else "")
                 else:
-                    cells.append(_syl_text(result, profile, ascii_mode))
+                    cells.append(_syl_text(result, profile, ascii_mode, show_octave))
             covered_to = max(covered_to, beat_end)
             continue
 
@@ -180,7 +192,7 @@ def render_measure_cells(
                     )
                 )
                 continue
-            sub_cells.append(_syl_text(result, profile, ascii_mode))
+            sub_cells.append(_syl_text(result, profile, ascii_mode, show_octave))
         _beat_sep, sub_sep = separators(ts, profile)
         cells.append(sub_sep.join(sub_cells))
 
@@ -279,11 +291,25 @@ def options_rest(profile: ConventionProfile) -> bool:
     return False
 
 
-def _syl_text(result: SolfaResult, profile: ConventionProfile, ascii_mode: bool) -> str:
-    marker = result.octave_marker
+def _syl_text(result: SolfaResult, profile: ConventionProfile, ascii_mode: bool, show_octave: bool = True) -> str:
+    marker = result.octave_marker if show_octave else ""
+    if ascii_mode and marker:
+        # Markers are rendered at conversion time; fold sub/superscript digits
+        # back to the plain-text form (d' / d,) for ASCII-only output.
+        marker = "".join(_ASCII_MARKERS.get(char, char) for char in marker)
     text = result.letter or (result.syllable or "")
-    _ = profile, ascii_mode  # marker text was already rendered per options at conversion time
+    _ = profile
     return f"{text}{marker}"
+
+
+_ASCII_MARKERS = {
+    "¹": "'",
+    "²": "''",
+    "³": "'''",
+    "₁": ",",
+    "₂": ",,",
+    "₃": ",,,",
+}
 
 
 def render_score_text(
@@ -292,6 +318,7 @@ def render_score_text(
     profile: ConventionProfile,
     ascii_mode: bool = False,
     show_lyrics: bool = True,
+    show_octave: bool = True,
 ) -> tuple[str, list[VerificationFinding]]:
     """Full SATB text layout: one line per voice, measures separated by bars.
 
@@ -310,6 +337,8 @@ def render_score_text(
     keys.sort(key=lambda pid: (_ROLE_ORDER.index(roles[pid]) if roles[pid] in _ROLE_ORDER else 4, pid))
 
     lyrics_by_part = _lyric_cells_by_measure(score) if show_lyrics else {}
+    by_event = results_by_event(conversion)
+    staff_parts_for = {part.part_id: parts_by_staff[part.staff_index] for part in score.parts}
 
     for part_id in keys:
         measure_texts: list[str] = []
@@ -321,10 +350,9 @@ def render_score_text(
                 conversion,
                 profile,
                 ascii_mode,
-                next(
-                    (parts_by_staff[part.staff_index] for part in score.parts if part.part_id == part_id),
-                    None,
-                ),
+                staff_parts_for.get(part_id),
+                show_octave,
+                by_event,
             )
             findings.extend(cell_findings)
             beat_sep, _sub_sep = separators(measure.time_signature, profile)

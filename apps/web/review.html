@@ -43,6 +43,7 @@
               <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="csv" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-secondary font-bold">CSV</span> Pitch &amp; Measure Grid</span></button>
               <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="html" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-tertiary font-bold">HTML</span> Clean Archival Standalone</span></button>
               <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="pdf" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-tertiary font-bold">PDF</span> Staff Notation Vector</span></button>
+              <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="combined-pdf" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-tertiary font-bold">PDF</span> Staff + Sol-fa Combined</span></button>
             </div>
           </div>
         </div>
@@ -164,55 +165,6 @@
       </aside>
     </div>
   </div>
-      <!-- Solfa-to-Staff Conversion Panel -->
-      <div class="mt-space-lg p-space-md rounded-lg border border-outline-variant/30 bg-surface-container-low shadow-sm">
-        <div class="flex items-center justify-between mb-space-md">
-          <h3 class="font-headline-sm text-headline-sm text-primary font-semibold">Convert Sol-fa to Staff Notation</h3>
-          <span class="font-label-xs text-outline-variant uppercase tracking-wider">Reverse Conversion</span>
-        </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
-          <div class="flex flex-col gap-space-sm">
-            <label class="font-label-sm text-label-sm text-on-surface">Sol-fa Text (SATB grid)</label>
-            <textarea id="solfa-input" rows="6" class="w-full bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm font-mono text-on-surface resize-y focus:border-primary focus:ring-1 focus:ring-primary/50" placeholder="d:m:s:l: | s:f:m:r: | ..."></textarea>
-            <div class="flex gap-space-sm text-xs">
-              <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="st-key-mode" value="auto" checked class="rounded text-primary focus:ring-primary"> Auto-detect</label>
-              <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="st-key-mode" value="manual" class="rounded text-outline focus:ring-outline"> Manual</label>
-            </div>
-            <div class="flex gap-space-sm" id="st-manual-key" style="display:none;">
-              <select id="st-tonic" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50">
-                <option value="C">C</option><option value="D">D</option><option value="E">E</option><option value="F">F</option><option value="G">G</option><option value="A">A</option><option value="B">B</option>
-              </select>
-              <select id="st-mode" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50">
-                <option value="major">major</option><option value="minor">minor</option>
-              </select>
-            </div>
-            <select id="st-profile" class="w-full bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50">
-              <option value="curwen_la_minor_v1">Curwen La-Minor</option>
-              <option value="movable_do_doh_minor_v1">Movable Do Doh-Minor</option>
-            </select>
-          </div>
-          <div class="flex flex-col gap-space-sm justify-end">
-            <button id="convert-to-staff-btn" class="w-full bg-primary text-on-primary px-4 py-2 rounded font-body-sm font-medium hover:bg-primary/90 transition-colors shadow-sm" type="button">
-              <span class="material-symbols-outlined text-[17px]">music_off</span> Convert to Staff
-            </button>
-            <div id="st-result" class="hidden mt-space-sm p-space-sm rounded bg-surface-container-low border border-outline-variant/30">
-              <div class="flex items-center justify-between mb-space-sm">
-                <span class="font-label-sm text-label-sm text-outline uppercase">Generated Outputs</span>
-                <span id="st-key-display" class="font-label-xs text-outline-variant">Key: —</span>
-              </div>
-              <div class="flex gap-space-sm">
-                <a id="st-download-musicxml" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container transition-colors text-center" target="_blank" rel="noopener">
-                  <span class="material-symbols-outlined text-[15px]">description</span> MusicXML
-                </a>
-                <a id="st-download-pdf" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container transition-colors text-center" target="_blank" rel="noopener">
-                  <span class="material-symbols-outlined text-[15px]">picture_as_pdf</span> Staff PDF
-                </a>
-              </div>
-              <div id="st-findings" class="mt-space-sm text-xs text-outline text-on-surface-variant"></div>
-            </div>
-          </div>
-        </div>
-      </div>
       <!-- Solfa-to-Staff Conversion Panel -->
       <div class="mt-space-lg p-space-md rounded-lg border border-outline-variant/30 bg-surface-container-low shadow-sm">
         <div class="flex items-center justify-between mb-space-md">
@@ -699,6 +651,7 @@
       }
     } catch (err) { alert(err.message); }
   });
+})();
 </script>
 </body>
 </html>
