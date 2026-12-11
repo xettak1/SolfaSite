@@ -14,7 +14,7 @@ from music_engine.exceptions import MusicEngineError
 from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import NormalizedScore, WrittenPitch, format_fraction
 from music_engine.models.solfa import ConversionResult, SolfaResult
-from music_engine.solfa.octave import doh_reference_midi
+from music_engine.solfa.octave import doh_reference_for, lower_staff_part_ids
 from music_engine.solfa.profiles import DEFAULT_PROFILE_ID, ConventionProfile, ProfileRegistry
 from music_engine.theory.keys import (
     STEPS,
@@ -91,6 +91,7 @@ def result_to_pitch(
     fifths: int,
     mode: str,
     profile: ConventionProfile,
+    lower_staff: bool = False,
 ) -> WrittenPitch | None:
     """Rebuild the written pitch implied by a SolfaResult (None if unresolvable)."""
     name = result.letter or result.syllable
@@ -126,7 +127,7 @@ def result_to_pitch(
         return None
     if rank and result.octave_direction == "below":
         rank = -rank
-    ref = doh_reference_midi(doh.pc, profile.octave_tie_resolves)
+    ref = doh_reference_for(doh.pc, profile.octave_reference, profile.octave_tie_resolves, lower_staff)
     window_start = ref + 12 * rank
 
     pc = (_PC[letter] + alter) % 12
@@ -179,12 +180,17 @@ def roundtrip_check(
         ]
     events_by_id = {e.event_id: e for m in score.measures for e in m.events}
     fifths_by_event = _active_fifths_by_event(score, fifths)
+    lower_parts = lower_staff_part_ids(score.parts)
     for result in conversion.results:
         event = events_by_id.get(result.event_id)
         if event is None or event.kind == "rest" or event.pitch is None:
             continue
         rebuilt = result_to_pitch(
-            result, fifths_by_event.get(result.event_id, fifths), mode, profile
+            result,
+            fifths_by_event.get(result.event_id, fifths),
+            mode,
+            profile,
+            event.part_id in lower_parts,
         )
         pitch = event.pitch
         if rebuilt is None:

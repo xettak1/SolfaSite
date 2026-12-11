@@ -15,9 +15,8 @@ import zlib
 
 from music_engine.models.score import Measure, NormalizedScore, TimeSignature
 from music_engine.models.solfa import ConversionResult, SolfaResult
-from music_engine.render.text import render_score_text, results_by_event
+from music_engine.render.text import doh_by_measure, doh_label, render_score_text, results_by_event
 from music_engine.solfa.profiles import ConventionProfile
-from music_engine.theory.keys import major_tonic_of_fifths, minor_tonic_of_fifths
 from solfa_omr.staff_pdf import (
     MARGIN_X,
     MEASURES_PER_SYSTEM,
@@ -85,17 +84,17 @@ def _build_page_stream(
     clefs: dict[str, str],
     profile: ConventionProfile,
     show_octave: bool,
+    dohs: dict[str, str],
+    mode: str,
 ) -> bytes:
     page_measures = measures[start:stop]
     commands: list[str] = ["q\n0 G 0 g\n"]
     title = score.movement_title or "SolfaSite staff + sol-fa score"
     commands.append(_text(MARGIN_X, 560, title, 15))
-    first = page_measures[0]
-    if first.key_signature is not None:
-        mode = first.key_signature.mode or ""
-        fifths = first.key_signature.fifths
-        tonic = minor_tonic_of_fifths(fifths) if mode == "minor" else major_tonic_of_fifths(fifths)
-        commands.append(_text(MARGIN_X, 543, f"Key: {tonic.name()} {mode} ({fifths} fifths)", 9))
+    # The movable-doh key line labels the sol-fa; the staff shows its key signature.
+    doh = dohs.get(page_measures[0].measure_id)
+    if doh is not None:
+        commands.append(_text(MARGIN_X, 543, doh_label(doh, mode, profile), 9))
     commands.append(_text(PAGE_WIDTH - 90, 560, f"{page_index + 1}/{page_count}", 9))
 
     # Staff system.
@@ -210,6 +209,8 @@ def render_staff_and_solfa_pdf(
     page_ids: list[int] = []
     by_event = results_by_event(conversion)
     clefs = part_clefs(score)
+    dohs = doh_by_measure(score, conversion, profile)
+    mode = conversion.results[0].mode if conversion.results else "major"
     for page_index, (start, stop) in enumerate(page_ranges):
         stream = _build_page_stream(
             score,
@@ -223,6 +224,8 @@ def render_staff_and_solfa_pdf(
             clefs,
             profile,
             show_octave,
+            dohs,
+            mode,
         )
         packed = zlib.compress(stream, 6)
         content_id = add(

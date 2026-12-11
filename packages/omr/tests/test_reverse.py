@@ -122,7 +122,8 @@ def test_superscript_and_subscript_digits_count_octaves() -> None:
     text = "key: C major\nmetre: 4/4\nS: d²:d³:d₂:d₃\nB: d,,:d''':d'':d,,,\n"
     events = parse_solfa_text(text).score.measures[0].events
     octaves = {part: [e.pitch.octave for e in events if e.part_id == part and e.pitch] for part in ("S", "B")}
-    assert octaves == {"S": [6, 7, 2, 1], "B": [2, 7, 6, 1]}
+    # Bass marks count from the bass-staff doh (C3), soprano from the doh nearest middle C.
+    assert octaves == {"S": [6, 7, 2, 1], "B": [1, 6, 5, 0]}
 
 
 GOLDEN = Path(__file__).resolve().parents[3] / "golden"
@@ -248,6 +249,12 @@ def test_combined_staff_and_solfa_pdf_draws_both_notations() -> None:
         # Standard PDF fonts map ' to quoteright, which extracts as U+2019.
         text = page.get_textpage().get_text_range().replace("’", "'")
         assert "Tonic Sol-fa" in text
+        # The sol-fa carries the movable-doh key line; the staff needs none.
+        assert "Doh = C" in text and "Key:" not in text
+        staff_only = pdfium.PdfDocument(render_staff_pdf(parsed.score))
+        staff_text = staff_only[0].get_textpage().get_text_range()
+        staff_only.close()
+        assert "Doh" not in staff_text and "Key:" not in staff_text
         # Octave marks are shown by default, folded to ASCII for the PDF font.
         assert "S: d':r':m':f' | s':l':t':d''" in text
         assert "B: d,:s,,:d,:m, | d,:s,,:d,:d," in text
@@ -281,3 +288,16 @@ def test_combined_pdf_skips_unsupported_meters_and_rejects_empty_result() -> Non
     )
     with pytest.raises(ValueError, match="supported meter"):
         render_staff_and_solfa_pdf(unsupported, conversion, profile)
+
+
+@pytest.mark.parametrize(
+    "header, tonic, mode",
+    [("Doh = F", "F", "major"), ("Doh is Bb major", "Bb", "major"), ("Doh = C (A minor)", "A", "minor"),
+     ("doh = Eb", "Eb", "major")],
+)
+def test_doh_header_sets_the_key(header: str, tonic: str, mode: str) -> None:
+    parsed = parse_solfa_text(f"{header}\nmetre: 4/4\nS: d:r:m:f\n")
+    assert (parsed.context.tonic, parsed.context.mode) == (tonic, mode)
+    first = parsed.score.measures[0].events[0].pitch
+    doh = {"F": "F", "Bb": "B", "A": "C", "Eb": "E"}[tonic]
+    assert first is not None and first.step == doh

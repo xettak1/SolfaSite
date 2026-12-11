@@ -34,6 +34,12 @@
           <button class="flex items-center gap-1.5 bg-[#003638] text-white px-3 py-1.5 rounded font-body-sm text-body-sm font-medium hover:bg-[#1b4d4f] transition-colors shadow-sm" id="verify-btn" type="button"><span class="material-symbols-outlined text-[17px]">verified_user</span><span>Verify Checks</span></button>
           <button class="flex items-center gap-1.5 bg-surface-container-highest text-on-surface px-3 py-1.5 rounded font-body-sm text-body-sm hover:bg-surface-dim transition-colors" id="interp-btn" type="button"><span class="material-symbols-outlined text-[17px]">sync_alt</span><span>Change Interpretation</span></button>
           <button class="flex items-center gap-1.5 bg-surface-container-highest text-on-surface px-3 py-1.5 rounded font-body-sm text-body-sm hover:bg-surface-dim transition-colors" id="correct-btn" type="button"><span class="material-symbols-outlined text-[17px]">music_note</span><span>Correct Pitches</span></button>
+          <!-- Playback -->
+          <div class="flex items-center gap-1 bg-surface-container-lowest rounded px-1 py-0.5 shadow-sm border border-outline-variant/30">
+            <button class="flex items-center gap-1 text-on-surface px-2 py-1 rounded font-body-sm text-body-sm hover:bg-surface-container-high transition-colors" id="play-btn" type="button" title="Play the score"><span class="material-symbols-outlined text-[18px]" id="play-icon">play_arrow</span><span id="play-label">Play</span></button>
+            <select id="play-parts" class="bg-transparent border-0 text-body-sm text-on-surface py-1 pl-1 pr-6 focus:ring-0" title="Voices to play"><option value="">All voices</option></select>
+            <label class="flex items-center gap-1 text-xs text-outline pr-1" title="Tempo (quarter notes per minute)"><input id="play-bpm" type="number" min="30" max="240" step="5" value="90" class="w-14 bg-transparent border border-outline-variant/40 rounded px-1 py-0.5 text-body-sm text-on-surface">bpm</label>
+          </div>
           <!-- Export Dropdown -->
           <div class="relative inline-block text-left">
             <button class="flex items-center gap-1 bg-surface-container-lowest text-on-surface px-3 py-1.5 rounded font-body-sm text-body-sm hover:bg-surface-container-high transition-colors shadow-sm" id="export-btn" type="button"><span class="material-symbols-outlined text-[17px]">file_download</span><span>Export</span><span class="material-symbols-outlined text-[16px] text-outline">expand_more</span></button>
@@ -208,6 +214,9 @@
                 <a id="st-download-pdf" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container transition-colors text-center" target="_blank" rel="noopener">
                   <span class="material-symbols-outlined text-[15px]">picture_as_pdf</span> Staff PDF
                 </a>
+                <button id="st-play" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container transition-colors text-center" type="button">
+                  <span class="material-symbols-outlined text-[15px]">play_arrow</span> Play
+                </button>
               </div>
               <div id="st-findings" class="mt-space-sm text-xs text-outline text-on-surface-variant"></div>
             </div>
@@ -216,6 +225,7 @@
       </div>
 </main>
 <script src="/shell.js"></script>
+<script src="/player.js"></script>
 <script>
 (function () {
   if (!requireAuth()) return;
@@ -232,10 +242,44 @@
     try {
       const rev = await request(`/projects/${projectId}/solfa`);
       state.revision = rev; state.findings = rev.findings || [];
-      renderHeader(rev); renderScorePaper(rev); renderFindings(state.findings);
+      renderHeader(rev); renderScorePaper(rev); renderFindings(state.findings); renderPlayParts(rev);
       populateCorrectionEvents(rev); renderVerifyStatus(rev);
     } catch (err) { $("#score-paper").innerHTML = `<div class="text-center py-space-xl text-error">${err.message}</div>`; }
   }
+  function renderPlayParts(rev) {
+    const select = $("#play-parts");
+    if (!select) return;
+    const keep = select.value;
+    const names = { S: "Soprano", A: "Alto", T: "Tenor", B: "Bass" };
+    select.innerHTML = '<option value="">All voices</option>' + (rev.score?.parts || [])
+      .map(p => `<option value="${p.part_id}">${names[p.voice_role] || p.label || p.part_id} only</option>`).join("");
+    if ([...select.options].some(o => o.value === keep)) select.value = keep;
+  }
+  function setPlaying(on) {
+    $("#play-icon").textContent = on ? "stop" : "play_arrow";
+    $("#play-label").textContent = on ? "Stop" : "Play";
+    if (!on) document.querySelectorAll("[data-measure-id].bg-amber-100").forEach(el => el.classList.remove("bg-amber-100"));
+  }
+  function playScore(score, parts) {
+    if (window.ScorePlayer.isPlaying()) { window.ScorePlayer.stop(); return; }
+    const bpm = Math.min(240, Math.max(30, Number($("#play-bpm")?.value) || 90));
+    const started = window.ScorePlayer.play(score, {
+      bpm, parts,
+      onMeasure(index) {
+        const id = score.measures[index]?.measure_id;
+        document.querySelectorAll("[data-measure-id].bg-amber-100").forEach(el => el.classList.remove("bg-amber-100"));
+        const cell = id && document.querySelector(`#score-paper [data-measure-id="${id}"]`);
+        if (cell) { cell.classList.add("bg-amber-100"); cell.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+      },
+      onEnd() { setPlaying(false); },
+    });
+    if (started) setPlaying(true); else alert("There are no notes to play.");
+  }
+  $("#play-btn")?.addEventListener("click", () => {
+    if (!state.revision?.score) return;
+    const part = $("#play-parts")?.value;
+    playScore(state.revision.score, part ? [part] : null);
+  });
   function renderHeader(rev) {
     $("#rev-title").textContent = rev.project_name || "Score Review";
     $("#rev-label").textContent = `Revision ${rev.number}${rev.parent_revision ? ` (from ${rev.parent_revision})` : " (immutable)"}`;
@@ -270,7 +314,7 @@
     }
     let html = '<div class="flex flex-col gap-5 text-black">';
     html += `<div class="text-center pb-4 mb-2"><h1 class="text-2xl sm:text-3xl font-extrabold uppercase tracking-wide inline-block border-b-2 border-black pb-0.5 font-sans">${rev.project_name || "Score"}</h1></div>`;
-    html += `<div class="flex items-end justify-between mb-4 font-serif"><span class="text-[17px] font-semibold text-neutral-900">Doh = ${rev.tonic || "C"}</span><span class="text-[15px] italic text-neutral-900">${rev.profile_id || ""}</span></div>`;
+    html += `<div class="flex items-end justify-between mb-4 font-serif"><span class="text-[17px] font-semibold text-neutral-900">${rev.doh_label || ""}</span><span class="text-[15px] italic text-neutral-900">${rev.profile_id || ""}</span></div>`;
     const SZ = 4;
     for (let s = 0; s < measures.length; s += SZ) {
       const sys = measures.slice(s, s + SZ);
@@ -278,7 +322,7 @@
       html += '<div class="absolute -left-3.5 top-0 bottom-0 flex items-center justify-center text-3xl font-thin select-none pointer-events-none text-black leading-none">{</div><div class="absolute -right-3.5 top-0 bottom-0 flex items-center justify-center text-3xl font-thin select-none pointer-events-none text-black leading-none">}</div>';
       html += '<div class="grid divide-x divide-neutral-400" style="grid-template-columns:repeat(' + sys.length + ',minmax(0,1fr))">';
       for (const m of sys) {
-        html += '<div class="px-2 flex flex-col justify-between group"><div class="text-center text-xs font-sans font-bold text-neutral-600 mb-1 flex items-center justify-center gap-1"><span>' + (m.number ?? "?") + '</span>'
+        html += '<div class="px-2 flex flex-col justify-between group transition-colors" data-measure-id="' + m.measure_id + '"><div class="text-center text-xs font-sans font-bold text-neutral-600 mb-1 flex items-center justify-center gap-1"><span>' + (m.number ?? "?") + '</span>'
           + '<button class="meas-btn opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-[10px] leading-none px-1 py-0.5 rounded border border-neutral-400 text-neutral-600 hover:bg-neutral-200" data-act="add-note" data-measure="' + m.measure_id + '" title="Add a note to this bar" type="button">+note</button>'
           + '<button class="meas-btn opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-[10px] leading-none px-1 py-0.5 rounded border border-neutral-400 text-neutral-600 hover:bg-neutral-200" data-act="add-bar" data-measure="' + m.measure_id + '" title="Insert an empty bar after this one" type="button">+bar</button>'
           + '<button class="meas-btn opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-[10px] leading-none px-1 py-0.5 rounded border border-neutral-400 text-neutral-600 hover:bg-neutral-200" data-act="del-bar" data-measure="' + m.measure_id + '" title="Delete this bar" type="button">×</button>'
@@ -624,7 +668,7 @@
       // MusicXML download
       const mxlLink = $("#st-download-musicxml");
       if (result.musicxml && mxlLink) {
-        const blob = new Blob([atob(result.musicxml).split('').map(c => c.charCodeAt(0))], { type: "application/vnd.recordare.musicxml+xml" });
+        const blob = new Blob([Uint8Array.from(atob(result.musicxml), c => c.charCodeAt(0))], { type: "application/vnd.recordare.musicxml+xml" });
         const url = URL.createObjectURL(blob);
         mxlLink.href = url;
         mxlLink.download = `${result.source_name || "solfa-staff"}.musicxml`;
@@ -633,11 +677,14 @@
       // Staff PDF download
       const pdfLink = $("#st-download-pdf");
       if (result.staff_pdf && pdfLink) {
-        const blob = new Blob([atob(result.staff_pdf).split('').map(c => c.charCodeAt(0))], { type: "application/pdf" });
+        const blob = new Blob([Uint8Array.from(atob(result.staff_pdf), c => c.charCodeAt(0))], { type: "application/pdf" });
         const url = URL.createObjectURL(blob);
         pdfLink.href = url;
         pdfLink.download = `${result.source_name || "solfa-staff"}.pdf`;
       }
+
+      const playButton = $("#st-play");
+      if (playButton) playButton.onclick = () => result.score && playScore(result.score, null);
 
       // Findings
       const findingsDiv = $("#st-findings");

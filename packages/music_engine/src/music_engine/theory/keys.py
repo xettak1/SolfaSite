@@ -50,6 +50,18 @@ class TonicPitch:
         return f"{self.letter}{suffix}"
 
 
+def transpose_tonic(tonic: TonicPitch, steps: int, semitones: int) -> TonicPitch:
+    """The note `steps` letter names and `semitones` semitones away, correctly spelled.
+
+    Relative keys: the doh of A minor is transpose_tonic(A, 2, 3) = C, and of
+    G minor is B flat (not B); the la of doh E is transpose_tonic(E, -2, -3) = C#.
+    """
+    letter = STEPS[(tonic.letter_index + steps) % 7]
+    target = (tonic.pc + semitones) % 12
+    alter = (target - STEP_TO_SEMITONE[letter] + 6) % 12 - 6
+    return TonicPitch(letter, alter)
+
+
 def parse_tonic(text: str) -> TonicPitch:
     """Parse a tonic string like "C", "F#" or "Bb" (ASCII b = flat, # = sharp)."""
     cleaned = text.strip()

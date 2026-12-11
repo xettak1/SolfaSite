@@ -1,5 +1,5 @@
 metre: 4/4
 S: d':r':m':f' | s':l':t':d''
 A: s:l:t:d' | t:l:s:f
-T: m:f:s:l | s:f:m:r
-B: d,:s,,:d,:m, | f,:m,:r,:d,
+T: m':f':s':l' | s':f':m':r'
+B: d:s,:d:m | f:m:r:d

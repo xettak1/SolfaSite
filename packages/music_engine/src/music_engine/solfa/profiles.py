@@ -18,7 +18,7 @@ from music_engine.exceptions import ProfileError
 
 PROFILES_PACKAGE = "music_engine.conventions"
 DEFAULT_PROFILE_ID = "curwen_la_minor_v1"
-SUPPORTED_OCTAVE_REFERENCES = {"nearest_middle_c"}
+SUPPORTED_OCTAVE_REFERENCES = {"nearest_middle_c", "per_staff"}
 
 
 class ConventionProfile(BaseModel):

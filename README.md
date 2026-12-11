@@ -34,11 +34,12 @@ key: C major (user)
 profile: curwen_la_minor_v1
 S: d':r':m':f' | s':l':t':d''
 A: s:l:t:d' | r':m':f':s'
-T: m:f:s:l | t:d':r':m'
-B: d,:s,,:d,:m, | d,:s,,:d,:d,
+T: m':f':s':l' | t':d'':r'':m''
+B: d:s,:d:m | d:s,:d:d
 ```
 
-(Use `--marks ascii` for the plain-text `d,`/`d'` octave fallback.)
+(Use `--marks ascii` for the plain-text `d,`/`d'` octave fallback. Soprano and alto marks
+count from the doh nearest middle C; tenor and bass from the bass-staff doh an octave lower.)
 
 ## Engine boundaries
 

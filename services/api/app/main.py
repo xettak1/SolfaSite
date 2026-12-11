@@ -553,6 +553,22 @@ def find_duplicate_patch(db: Session, latest: Revision, patch_json: str) -> Revi
     )
 
 
+def solfa_key_label(score_json: str, conversion_json: str, profile_id: str) -> str | None:
+    """The sol-fa key line for the first bar, e.g. "Doh = F" or "Doh = C (A minor)"."""
+    from music_engine.models.score import NormalizedScore
+    from music_engine.models.solfa import ConversionResult
+    from music_engine.render.text import doh_by_measure, doh_label
+    from music_engine.solfa.profiles import ProfileRegistry
+
+    score = NormalizedScore.model_validate_json(score_json)
+    conversion = ConversionResult.model_validate_json(conversion_json)
+    profile = ProfileRegistry().get(profile_id)
+    if not score.measures or not conversion.results:
+        return None
+    doh = doh_by_measure(score, conversion, profile).get(score.measures[0].measure_id)
+    return doh_label(doh, conversion.results[0].mode, profile) if doh else None
+
+
 def revision_payload(db: Session, project: Project, revision: Revision) -> dict[str, Any]:
     """The canonical revision/sol-fa response shape.
 
@@ -576,6 +592,7 @@ def revision_payload(db: Session, project: Project, revision: Revision) -> dict[
         "profile_id": revision.profile_id,
         "profile": revision.profile_id,
         "time_signature": revision.time_signature,
+        "doh_label": solfa_key_label(revision.score_json, revision.conversion_json, revision.profile_id),
         "verified": revision.verified,
         "score": json.loads(revision.score_json),
         "conversion": json.loads(revision.conversion_json),
@@ -1080,6 +1097,7 @@ def solfa_to_staff(
                 "mode": parsed.context.mode,
                 "musicxml": base64.b64encode(musicxml_bytes).decode("ascii"),
                 "staff_pdf": base64.b64encode(pdf_bytes).decode("ascii"),
+                "score": parsed.score.model_dump(mode="json"),
                 "findings": [f.model_dump(mode="json") for f in parsed.findings],
             }
         )

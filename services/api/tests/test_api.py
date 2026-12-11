@@ -228,6 +228,7 @@ def test_solfa_route_and_revision_route_share_one_response_contract(
     assert payload["project_name"] == "Contract"
     assert payload["profile_id"] == "curwen_la_minor_v1"
     assert payload["tonic"] == "C" and payload["mode"] == "major"
+    assert payload["doh_label"] == "Doh = C"
     assert payload["parent_revision"] is None
     assert payload["score"]["measures"]
     assert payload["conversion"]["results"]
@@ -833,7 +834,8 @@ def test_solfa_to_staff_returns_musicxml_and_pdf_and_rejects_bad_text(client: Te
     auth = {"Authorization": f"Bearer {token}"}
     project = client.post("/api/v1/projects", json={"name": "Reverse"}, headers=auth).json()
     url = f"/api/v1/projects/{project['id']}/solfa-to-staff"
-    text = "metre: 4/4\nS: d\u00b2:t':l':s' | f':m':r':d'\nB: d\u2082:s\u2082:d\u2081:- | d\u2081:-:-:-\n"
+    # Bass marks count from the bass-staff doh, C3.
+    text = "metre: 4/4\nS: d\u00b2:t':l':s' | f':m':r':d'\nB: d\u2081:s\u2081:d:- | d:-:-:-\n"
 
     response = client.post(url, json={"text": text, "tonic": "C", "mode": "major"}, headers=auth)
     assert response.status_code == 200, response.text

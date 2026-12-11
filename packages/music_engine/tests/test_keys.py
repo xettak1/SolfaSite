@@ -44,3 +44,15 @@ def test_parse_tonic():
 def test_unsupported_mode_fails_loud():
     with pytest.raises(MusicEngineError):
         tonic_for(0, "dorian")
+
+
+@pytest.mark.parametrize(
+    "minor_tonic, doh",
+    [("A", "C"), ("E", "G"), ("B", "D"), ("F#", "A"), ("C#", "E"), ("G#", "B"),
+     ("D", "F"), ("G", "Bb"), ("C", "Eb"), ("F", "Ab"), ("Bb", "Db"), ("Eb", "Gb")],
+)
+def test_relative_major_doh_is_spelled_from_the_pitch(minor_tonic: str, doh: str) -> None:
+    from music_engine.theory.keys import transpose_tonic
+
+    assert transpose_tonic(parse_tonic(minor_tonic), 2, 3).name() == doh
+    assert transpose_tonic(parse_tonic(doh), -2, -3).name() == minor_tonic

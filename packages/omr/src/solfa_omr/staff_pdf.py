@@ -7,7 +7,7 @@ from fractions import Fraction
 from functools import lru_cache
 
 from music_engine.models.score import Measure, NormalizedScore, Part, WrittenPitch
-from music_engine.theory.keys import major_tonic_of_fifths, minor_tonic_of_fifths, signature_alter
+from music_engine.theory.keys import signature_alter
 
 PAGE_WIDTH = 842
 PAGE_HEIGHT = 595
@@ -320,12 +320,8 @@ def _page_stream(
     commands = ["q\n0 G 0 g\n"]
     title = score.movement_title or "SolfaSite staff score"
     commands.append(_text(MARGIN_X, 560, title, 15))
-    first = score.measures[start]
-    if first.key_signature is not None:
-        mode = first.key_signature.mode or ""
-        fifths = first.key_signature.fifths
-        tonic = minor_tonic_of_fifths(fifths) if mode == "minor" else major_tonic_of_fifths(fifths)
-        commands.append(_text(MARGIN_X, 543, f"Key: {tonic.name()} {mode} ({fifths} fifths)", 9))
+    # No key caption: staff notation shows the key by its signature, and the
+    # movable-doh "Doh = F" label belongs only to sol-fa output.
     commands.append(_text(PAGE_WIDTH - 90, 560, f"{page_index + 1}/{page_count}", 9))
 
     measure_count = stop - start

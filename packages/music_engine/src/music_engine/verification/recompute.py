@@ -14,7 +14,7 @@ from __future__ import annotations
 from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import NormalizedScore
 from music_engine.models.solfa import ConversionResult
-from music_engine.solfa.octave import doh_reference_midi, octave_rank
+from music_engine.solfa.octave import doh_reference_for, lower_staff_part_ids, octave_rank
 from music_engine.solfa.profiles import (
     DEFAULT_PROFILE_ID,
     ConventionProfile,
@@ -112,6 +112,7 @@ def recompute_check(
     results_by_id = {r.event_id: r for r in conversion.results}
     minor = mode == "minor"
     scale_steps = _scale_steps(mode, profile.minor_basis)
+    lower_parts = lower_staff_part_ids(score.parts)
 
     current_fifths = fifths
     for measure in score.measures:
@@ -177,7 +178,12 @@ def recompute_check(
                 )
             rank = octave_rank(
                 event.pitch.sounding_midi,
-                doh_reference_midi(doh.pc, profile.octave_tie_resolves),
+                doh_reference_for(
+                    doh.pc,
+                    profile.octave_reference,
+                    profile.octave_tie_resolves,
+                    event.part_id in lower_parts,
+                ),
             )
             got_rank = _marker_rank(result.octave_marker)
             if result.octave_direction == "below":

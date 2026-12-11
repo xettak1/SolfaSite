@@ -173,3 +173,14 @@ def test_html_and_text_agree_when_a_shared_staff_voice_drops_out():
     alto_text = next(line for line in text.splitlines() if line.startswith("A:"))
     assert "?" not in alto_text
     assert not any("?" in cell for cell in re.findall(r"<td>([^<]*)</td>", html_text))
+
+
+def test_doh_label_names_the_doh_and_a_minor_tonic():
+    from music_engine.render.text import doh_label
+    from music_engine.solfa.profiles import ProfileRegistry
+
+    la = ProfileRegistry().get("curwen_la_minor_v1")
+    doh_minor = ProfileRegistry().get("movable_do_doh_minor_v1")
+    assert doh_label("F", "major", la) == "Doh = F"
+    assert doh_label("Bb", "minor", la) == "Doh = Bb (G minor)"
+    assert doh_label("D", "minor", doh_minor) == "Doh = D (D minor)"

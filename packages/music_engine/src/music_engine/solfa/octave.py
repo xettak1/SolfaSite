@@ -7,6 +7,10 @@ default; this is configurable via profiles in principle but fixed here for M2.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
+from music_engine.models.score import Part
+
 MIDDLE_C_MIDI = 60
 
 
@@ -28,6 +32,35 @@ def doh_reference_midi(doh_pc: int, tie_resolves: str = "upward") -> int:
             best = max(best, midi) if tie_resolves == "upward" else min(best, midi)
     assert best is not None
     return best
+
+
+# Voices sung from the bass staff. Under the "per_staff" octave reference their
+# unmarked octave is the one an octave below the treble voices' unmarked octave
+# (the doh of the bass staff), as in printed SATB sol-fa where tenor and bass
+# are marked relative to their own staff.
+LOWER_STAFF_ROLES = frozenset({"T", "B"})
+
+
+def part_is_lower_staff(voice_role: str, clef: str = "") -> bool:
+    """True for tenor/bass, or, when the role is unknown, a bass-clef or octave-down treble part."""
+    if voice_role in LOWER_STAFF_ROLES:
+        return True
+    if voice_role in ("S", "A"):
+        return False
+    return clef.startswith("F") or "oct -1" in clef
+
+
+def lower_staff_part_ids(parts: Iterable[Part]) -> frozenset[str]:
+    """part_ids of the parts written relative to the bass-staff doh."""
+    return frozenset(part.part_id for part in parts if part_is_lower_staff(part.voice_role, part.clef))
+
+
+def doh_reference_for(doh_pc: int, octave_reference: str, tie_resolves: str, lower_staff: bool) -> int:
+    """MIDI pitch of the unmarked doh for a voice under the given profile setting."""
+    reference = doh_reference_midi(doh_pc, tie_resolves)
+    if octave_reference == "per_staff" and lower_staff:
+        reference -= 12
+    return reference
 
 
 def octave_rank(sounding_midi: int, reference_midi: int) -> int:

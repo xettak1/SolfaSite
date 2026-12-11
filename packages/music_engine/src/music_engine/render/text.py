@@ -16,6 +16,7 @@ from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import Measure, NormalizedScore, TimeSignature
 from music_engine.models.solfa import ConversionResult, SolfaResult
 from music_engine.solfa.profiles import ConventionProfile
+from music_engine.theory.keys import parse_tonic, transpose_tonic
 
 _ROLE_ORDER = ("S", "A", "T", "B")
 
@@ -55,6 +56,37 @@ def separators(ts: TimeSignature | None, profile: ConventionProfile) -> tuple[st
 def _is_compound_measure(ts: TimeSignature | None) -> bool:
     """True when the meter is a compound meter (6/8, 9/8, 12/8, ...)."""
     return ts is not None and ts.numerator >= 6 and ts.numerator % 3 == 0
+
+
+def doh_by_measure(score: NormalizedScore, conversion: ConversionResult, profile: ConventionProfile) -> dict[str, str]:
+    """measure_id -> the doh in effect there (e.g. "F", "Bb"), following key changes.
+
+    Empty when nothing was converted. A rest result records the doh itself; a
+    note result records the key tonic, which for la-based minor is the la.
+    """
+    if conversion.key_changes:
+        doh = conversion.key_changes[0]["old_doh"]
+    else:
+        first = next(iter(conversion.results), None)
+        if first is None:
+            return {}
+        doh = first.tonic
+        if first.trace != "rest" and first.mode == "minor" and profile.minor_basis == "la":
+            doh = transpose_tonic(parse_tonic(first.tonic), 2, 3).name()
+    changes = {change["measure_id"]: change["new_doh"] for change in conversion.key_changes}
+    result: dict[str, str] = {}
+    for measure in score.measures:
+        doh = changes.get(measure.measure_id, doh)
+        result[measure.measure_id] = doh
+    return result
+
+
+def doh_label(doh: str, mode: str, profile: ConventionProfile) -> str:
+    """The sol-fa key line: "Doh = F"; a minor key also names its tonic, "Doh = C (A minor)"."""
+    if mode != "minor":
+        return f"Doh = {doh}"
+    tonic = doh if profile.minor_basis == "doh" else transpose_tonic(parse_tonic(doh), -2, -3).name()
+    return f"Doh = {doh} ({tonic} minor)"
 
 
 def results_by_event(conversion: ConversionResult) -> dict[str, SolfaResult]:

@@ -208,3 +208,46 @@ def test_empty_score_raises():
     with pytest.raises(UnsupportedTheoryError):
         convert_score(score, KeyContext(tonic="C", mode="major", source="user"))
     del Measure
+
+
+def test_tenor_and_bass_octaves_count_from_the_bass_staff_doh():
+    # S/A count octaves from the doh nearest middle C (C4); T/B, and an unnamed
+    # bass-clef part, from the bass-staff doh an octave lower (C3).
+    four_c = [q2("C", 4), q2("C", 3), q2("C", 5), q2("C", 2)]
+    xml = score_xml(
+        "Per-staff octaves",
+        [
+            {"name": "Soprano", "measures": [measure(four_c)]},
+            {"name": "Tenor", "clefs": [(1, "G", 2, -1)], "measures": [measure(four_c)]},
+            {"name": "Bass", "clefs": [(1, "F", 4, 0)], "measures": [measure(four_c)]},
+            {"name": "Left hand", "clefs": [(1, "F", 4, 0)], "measures": [measure(four_c)]},
+        ],
+    )
+    score, result = _convert(xml, "C", "major")
+    marks: dict[str, list[str]] = {}
+    for measure_ in score.measures:
+        for event in measure_.events:
+            marks.setdefault(event.part_id, []).append(
+                next(r.octave_marker for r in result.results if r.event_id == event.event_id)
+            )
+    # The treble-8 tenor sounds an octave below what is written.
+    assert marks == {
+        "P1": ["", ",", "'", ",,"],
+        "P2": ["", ",", "'", ",,"],  # written C4 sounds C3: the unmarked doh
+        "P3": ["'", "", "''", ","],
+        "P4": ["'", "", "''", ","],
+    }
+
+
+def test_g_minor_la_based_takes_doh_b_flat_without_a_false_mismatch():
+    xml = score_xml(
+        "G minor",
+        [{"name": "Soprano", "measures": [
+            measure([q2("G", 4), q2("B", 4, alter=-1), q2("D", 5), q2("B", 3, alter=-1)]),
+        ]}],
+    ).replace("<fifths>0</fifths>", "<fifths>-2</fifths>")
+    _score, result = _convert(xml, "G", "minor")
+    assert [r.syllable for r in result.results] == ["la", "do", "mi", "do"]
+    # B flat just below middle C is the unmarked doh (doh B flat 3), not "an octave below B".
+    assert [r.octave_marker for r in result.results] == ["", "'", "'", ""]
+    assert "R_TONIC_SIG_MISMATCH" not in {f.code for f in result.findings}

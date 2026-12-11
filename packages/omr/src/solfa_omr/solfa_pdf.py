@@ -24,6 +24,7 @@ from music_engine.models.score import (
     WrittenPitch,
     format_fraction,
 )
+from music_engine.solfa.octave import doh_reference_for, part_is_lower_staff
 from music_engine.solfa.profiles import DEFAULT_PROFILE_ID, ConventionProfile, ProfileRegistry
 from music_engine.theory.keys import (
     STEPS,
@@ -32,6 +33,7 @@ from music_engine.theory.keys import (
     minor_tonic_of_fifths,
     parse_tonic,
     signature_alter,
+    transpose_tonic,
 )
 from solfa_omr.source import SourceValidationError, validate_source
 
@@ -113,8 +115,7 @@ def _fifths_for_key(tonic: TonicPitch, mode: str) -> int:
 
 def _doh_pitch(tonic: TonicPitch, mode: str, profile: ConventionProfile) -> TonicPitch:
     if mode == "minor" and profile.minor_basis == "la":
-        index = (STEPS.index(tonic.letter) + 2) % 7
-        return TonicPitch(STEPS[index], tonic.alter)
+        return transpose_tonic(tonic, 2, 3)
     return tonic
 
 
@@ -214,10 +215,26 @@ def parse_solfa_text(
 ) -> ParsedSolfaPDF:
     """Parse the labeled SolfaSite text layout into a score; refuse ambiguity."""
     tonic_match = re.search(r"(?im)^\s*key:\s*([A-G](?:#{1,2}|b{1,2})?)\s+(major|minor)\b", text)
-    tonic_text = tonic_override or (tonic_match.group(1) if tonic_match else None)
-    mode_text = mode_override or (tonic_match.group(2) if tonic_match else None)
+    tonic_text = tonic_match.group(1) if tonic_match else None
+    mode_text = tonic_match.group(2) if tonic_match else None
+    # Sol-fa sheets name the key by its doh: "Doh = F", "Doh is Bb major",
+    # "Doh = C (A minor)". Doh names the major key; a minor key names its tonic.
+    doh_match = re.search(
+        r"(?im)^\s*doh\s*(?:=|is)\s*([A-G](?:#{1,2}|b{1,2})?)(?:\s+(major))?"
+        r"(?:\s*\(\s*([A-G](?:#{1,2}|b{1,2})?)\s+minor\s*\))?",
+        text,
+    )
+    if tonic_text is None and doh_match:
+        if doh_match.group(3):
+            tonic_text, mode_text = doh_match.group(3), "minor"
+        else:
+            tonic_text, mode_text = doh_match.group(1), "major"
+    tonic_text = tonic_override or tonic_text
+    mode_text = mode_override or mode_text
     if not tonic_text or mode_text not in ("major", "minor"):
-        raise SolfaPDFError("The score must declare a key, such as 'key: C major'; otherwise pass a key override")
+        raise SolfaPDFError(
+            "The score must declare a key, such as 'Doh = F' or 'key: C major'; otherwise choose the key"
+        )
     mode: Literal["major", "minor"] = cast(Literal["major", "minor"], mode_text)
     try:
         tonic = parse_tonic(tonic_text)
@@ -282,7 +299,14 @@ def parse_solfa_text(
     reference_tonic = _doh_pitch(tonic, mode, profile)
     semitones = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
     reference_pc = (semitones[reference_tonic.letter] + reference_tonic.alter) % 12
-    reference_midi = min((midi for midi in range(48, 85) if midi % 12 == reference_pc), key=lambda midi: abs(midi - 60))
+    # Same unmarked octave as the forward converter; tenor and bass rows are
+    # marked relative to the bass-staff doh under the "per_staff" setting.
+    role_reference = {
+        role: doh_reference_for(
+            reference_pc, profile.octave_reference, profile.octave_tie_resolves, part_is_lower_staff(role)
+        )
+        for role in populated
+    }
 
     measure_length = Fraction(4 * signature.numerator, signature.denominator)
     beat_length = Fraction(12, signature.denominator) if compound else Fraction(4, signature.denominator)
@@ -343,7 +367,7 @@ def parse_solfa_text(
                             )
                             current.append(active)
                     else:
-                        pitch = _symbol_pitch(symbol, tonic, mode, fifths, profile, reference_midi)
+                        pitch = _symbol_pitch(symbol, tonic, mode, fifths, profile, role_reference[role])
                         active = MusicEvent(
                             event_id=f"{role}-m{m_index + 1}-e{len(current) + 1}",
                             part_id=role,

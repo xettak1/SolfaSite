@@ -32,7 +32,7 @@ from music_engine.models.score import (
     WrittenPitch,
 )
 from music_engine.models.solfa import ConversionResult, SolfaResult
-from music_engine.solfa.octave import doh_reference_midi, marker_for_rank, octave_rank
+from music_engine.solfa.octave import doh_reference_for, lower_staff_part_ids, marker_for_rank, octave_rank
 from music_engine.solfa.profiles import (
     DEFAULT_PROFILE_ID,
     ConventionProfile,
@@ -45,6 +45,7 @@ from music_engine.theory.keys import (
     parse_tonic,
     signature_alter,
     tonic_for,
+    transpose_tonic,
 )
 
 _ORDER_SUFFIX = ("th", "st", "nd", "rd", "th", "th", "th")
@@ -119,14 +120,14 @@ def _mode_of(measure: Measure, context: KeyContext) -> str:
 
 def _relative_major(tonic: TonicPitch) -> TonicPitch:
     """The doh for a la-based minor key with the given (minor) tonic."""
-    return TonicPitch(letter=STEPS[(STEPS.index(tonic.letter) + 2) % 7], alter=tonic.alter)
+    return transpose_tonic(tonic, 2, 3)
 
 
 def _key_tonic(doh: TonicPitch, mode: str, profile: ConventionProfile) -> TonicPitch:
     """The musical tonic (the 'home' scale note) implied by the doh and mode."""
     if mode == "major" or profile.minor_basis == "doh":
         return doh
-    return TonicPitch(letter=STEPS[(doh.letter_index - 2) % 7], alter=doh.alter)
+    return transpose_tonic(doh, -2, -3)
 
 
 def _convert_note(
@@ -137,6 +138,7 @@ def _convert_note(
     fifths: int,
     profile: ConventionProfile,
     options: ConversionOptions,
+    lower_staff: bool = False,
 ) -> SolfaResult:
     """Convert one note event into a SolfaResult (never raises for theory)."""
     pitch: WrittenPitch | None = event.pitch
@@ -193,7 +195,7 @@ def _convert_note(
                                f"{_degree_text(offset)} ({name})")
 
     sounding = pitch.sounding_midi
-    ref = doh_reference_midi(doh.pc, profile.octave_tie_resolves)
+    ref = doh_reference_for(doh.pc, profile.octave_reference, profile.octave_tie_resolves, lower_staff)
     rank = octave_rank(sounding, ref)
     direction = "" if rank == 0 else ("above" if rank > 0 else "below")
     marker = marker_for_rank(rank, options.ascii_marks)
@@ -297,6 +299,7 @@ def convert_score(
             )
         )
 
+    lower_parts = lower_staff_part_ids(score.parts)
     prev_fifths: int | None = None
     prev_doh: TonicPitch | None = None
     first_mode = (
@@ -389,10 +392,13 @@ def convert_score(
                     )
                 )
                 continue
-            result = _convert_note(event, doh, _key_tonic(doh, mode_here, profile), mode_here, fifths, profile, opts)
+            lower = event.part_id in lower_parts
+            result = _convert_note(
+                event, doh, _key_tonic(doh, mode_here, profile), mode_here, fifths, profile, opts, lower
+            )
             rank = octave_rank(
                 event.pitch.sounding_midi,
-                doh_reference_midi(doh.pc, profile.octave_tie_resolves),
+                doh_reference_for(doh.pc, profile.octave_reference, profile.octave_tie_resolves, lower),
             )
             result.trace = _trace_text(event, doh, mode_here, result, rank)
             if result.syllable is None or result.letter is None:
