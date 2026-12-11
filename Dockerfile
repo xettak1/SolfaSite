@@ -47,7 +47,14 @@ RUN set -eux; \
         /usr/share/icons/hicolor/16x16/apps /usr/share/icons/hicolor/32x32/apps \
         /usr/share/icons/hicolor/48x48/apps /usr/share/icons/hicolor/64x64/apps \
         /usr/share/icons/hicolor/128x128/apps /usr/share/icons/hicolor/256x256/apps; \
-    apt-get install --yes --no-install-recommends /tmp/audiveris.deb; \
+    n=0; until apt-get install --yes -o Acquire::Retries=10 --no-install-recommends /tmp/audiveris.deb; do \
+        n=$((n + 1)); \
+        if [ "$n" -ge 8 ]; then \
+            echo 'Audiveris install failed after repeated attempts' >&2; exit 100; \
+        fi; \
+        echo "Audiveris install attempt $n failed; resuming" >&2; sleep 30; \
+        apt-get -o Acquire::Retries=10 update || true; \
+    done; \
     rm -rf /tmp/audiveris.deb /app/.build-cache; \
     rm -rf /var/lib/apt/lists/*
 

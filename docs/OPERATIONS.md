@@ -32,7 +32,10 @@ uv run solfa-cli convert score.pdf --key C:major  # local Audiveris; inspect rev
 # M3 flags: --format text|html, --no-lyrics; repeat/ending/metre/lyrics annotations on by default
 
 # M5 local API (SQLite/local storage defaults)
-uv run --directory services/api uvicorn app.main:app --reload --port 8000
+# Run from the repo root so the API can import workers/ to queue jobs; give the
+# API and worker the same absolute DATABASE_URL and STORAGE_ROOT, and set a
+# SECRET_KEY so sign-ins survive an API restart. On Windows add --pool=solo to the worker.
+uv run uvicorn app.main:app --app-dir services/api --reload --port 8000
 uv run celery -A workers.tasks:celery_app worker -l info
 uv run alembic upgrade head
 uv run pytest services/api/tests -q

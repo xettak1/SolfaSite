@@ -37,3 +37,6 @@ SOLFASITE_MASTER_AGENT_SCRIPT.md
 # Test / CI leftovers
 .api-tests-*/
 migrations-check.db
+
+# Local app run (database, uploads)
+/data/
