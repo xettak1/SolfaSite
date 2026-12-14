@@ -76,6 +76,14 @@ count as use.
 `POST /projects/{id}/process` takes `"rerun": true` to read an upload again with
 the current reader; the result is saved as a new version.
 
+## Conversions that stop
+
+A failed try is repeated after 10, 45 and 120 seconds, which outlasts a database
+restart. While a worker is on a job it updates `jobs.updated_at` every 30 seconds.
+A running job silent for 5 minutes, or a queued one for 2 hours, is reported as
+`failed` with `E_INTERRUPTED` when its status is next read, and can be started
+again. A job that takes its worker down twice is given up.
+
 ## Sign-in limits and password reset
 
 Tries are counted in `auth_attempts` (email and address are stored hashed), so

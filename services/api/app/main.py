@@ -35,6 +35,7 @@ from app.auth import current_session, current_user, hash_password, issue_token, 
 from app.compositions import router as compositions_router
 from app.config import settings
 from app.db import Base, engine, get_db
+from app.jobs import end_if_stopped
 from app.library import ShareRequest, share
 from app.library import router as library_router
 from app.limits import upload_rate_limit
@@ -702,6 +703,23 @@ def get_upload_preview(
     )
 
 
+def queue_job(db: Session, job: Job, options: dict[str, Any]) -> None:
+    """Hand a job to the workers, or say at once that it can't be done."""
+    if job.status == "failed":
+        job.status, job.stage, job.progress, job.error_code = "queued", "queued", 0, None
+        job.error_detail = None
+        db.commit()
+    try:
+        from workers.tasks import process_musicxml
+
+        process_musicxml.apply_async(args=[job.id, options])
+    except Exception:
+        logger.exception("Failed to enqueue processing job %s", job.id)
+        job.status, job.stage, job.error_code = "failed", "enqueue", "E_QUEUE_UNAVAILABLE"
+        db.commit()
+        raise HTTPException(503, job_message("E_QUEUE_UNAVAILABLE")) from None
+
+
 @app.post("/api/v1/projects/{project_id}/process", status_code=202)
 def process_project(
     project_id: str,
@@ -732,20 +750,9 @@ def process_project(
         db.add(job)
         db.commit()
         db.refresh(job)
-    if job.status == "failed":
-        job.status, job.stage, job.progress, job.error_code = "queued", "queued", 0, None
-        job.error_detail = None
-        db.commit()
-    if job.status == "queued":
-        try:
-            from workers.tasks import process_musicxml
-
-            process_musicxml.apply_async(args=[job.id, options])
-        except Exception:
-            logger.exception("Failed to enqueue processing job %s", job.id)
-            job.status, job.stage, job.error_code = "failed", "enqueue", "E_QUEUE_UNAVAILABLE"
-            db.commit()
-            raise HTTPException(503, job_message("E_QUEUE_UNAVAILABLE")) from None
+    end_if_stopped(db, job)
+    if job.status in ("failed", "queued"):
+        queue_job(db, job, options)
     return {"job_id": job.id, "status": job.status}
 
 
@@ -754,6 +761,7 @@ def job_status(job_id: str, user: User = Depends(current_user), db: Session = De
     job = db.scalar(select(Job).join(Project).where(Job.id == job_id, Project.owner_id == user.id))
     if job is None:
         raise HTTPException(404, "Job not found")
+    end_if_stopped(db, job)
     return {
         "id": job.id,
         "status": job.status,
@@ -802,20 +810,14 @@ def interpretation(
     duplicate = db.scalar(select(Job).where(Job.project_id == project.id, Job.idempotency_key == job.idempotency_key))
     job_options: dict[str, str | None] = {**body.model_dump(), "_source_revision_id": previous.id}
     if duplicate:
+        end_if_stopped(db, duplicate)
         if duplicate.status == "failed":
-            duplicate.status, duplicate.stage, duplicate.progress, duplicate.error_code = "queued", "queued", 0, None
-            duplicate.error_detail = None
-            db.commit()
-            from workers.tasks import process_musicxml
-
-            process_musicxml.apply_async(args=[duplicate.id, job_options])
+            queue_job(db, duplicate, job_options)
         return {"job_id": duplicate.id, "status": duplicate.status}
     db.add(job)
     db.commit()
     db.refresh(job)
-    from workers.tasks import process_musicxml
-
-    process_musicxml.apply_async(args=[job.id, job_options])
+    queue_job(db, job, job_options)
     return {"job_id": job.id, "status": job.status}
 
 
