@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content"/>
   <title>Compose · SolfaSite</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
@@ -47,13 +47,14 @@
     <div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3">
       <input class="title-input" id="title" maxlength="200" aria-label="Title" autocomplete="off"/>
       <span class="text-[13px] text-muted min-w-[92px]" id="save-state" role="status"></span>
-      <div class="ml-auto flex flex-wrap items-center gap-2">
+      <div class="ml-auto flex flex-wrap items-center gap-2" id="song-actions">
         <button class="btn btn-ghost btn-icon btn-sm" id="undo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo"><span class="material-symbols-outlined icon-sm">undo</span></button>
         <button class="btn btn-ghost btn-icon btn-sm" id="redo" type="button" title="Redo (Ctrl+Y)" aria-label="Redo"><span class="material-symbols-outlined icon-sm">redo</span></button>
         <select class="select select-sm !w-auto" id="listen" aria-label="Voices to play"></select>
         <button class="btn btn-secondary btn-sm" id="play" type="button"><span class="material-symbols-outlined icon-xs">play_arrow</span><span data-label>Play</span></button>
         <button class="btn btn-secondary btn-sm" id="play-here" type="button">From bar <span data-bar-name>1</span></button>
         <button class="btn btn-secondary btn-sm" id="share-btn" type="button"><span class="material-symbols-outlined icon-xs">group_add</span><span data-label>Share</span></button>
+        <button class="btn btn-secondary btn-sm btn-icon" id="settings-toggle" type="button" aria-expanded="false" aria-controls="song-settings" aria-label="Song settings"><span class="material-symbols-outlined icon-sm">tune</span></button>
         <div class="relative">
           <button class="btn btn-primary btn-sm" id="export-btn" type="button" aria-haspopup="menu" aria-expanded="false"><span class="material-symbols-outlined icon-xs">download</span>Export</button>
           <div class="menu hidden right-0 mt-2" id="export-menu" role="menu">
@@ -66,7 +67,7 @@
         </div>
       </div>
     </div>
-    <div class="max-w-[1400px] mx-auto px-4 sm:px-6 pb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
+    <div class="max-w-[1400px] mx-auto px-4 sm:px-6 pb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]" id="song-settings">
       <label class="set">Doh <select class="select select-sm" id="doh"></select></label>
       <label class="set">Time <select class="select select-sm" id="time"></select></label>
       <label class="set">Pulses before bar 1 <select class="select select-sm" id="pickup"></select></label>
