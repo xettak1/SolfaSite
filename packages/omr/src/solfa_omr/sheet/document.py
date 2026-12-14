@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Literal, get_args
 
@@ -27,10 +28,15 @@ Layout = Literal["solfa", "staff", "both"]
 LAYOUTS: tuple[str, ...] = get_args(Layout)
 
 PAGE_WIDTH, PAGE_HEIGHT = 595.0, 842.0  # A4
-MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM = 36.0, 40.0, 38.0
+MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM = 36.0, 34.0, 34.0
 MAX_BARS = 6  # in one line of music
+MAX_BARS_BOTH = 4  # fewer when staff and sol-fa stand together, so both stay large
 MAX_STRETCH = 1.7  # the last line is not pulled wider than this
 BRACE = 11.0
+SYSTEM_GAP = 11.0
+# With both notations, each staff sits close to its own sol-fa and well clear of the next line.
+SYSTEM_GAP_BOTH, STAFF_TO_BOX = 13.0, 3.0
+MAX_EXTRA_GAP = 26.0  # what a full page may add between its lines of music
 
 
 @dataclass
@@ -72,7 +78,8 @@ def render_sheet_pdf(
         key_line = doh_label(dohs[score.measures[0].measure_id], mode, profile) if dohs else ""
     results = results_by_event(conversion) if conversion is not None else {}
     sheet = _Sheet(score, results, layout, show_octave, dohs)
-    return sheet.draw(score.movement_title or title or "Untitled", key_line)
+    heading = re.sub(r"\.(pdf|musicxml|mxl|xml)$", "", score.movement_title or title or "", flags=re.IGNORECASE).strip()
+    return sheet.draw(heading or "Untitled", key_line)
 
 
 class _Sheet:
@@ -84,7 +91,10 @@ class _Sheet:
         self.parts = ordered_parts(score)
         self.bars = build_bars(score)
         self.dohs = dohs
-        self.style = solfa.Style(note=9.5, word=8.5, number=7.5, markings=False) if self.has_staff else solfa.Style()
+        self.style = (
+            solfa.Style(note=10.5, word=9.0, number=8.0, markings=False, labels=True) if self.has_staff
+            else solfa.Style()
+        )
         self.staves = staff.group_staves(self.parts, self.bars) if self.has_staff else []
         self.left = MARGIN_X + (BRACE if self.has_staff else 0.0)
         self.right = PAGE_WIDTH - MARGIN_X
@@ -127,7 +137,8 @@ class _Sheet:
         widths = [space.width + (self._lead_in(0, i) if i else 0.0) for i, space in enumerate(self.spacing)]
         first = room - self._lead_in(0, 0)
         rest = room - max(staff.prefix_width(bar, False) for bar in self.bars) if self.has_staff else room
-        return [self._system(start, stop) for start, stop in break_into_systems(widths, first, rest, MAX_BARS)]
+        most = MAX_BARS_BOTH if self.has_staff and self.has_solfa else MAX_BARS
+        return [self._system(start, stop) for start, stop in break_into_systems(widths, first, rest, most)]
 
     def _system(self, start: int, stop: int) -> _System:
         bars = self.bars[start:stop]
@@ -149,13 +160,14 @@ class _Sheet:
         height = 0.0
         if self.has_staff:
             staves = staff.StaffSystem(
-                bars, places, self.staves, words, self.left, [0.0, *lead_ins[1:]], bars[0].new_meter, is_last
+                bars, places, self.staves, words, self.left, [0.0, *lead_ins[1:]], bars[0].new_meter, is_last,
+                numbered=not self.has_solfa,
             )
             height += staves.height
         if self.has_solfa:
             cells = [voice[start:stop] for voice in self.cells]
             middle, low = (sum(1 for row in rows if any(row)) for rows in (words.middle, words.low))
-            height += solfa.label_height(bars, self.style)
+            height += (STAFF_TO_BOX if self.has_staff else 0.0) + solfa.label_height(bars, self.style)
             height += solfa.box_height(middle, low, len(self.parts), self.style)
         return _System(bars, places, words, staves, cells, height)
 
@@ -165,15 +177,30 @@ class _Sheet:
         canvas = Canvas(PAGE_WIDTH, PAGE_HEIGHT)
         canvas.new_page()
         y = self._draw_heading(canvas, heading, key_line)
-        gap = 11.0
-        for number, system in enumerate(self._systems()):
-            if number and y - system.height < MARGIN_BOTTOM:
+        both = self.has_staff and self.has_solfa
+        gap = SYSTEM_GAP_BOTH if both else SYSTEM_GAP
+        pages: list[tuple[list[_System], float]] = [([], y - MARGIN_BOTTOM)]  # systems, room left
+        for system in self._systems():
+            on_page, left = pages[-1]
+            if on_page and left < system.height:
+                on_page, left = [], PAGE_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM
+                pages.append((on_page, left))
+            on_page.append(system)
+            pages[-1] = (on_page, left - system.height - gap)
+        for number, (on_page, left) in enumerate(pages):
+            if number:
                 canvas.new_page()
                 y = PAGE_HEIGHT - MARGIN_TOP
-            self._draw_system(canvas, system, y)
-            y -= system.height + gap
+            extra = 0.0
+            if both and len(on_page) > 1 and number + 1 < len(pages):  # a full page spreads over its whole height
+                extra = min(max(left + gap, 0.0) / (len(on_page) - 1), MAX_EXTRA_GAP)
+            elif both and number:  # the last page keeps the same air
+                extra = min(max(left + gap, 0.0) / max(len(on_page) - 1, 1), MAX_EXTRA_GAP / 2)
+            for system in on_page:
+                self._draw_system(canvas, system, y)
+                y -= system.height + gap + extra
         if len(canvas.pages) > 1:
-            canvas.label_pages(lambda page, count: (PAGE_WIDTH / 2, 22.0, f"{heading}  –  {page} / {count}"))
+            canvas.label_pages(lambda page, count: (PAGE_WIDTH / 2, 18.0, f"{heading}  –  {page} / {count}"))
         return canvas.to_pdf()
 
     def _draw_heading(self, canvas: Canvas, heading: str, key_line: str) -> float:
@@ -195,7 +222,7 @@ class _Sheet:
     def _draw_system(self, canvas: Canvas, system: _System, top: float) -> None:
         if system.staves is not None:
             system.staves.draw(canvas, top)
-            top -= system.staves.height
+            top -= system.staves.height + STAFF_TO_BOX
         if system.cells is None:
             return
         top -= solfa.label_height(system.bars, self.style)

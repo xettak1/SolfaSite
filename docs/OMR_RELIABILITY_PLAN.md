@@ -105,8 +105,8 @@ text, but their meaning depends on spatial and musical alignment.
 - Preserve symbol-specific evidence: clef, key/time signature, notehead
   position, accidental, duration, rest, tie, beam, voice/staff assignment,
   barline, repeat, lyric marker, and source coordinates. Unsupported notation
-  must be flagged. For missing key mode, use the owner's rule: sharps default
-  to major, flats to minor; a no-accidental signature remains ambiguous.
+  must be flagged. For missing key mode, use the owner's rule: the signature
+  names its major key.
 - Run deterministic musical checks after import: measure duration/grid,
   voice range, tie balance, duplicate/missing events, key/accidental state,
   and independent sol-fa recomputation. These checks catch contradictions;

@@ -17,6 +17,7 @@ from defusedxml.common import DefusedXmlException
 from music_engine.models.findings import VerificationFinding
 from solfa_omr.clefs import correct_octave_clefs
 from solfa_omr.staff_words import place_printed_words
+from solfa_omr.ties import correct_ties
 from solfa_omr.timing import correct_timing
 
 
@@ -52,6 +53,7 @@ def correct_recognised(data: bytes, pdf: bytes | None = None) -> tuple[bytes, li
         return data, []
     findings = correct_octave_clefs(root)
     findings += correct_timing(root)
+    findings += correct_ties(root)  # before the words: a held note takes no new syllable
     if pdf is not None:
         findings += place_printed_words(root, pdf)
     if not findings:

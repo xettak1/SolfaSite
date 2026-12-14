@@ -163,3 +163,35 @@ def test_words_set_unevenly_or_twice_are_one_verse() -> None:
     events = _events(fixed)
     assert [e.lyric for e in events if e.lyric] == ["Ye", "sue", "yi"]
     assert not any(e.more_lyrics for e in events)
+
+
+def _slur(kind: str) -> str:
+    return f'<notations><slur type="{kind}" number="1"/></notations>'
+
+
+def _arc_bars(second_soprano: str) -> bytes:
+    """One slur from the alto's last note to the soprano's first, as over a line's end."""
+    alto = _note("E4", 6, 2, 1, 120).replace("</note>", _slur("start") + "</note>")
+    first = _note("A4", 6, 1, 1, 120) + _back(6) + alto
+    second = _note(second_soprano, 6, 1, 1, 120).replace("</note>", _slur("stop") + "</note>") + _back(6)
+    return _score(first, second + _note("E4", 6, 2, 1, 120))
+
+
+def test_an_arc_over_the_barline_between_equal_notes_is_a_tie() -> None:
+    data, findings = correct_recognised(_arc_bars("A4"))
+    assert [(f.code, f.affected) for f in findings] == [("R_OMR_TIES", ["2"])]
+    assert [_at(_events(data), step, 4).tie for step in "AE"] == ["start", "start"]
+    assert [_at(_events(data, 1), step, 4).tie for step in "AE"] == ["stop", "stop"]
+
+
+def test_an_arc_to_another_pitch_stays_a_slur() -> None:
+    data, _ = correct_recognised(_arc_bars("B4"))
+    assert _at(_events(data, 1), "B", 4).tie == "none"
+    assert _at(_events(data, 1), "E", 4).tie == "stop"
+
+
+def test_an_arc_inside_a_bar_is_left_alone() -> None:
+    bar = (_note("A4", 3, 1, 1, 120).replace("</note>", _slur("start") + "</note>")
+           + _note("A4", 3, 1, 1, 200).replace("</note>", _slur("stop") + "</note>"))
+    _, findings = correct_recognised(_score(bar))
+    assert not findings

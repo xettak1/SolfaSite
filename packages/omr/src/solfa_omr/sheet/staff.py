@@ -261,6 +261,7 @@ class StaffSystem:
     changes: list[float]  # room taken by a key or meter change at each bar's start
     show_meter: bool
     is_last: bool
+    numbered: bool = True  # off when the sol-fa below numbers every bar
     notes: list[list[list[Note]]] = field(default_factory=list)  # staff -> bar -> notes
 
     def __post_init__(self) -> None:
@@ -400,7 +401,7 @@ class StaffSystem:
         """Bar number, first and second endings, and the markings above the top staff."""
         s = SPACE
         y = first + self.mark_y
-        if self.bars[0].index > 0:
+        if self.numbered and self.bars[0].index > 0:
             number = self.bars[0].measure.number
             label = str(number if number is not None else self.bars[0].index + 1)
             width = text_width(label, "Times-Roman", 8) + 4

@@ -17,10 +17,12 @@ import pytest
 from solfa_omr.sheet import LAYOUTS, glyphs, render_sheet_pdf, staff
 from solfa_omr.sheet.bars import build_bars, ordered_parts
 from solfa_omr.sheet.canvas import Canvas
+from solfa_omr.sheet.solfa import voice_cells
 from solfa_omr.tonic_layout import parse_tonic_pdf
 
 from music_engine.importers.musicxml import musicxml_to_score
 from music_engine.models.score import KeyContext, LyricVerse, Marking, NormalizedScore
+from music_engine.render.text import results_by_event
 from music_engine.solfa.convert import convert_score
 from music_engine.solfa.profiles import ProfileRegistry
 from music_engine.theory.keys import tonic_for
@@ -199,6 +201,26 @@ def test_holds_are_dashes_in_compound_time() -> None:
     row = next(line for line in text.splitlines() if line.startswith("S:"))
     assert row.startswith("S: | d' : - : m'")
     assert ":-" in _text(render_sheet_pdf(score, conversion, profile, "solfa")).replace(" ", "")
+
+
+def test_a_held_note_in_tied_pieces_prints_one_dash_a_pulse() -> None:
+    score, conversion, _ = _satb()
+    bar = build_bars(score)[0]
+    part = score.parts[0].part_id
+    first, second, third = bar.voices[part][:3]
+    first.duration, first.tie = "1/2", "start"
+    second.onset, second.duration, second.tie = "1/2", "5/4", "continue"
+    third.onset, third.duration, third.tie = "7/4", "5/4", "stop"
+    cells = voice_cells(build_bars(score)[0], part, results_by_event(conversion))
+    assert [(str(cell.place), cell.text) for cell in cells[:3]] == [("0", cells[0].text), ("1", "-"), ("2", "-")]
+
+
+def test_combined_sheet_names_the_voices_and_drops_the_file_ending() -> None:
+    score, conversion, profile = _satb()
+    score.movement_title = None
+    text = _text(render_sheet_pdf(score, conversion, profile, "both", title="Okura me mu.pdf"))
+    assert "Okura me mu" in text and ".pdf" not in text
+    assert all(letter in text.split() for letter in "SATB")
 
 
 def test_sol_fa_layout_needs_a_conversion() -> None:

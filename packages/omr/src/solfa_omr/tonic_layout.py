@@ -1146,6 +1146,84 @@ def _attach_words(
     return findings
 
 
+def _blank_after(items: list[Item], at: int) -> Fraction | None:
+    """Where the note before a blank was struck, when the blank sits between two notes."""
+    if items[at].kind != "rest" or not any(item.kind == "note" for item in items[at + 1 :]):
+        return None
+    before = at - 1
+    while before >= 0 and items[before].kind == "hold":
+        before -= 1
+    return items[before].start if before >= 0 and items[before].kind == "note" else None
+
+
+def _fill_blank_holds(
+    layout: TonicLayout, voices: list[str], bar_count: int, first_number: int
+) -> list[VerificationFinding]:
+    """Write in the "-" that some sheets leave out.
+
+    A blank is a rest. But when another voice struck its note at the same
+    moment and prints "-" in that very place, the blank is the same held note.
+    When no voice prints it, nothing on the sheet tells a held note from a
+    rest, so it stays a rest. In 6/8 and its like, note-blank-note inside one
+    beat is so often a long-short pair that the bar is put up for checking.
+    """
+    numerator, denominator = layout.numerator or 4, layout.denominator or 4
+    pulse = Fraction(4, denominator)
+    compound = numerator >= 6 and numerator % 3 == 0
+    filled: dict[int, list[str]] = {}
+    unsure: list[int] = []
+    for index in range(bar_count):
+        bars = {voice: layout.voice_bars[voice][index].items for voice in voices}
+        held: set[tuple[Fraction, Fraction, Fraction]] = set()  # struck, start, end
+        for items in bars.values():
+            struck: Fraction | None = None
+            for item in items:
+                if item.kind == "hold" and struck is not None:
+                    held.add((struck, item.start, item.end))
+                elif item.kind != "hold":
+                    struck = item.start if item.kind == "note" else None
+        for voice, items in bars.items():
+            for at, item in enumerate(items):
+                onset = _blank_after(items, at)
+                if onset is not None and (onset, item.start, item.end) in held:
+                    item.kind = "hold"
+                    if voice not in filled.setdefault(index, []):
+                        filled[index].append(voice)
+        single = [
+            {items[at].start for at in range(len(items))
+             if _blank_after(items, at) is not None and items[at + 1].kind == "note"
+             and items[at].start % (3 * pulse) == pulse and items[at].end - items[at].start == pulse}
+            for items in bars.values()
+        ]
+        if compound and set.intersection(*single):
+            unsure.append(index)
+    findings = [
+        VerificationFinding(
+            code="R_TONIC_HOLD_FILLED",
+            severity="review",
+            message=(
+                f"Bar {index + first_number} ({', '.join(VOICE_LABELS[voice].lower() for voice in names)}): a blank "
+                "was read as a held note (-), as another voice prints it. Make it a rest if the voices differ there."
+            ),
+            affected=[f"m{index + 1}"],
+        )
+        for index, names in sorted(filled.items())
+    ]
+    findings += [
+        VerificationFinding(
+            code="R_TONIC_BLANK",
+            severity="review",
+            message=(
+                f"Bar {index + first_number}: the sheet leaves a blank between two notes in every voice, which is read "
+                "as a rest. If the note is held there, make it longer so that it prints as -."
+            ),
+            affected=[f"m{index + 1}"],
+        )
+        for index in unsure
+    ]
+    return findings
+
+
 def layout_to_score(
     layout: TonicLayout,
     *,
@@ -1199,6 +1277,9 @@ def layout_to_score(
                         affected=[f"m{index + 1}"],
                     )
                 )
+
+    first_number = 0 if lengths[0] < full else 1  # a pickup is bar 0
+    findings.extend(_fill_blank_holds(layout, voices, bar_count, first_number))
 
     parts = [
         Part(

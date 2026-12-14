@@ -33,6 +33,7 @@ class Style:
     word: float = 10.0
     number: float = 8.0
     markings: bool = True  # off when a staff above the table already shows them
+    labels: bool = False  # the voice's letter before each row
 
     @property
     def row(self) -> float:
@@ -72,8 +73,13 @@ def voice_cells(bar: Bar, part_id: str, results: dict[str, SolfaResult], show_oc
         if event.kind != "note":
             struck[place] = ("", "")
             continue
+        tied = event.tie in ("stop", "continue")
+        if tied and sounding and sounding[-1][0] < place <= sounding[-1][1]:
+            # One held note written in pieces: it needs a "-" only where a pulse asks for one.
+            sounding[-1] = (sounding[-1][0], max(sounding[-1][1], place + event.duration_f))
+            continue
         sounding.append((place, place + event.duration_f))
-        if event.tie in ("stop", "continue"):
+        if tied:
             struck[place] = ("-", "")
             continue
         result = results.get(event.event_id)
@@ -169,8 +175,10 @@ def reserve_words(
                 width = (width + text_width(row[following].text, font, size)) / 2
             grid.need(place, following, width + size * (0.5 if row[place].joined else 0.3))
         if places:
-            width = text_width(row[places[-1]].text, font, size)
-            grid.need(places[-1], grid.end, width / (2 if centred else 1) + size * 0.35)
+            last = row[places[-1]]
+            width = text_width(last.text, font, size)
+            edge = size * (1.0 if last.joined else 0.35)  # room for the hyphen before the barline
+            grid.need(places[-1], grid.end, width / (2 if centred else 1) + edge)
 
 
 def draw_words(
@@ -185,7 +193,7 @@ def draw_words(
             width = text_width(word.text, font, size)
             x = spots.at(place) + offset - (width / 2 if centred else 0)
             line.append((x, x + width, word))
-    barlines = [spots.x for spots in places[1:]]
+    barlines = [*(spots.x for spots in places[1:]), places[-1].right]
     clear = size * 0.45
     for index, (left, right, word) in enumerate(line):
         canvas.text(left, y, word.text, font, size)
@@ -234,7 +242,9 @@ def draw_box(
     bottom = top - height
     upper = sum(1 for part in parts if part.voice_role in ("S", "A")) or 1
     y = top - size * 1.05
-    for number in range(len(parts)):
+    for number, part in enumerate(parts):
+        if style.labels and part.voice_role != "unknown":
+            canvas.text(places[0].x - size * 0.55, y, part.voice_role, "Helvetica-Bold", size * 0.8, "center")
         for index, spots in enumerate(places):
             for cell in cells[number][index]:
                 _draw_cell(canvas, spots.at(cell.place), y, cell, size)
@@ -324,7 +334,7 @@ def draw_markings(canvas: Canvas, bar: Bar, spots: Places, y: float, start: floa
         seen.add(key)
         x = spots.at(marking.offset_f)
         if marking.kind == "fermata":
-            glyphs.fermata(canvas, x + size * 0.3, y, size * 0.4)
+            glyphs.fermata(canvas, max(x, start) + size * 0.3, y, size * 0.4)
         elif marking.kind in ("segno", "coda"):
             signs.append((x, 6 * space, marking))
         elif text := marking_text(marking):

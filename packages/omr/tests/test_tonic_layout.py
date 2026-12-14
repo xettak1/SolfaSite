@@ -155,6 +155,24 @@ def test_short_first_bar_is_a_pickup_and_holds_tie_across_bars() -> None:
     assert _notes(score, "S") == [["C4/1"], ["F4/3~"], ["F4/1", "G4/1", "A4/1"]]
 
 
+def test_a_blank_is_a_held_note_when_another_voice_prints_the_dash() -> None:
+    bars = {
+        "S": ["d : :m", "d : :m", "d :r :m"],
+        "A": ["d :- :d", "d : :d", "d :- :-"],
+        "T": ["s :- :s", "s : :s", "s : :"],
+        "B": ["d :d :d", "d : :d", "d :- :-"],
+    }
+    score, _context, findings = parse_tonic_pdf(
+        make_tonic_pdf(bars, barlines=(60, 200, 340, 480)), source_name="blank.pdf"
+    )
+    soprano = _notes(score, "S")
+    assert soprano[0] == ["F4/2", "A4/1"]  # alto and tenor hold there
+    assert soprano[1] == ["F4/1", "r/1", "A4/1"]  # nobody does: a rest
+    assert _notes(score, "T")[2][1:] == ["r/2"]  # the end of a line is a real rest
+    filled = [f for f in findings if f.code == "R_TONIC_HOLD_FILLED"]
+    assert [f.affected for f in filled] == [["m1"]] and "soprano" in filled[0].message
+
+
 def test_missing_key_needs_a_user_choice() -> None:
     pdf = make_tonic_pdf(header=False)
     with pytest.raises(TonicLayoutError):
