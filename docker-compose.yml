@@ -20,6 +20,13 @@ services:
       AUDIVERIS_EXECUTABLE: /opt/audiveris/bin/Audiveris
       STORAGE_ROOT: /app/data/uploads
       SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-30}
+      # Email for password resets; without SMTP_HOST the link is written to the api log.
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8000}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
     depends_on:
       postgres:
         condition: service_healthy

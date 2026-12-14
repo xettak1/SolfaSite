@@ -8,7 +8,8 @@ JetBrains Mono fonts, and Material Symbols icons.
 
 | File | Purpose |
 |------|---------|
-| `index.html` | Sign in / create account |
+| `index.html` | Sign in / create account / ask for a password reset link |
+| `reset.html` | Choose a new password, opened from the emailed link |
 | `library.html` | Scores: search, sort, open and delete |
 | `converter.html` | Upload a score and say whether it is staff notation or tonic sol-fa (required; nothing is guessed) |
 | `processing.html` | Conversion progress; says in plain words why a sheet couldn't be read and what to do next |

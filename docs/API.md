@@ -20,6 +20,8 @@ Pass an `Authorization: Bearer <token>` header to all project/job routes.
 | POST | `/api/v1/auth/token` | Sign in and receive bearer token |
 | POST | `/api/v1/auth/active` | Tell the API the page is in use (keeps the session alive) |
 | POST | `/api/v1/auth/logout` | End this sign-in; its token stops working |
+| POST | `/api/v1/auth/forgot` | Email a link for choosing a new password; the same 202 whether or not the address has an account |
+| POST | `/api/v1/auth/reset` | Set a new password with the link's `token`; 204, or 410 if the link is used or too old |
 | POST | `/api/v1/projects` | Create owned project |
 | GET | `/api/v1/projects?limit=50&offset=0&q=&has_revision=&sort=created` | Paginated owned projects with revision counts and total; optional name search, conversion-state filter, and `created`/`name` sort |
 | GET | `/api/v1/projects/{project_id}` | Project details |
@@ -73,6 +75,24 @@ count as use.
 
 `POST /projects/{id}/process` takes `"rerun": true` to read an upload again with
 the current reader; the result is saved as a new version.
+
+## Sign-in limits and password reset
+
+Tries are counted in `auth_attempts` (email and address are stored hashed), so
+limits hold across restarts and several API processes. Over a limit the answer is 429.
+
+| What | Limit |
+|---|---|
+| Wrong passwords, one account from one address | 5 in 15 minutes |
+| Wrong passwords, one account from anywhere | 20 in 15 minutes |
+| Wrong passwords, one address for any account | 50 in 15 minutes |
+| New accounts from one address | 20 an hour |
+| Reset emails for one account | 3 an hour (further ones are silently not sent) |
+| Reset requests from one address | 20 an hour |
+
+A reset link works once, for 30 minutes, and only the newest one works. Using it
+ends every sign-in of the account. Sending needs `SMTP_HOST` and `MAIL_FROM`:
+without them, development writes the link to the API log and production answers 503.
 
 ## Score type, sharing and songs
 

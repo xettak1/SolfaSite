@@ -15,6 +15,14 @@ x-app: &app
     STORAGE_ROOT: /app/data/uploads
     AUDIVERIS_EXECUTABLE: /opt/audiveris/bin/Audiveris
     SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-30}
+    PUBLIC_URL: https://${DOMAIN}
+    # Only Caddy can reach the app, and Caddy writes the visitor's real address.
+    FORWARDED_ALLOW_IPS: "*"
+    SMTP_HOST: ${SMTP_HOST:?set it in .env.prod}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    MAIL_FROM: ${MAIL_FROM:?set it in .env.prod}
   volumes:
     - uploads:/app/data/uploads
 
