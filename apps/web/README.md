@@ -25,6 +25,7 @@ JetBrains Mono fonts, and Material Symbols icons.
 | `shell.js` | Auth guard, API client, top bar, menus, toasts, confirm dialog, preferences, format helpers |
 | `ui.css` | Buttons, cards, form fields, badges, notices, menus, dialogs, tabs and the sol-fa sheet |
 | `tailwind.config.js` | Tailwind theme: brand colours and fonts |
+| `harmony.js` | Chord hints for the composer: notes that make a good chord with the other voices (tests: `node --test apps/tests/harmony.test.js`) |
 | `player.js` | Score playback with the Web Audio API |
 
 ## Navigation flow

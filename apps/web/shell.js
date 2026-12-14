@@ -59,7 +59,7 @@ function esc(value) {
 }
 
 // --- Preferences (per browser; never required for the app to work) --------
-const PREF_DEFAULTS = { profile: "curwen_la_minor_v1", bpm: 90 };
+const PREF_DEFAULTS = { profile: "curwen_la_minor_v1", bpm: 90, hints: true };
 function getPrefs() {
   try { return { ...PREF_DEFAULTS, ...JSON.parse(localStorage.getItem("solfasite-prefs") || "{}") }; }
   catch { return { ...PREF_DEFAULTS }; }

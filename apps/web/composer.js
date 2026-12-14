@@ -1,6 +1,6 @@
 // The song composer. The grid holds exactly what was typed (one text per
 // pulse); the API makes the score, the staff and the list of unreadable cells
-// from it at every save. Nothing here works out pitches.
+// from it at every save. Only the chord hints (harmony.js) look at pitches here.
 (function () {
   if (!requireAuth()) return;
   buildShell("composer");
@@ -286,6 +286,7 @@
       return true;
     }
     function showActive() {
+      showHints();
       $$(".is-active").forEach((el) => el.classList.remove("is-active"));
       $(`.cbar[data-bar="${at.bar}"]`)?.classList.add("is-active");
       const area = $(`#staff .bar-area[data-bar="${at.bar}"]`);
@@ -295,6 +296,19 @@
       const here = problems.find((p) => p.bar === at.bar && p.voice === at.voice && p.pulse === at.pulse)
         || problems.find((p) => p.bar === at.bar) || problems[0];
       $("#problem").textContent = here ? `Bar ${barName(here.bar)}${here.voice ? `, ${NAMES[here.voice].toLowerCase()}` : ""}: ${here.message}` : "";
+    }
+    // Notes that make a good chord at the writer's place. After a "." the second half counts.
+    const unfinished = (text) => text.endsWith(".") || text.endsWith(".,");
+    function showHints() {
+      const row = $("#hints"), on = getPrefs().hints;
+      if (row.classList.toggle("hidden", !on)) return;
+      const text = cellText(at.bar, at.voice, at.pulse), place = text.endsWith(".,") ? 0.75 : text.endsWith(".") ? 0.5 : 0;
+      const hint = Harmony.suggest(song, at.bar, at.voice, at.pulse, place);
+      const sung = hint.others.map((o) => `${o.voice} ${o.text}`).join(", ");
+      const state = hint.clash ? '<span class="hint-state is-clash">No common chord here</span>'
+        : hint.now ? `<span class="hint-state" title="The chord sung here">Chord ${hint.now.id}: ${hint.now.tones}</span>` : "";
+      row.innerHTML = `<span class="hint-for">${NAMES[at.voice]}${sung ? ` with <b>${esc(sung)}</b>` : ""}</span>`
+        + hint.notes.map((n) => `<button type="button" class="key hint-note" data-note="${esc(n.text)}" aria-pressed="${n.sung && !place}" title="Chord ${n.chord}: ${n.tones}" aria-label="${esc(n.text)}, chord ${n.tones}">${esc(n.text)}<small>${n.tones}</small></button>`).join("") + state;
     }
     function showInStaff(area) {
       const view = $("#staff"), box = area.getBoundingClientRect(), seen = view.getBoundingClientRect();
@@ -318,6 +332,7 @@
       const input = inputAt(bar, voice, pulse);
       if (input.value !== text) input.value = text;
       $(`.cbar[data-bar="${bar}"]`).style.gridTemplateColumns = widths(bar);
+      showHints();
     }
     // A character typed at the end of a cell, as a writer means it: a new note
     // after a whole one belongs to the next pulse. False: nothing special.
@@ -430,6 +445,17 @@
       if (!document.activeElement?.dataset?.voice) focusCell(at.bar, at.voice, at.pulse);
       if (!typed(char)) write(cellText(at.bar, at.voice, at.pulse) + char);
     });
+    $("#hints").addEventListener("pointerdown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+    $("#hints").addEventListener("click", (e) => {
+      const note = e.target.closest("[data-note]")?.dataset.note;
+      if (!note) return;
+      const text = cellText(at.bar, at.voice, at.pulse);
+      focusCell(at.bar, at.voice, at.pulse);
+      write(unfinished(text) ? text + note : note);
+      focusCell(at.bar, at.voice, at.pulse);  // the caret goes after the note
+    });
+    $("#hints-on").checked = getPrefs().hints;
+    $("#hints-on").addEventListener("change", (e) => { setPrefs({ ...getPrefs(), hints: e.target.checked }); showHints(); dockHeight(); });
     $("#undo").addEventListener("click", () => step(undo, redo));
     $("#redo").addEventListener("click", () => step(redo, undo));
 

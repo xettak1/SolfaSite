@@ -74,6 +74,7 @@
       <label class="set">Beats a minute <input class="input input-sm !w-[72px]" id="tempo" type="number" min="30" max="240"/></label>
       <div class="set" role="group" aria-label="Voices">Voices <span class="seg" id="voices"></span></div>
       <button class="btn btn-ghost btn-sm" id="add-verse" type="button"><span class="material-symbols-outlined icon-xs">add</span>Verse</button>
+      <label class="set cursor-pointer"><input type="checkbox" id="hints-on" class="accent-[#1f5f64]"/>Chord hints</label>
     </div>
   </div>
 
@@ -100,6 +101,7 @@
       <div id="problem" class="text-[13px] truncate" role="status"></div>
       <button class="btn btn-ghost btn-sm ml-auto shrink-0" id="dock-toggle" type="button" aria-expanded="true"><span class="material-symbols-outlined icon-xs">expand_more</span>Staff</button>
     </div>
+    <div id="hints" class="hidden" role="group" aria-label="Chord hints"></div>
     <div id="staff"></div>
   </section>
 </div>
@@ -108,6 +110,7 @@
 
 <script src="/shell.js"></script>
 <script src="/player.js"></script>
+<script src="/harmony.js"></script>
 <script src="/composer.js"></script>
 </body>
 </html>
