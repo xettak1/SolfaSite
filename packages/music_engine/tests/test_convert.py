@@ -153,15 +153,19 @@ def test_inferred_context_emits_review_finding():
 
 
 @pytest.mark.parametrize(
-    ("fifths", "mode", "expected_tonic", "expected_mode", "ambiguous"),
+    ("fifths", "mode", "expected_tonic", "expected_mode"),
     [
-        (1, None, "G", "major", False),
-        (-1, None, "D", "minor", False),
-        (0, None, "C", "major", True),
-        (1, "minor", "E", "minor", False),
+        (1, None, "G", "major"),
+        (4, None, "E", "major"),
+        (-1, None, "F", "major"),
+        (-2, None, "Bb", "major"),
+        (-3, None, "Eb", "major"),
+        (0, None, "C", "major"),
+        (1, "minor", "E", "minor"),
+        (-2, "minor", "G", "minor"),
     ],
 )
-def test_inferred_mode_uses_owner_sharp_flat_policy(fifths, mode, expected_tonic, expected_mode, ambiguous):
+def test_signature_without_a_mode_names_its_major_key(fifths, mode, expected_tonic, expected_mode):
     from music_engine.importers.musicxml import infer_key_context
 
     score = NormalizedScore(
@@ -176,7 +180,7 @@ def test_inferred_mode_uses_owner_sharp_flat_policy(fifths, mode, expected_tonic
     )
     context, findings = infer_key_context(score)
     assert (context.tonic, context.mode) == (expected_tonic, expected_mode)
-    assert any(item.code == "R_MODE_AMBIGUOUS" for item in findings) is ambiguous
+    assert not findings
 
 
 MODULATION = score_xml(

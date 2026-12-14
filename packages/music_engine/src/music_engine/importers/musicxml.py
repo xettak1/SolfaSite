@@ -1106,19 +1106,51 @@ def musicxml_to_score(
 
     score = NormalizedScore(movement_title=title, parts=[], measures=measures)
     _separate_voices_and_roles(score, walks, findings)
+    _keep_rests_off_held_notes(score)
 
     if not score.measures:
         raise ImportError_(f"{origin}: no measures could be imported")
     return score, findings
 
 
+def _keep_rests_off_held_notes(score: NormalizedScore) -> None:
+    """A voice cannot rest while it sounds: cut such a rest back to its silent part.
+
+    Two voices written on one staff can leave the rest of one under the held
+    note of the other; left there, the hold would print as a blank.
+    """
+    for measure in score.measures:
+        notes: dict[str, list[tuple[Fraction, Fraction]]] = {}
+        for event in measure.events:
+            if event.kind == "note":
+                notes.setdefault(event.part_id, []).append((event.onset_f, event.onset_f + event.duration_f))
+        kept: list[MusicEvent] = []
+        for event in measure.events:
+            sounding = sorted(notes.get(event.part_id, []))
+            if event.kind != "rest" or not sounding or event.duration_f <= 0:
+                kept.append(event)
+                continue
+            start, stop = event.onset_f, event.onset_f + event.duration_f
+            for note_start, note_stop in sounding:
+                if note_start <= start < note_stop:
+                    start = note_stop
+                elif start < note_start < stop:
+                    stop = note_start
+            if start >= stop:
+                continue
+            if (start, stop) != (event.onset_f, event.onset_f + event.duration_f):
+                event.onset, event.duration = format_fraction(start), format_fraction(stop - start)
+            kept.append(event)
+        measure.events = kept
+
+
 def infer_key_context(score: NormalizedScore) -> tuple[KeyContext, list[VerificationFinding]]:
     """Infer tonic/mode from the first key signature.
 
     - If the MusicXML <mode> is present, the context is 'explicit' (from the file).
-    - Without <mode>, sharp signatures default to major and flat signatures to
-      minor, following the owner's convention. C major/A minor remains ambiguous
-      for a signature with no accidentals and must be confirmed.
+    - Without <mode>, the signature names its major key (two flats: B flat), and
+      that is the doh. The relative minor, which shares the signature and the
+      sol-fa letters, is listed as the other candidate.
     """
     sigs = [m.key_signature for m in score.measures if m.key_signature is not None]
     if not sigs:
@@ -1140,9 +1172,8 @@ def infer_key_context(score: NormalizedScore) -> tuple[KeyContext, list[Verifica
     if first.mode in ("major", "minor"):
         tonic = tonic_for(first.fifths, first.mode)
         context = KeyContext(tonic=tonic.name(), mode=first.mode, source="explicit")  # type: ignore[arg-type]
-    elif first.fifths == 0:
-        major = tonic_for(first.fifths, "major")
-        minor = tonic_for(first.fifths, "minor")
+    else:
+        major, minor = tonic_for(first.fifths, "major"), tonic_for(first.fifths, "minor")
         context = KeyContext(
             tonic=major.name(),
             mode="major",
@@ -1152,21 +1183,6 @@ def infer_key_context(score: NormalizedScore) -> tuple[KeyContext, list[Verifica
                 {"tonic": minor.name(), "mode": "minor"},
             ],
         )
-        findings.append(
-            VerificationFinding(
-                code="R_MODE_AMBIGUOUS",
-                severity="review",
-                message=(
-                    f"Key of {first.fifths} fifths without a stated mode: candidates are "
-                    f"{major.name()} major or {minor.name()} minor. Confirm tonic and mode."
-                ),
-                origin="deterministic",
-            )
-        )
-    else:
-        mode = "major" if first.fifths > 0 else "minor"
-        tonic = tonic_for(first.fifths, mode)
-        context = KeyContext(tonic=tonic.name(), mode=mode, source="inferred")  # type: ignore[arg-type]
 
     if len({(s.fifths, s.mode) for s in sigs}) > 1:
         findings.append(

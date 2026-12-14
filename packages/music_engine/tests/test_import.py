@@ -73,3 +73,23 @@ def test_solfa_result_round_trips_through_json():
     data = result.model_dump_json()
     rebuilt = SolfaResult.model_validate_json(data)
     assert rebuilt == result
+
+
+def test_a_rest_gives_way_to_the_note_its_voice_still_holds():
+    from music_engine.importers.musicxml import _keep_rests_off_held_notes
+    from music_engine.models.score import Measure, MusicEvent, NormalizedScore
+
+    def event(name: str, onset: str, duration: str, kind: str, part: str = "S") -> MusicEvent:
+        pitch = WrittenPitch(step="C", alter=0, octave=4) if kind == "note" else None
+        return MusicEvent(event_id=name, part_id=part, measure_id="m1", onset=onset, duration=duration,
+                          kind=kind, pitch=pitch)  # type: ignore[arg-type]
+
+    measure = Measure(measure_id="m1", number=1, start_offset="0", events=[
+        event("held", "0", "2", "note"), event("under", "1", "1/2", "rest"), event("after", "3/2", "3/2", "rest"),
+        event("next", "3", "1", "note"), event("other", "0", "4", "rest", "A"),
+    ])
+    _keep_rests_off_held_notes(NormalizedScore(measures=[measure]))
+    left = {e.event_id: (e.onset, e.duration) for e in measure.events}
+    assert "under" not in left
+    assert left["after"] == ("2", "1")
+    assert left["other"] == ("0", "4")

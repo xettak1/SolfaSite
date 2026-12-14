@@ -94,9 +94,8 @@ back to staff notation. Nothing is generated from scratch.** M5 (API/
   persistence/queue/storage) resumed on 2026-10-14 to complete its routes,
   retention work, and live service integration gates (closed above).
 
-Key interpretation policy: when MusicXML omits `<mode>`, infer major from a
-sharp key signature and minor from a flat key signature. A signature without
-accidentals remains ambiguous between C major and A minor. An explicit mode or
+Key interpretation policy: when MusicXML omits `<mode>`, read the key
+signature as its major key (two flats: B flat major). An explicit mode or
 user-selected key takes precedence.
 
 Approved phase sequence:

@@ -37,10 +37,10 @@
 - **Alternatives:** defer auth for a local-only API, use an external identity provider, or add a JWT framework dependency.
 - **Reason:** M5 requires project ownership checks. This supplies a self-contained account path without adding another runtime dependency. The local development secret is ephemeral when `SECRET_KEY` is unset, so tokens stop working after the API restarts. Production requires a stable secret and still needs a broader deployment security review.
 
-## D15. Infer missing key mode from accidental direction
+## D15. A key signature without a mode names its major key
 
-- **Decision:** when MusicXML omits `<mode>`, infer major for a sharp key signature and minor for a flat key signature, per the owner's instruction. A signature with no accidentals remains ambiguous between C major and A minor and requires confirmation. An explicit MusicXML mode or user-selected interpretation takes precedence.
-- **Reason:** this convention resolves the common one-sharp ambiguity in the current workflow while retaining a review step where the signature provides no directional cue.
+- **Decision:** when MusicXML omits `<mode>`, read the signature as its major key (one flat: F, two flats: B flat, two sharps: D, none: C), per the owner's instruction of 2026-12-14. That tonic is the doh. The relative minor is kept as the other candidate and the user can choose it. An explicit MusicXML mode or user-selected interpretation takes precedence.
+- **Reason:** this is how singers read a signature. The relative minor has the same signature, doh and la-based letters, so only the key's name differs. Replaces the earlier rule (sharps major, flats minor).
 
 ## D5. Mode authority: requested KeyContext governs, file mode conflicts are review findings
 
