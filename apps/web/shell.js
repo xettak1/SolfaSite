@@ -237,6 +237,80 @@ function watchIdle() {
 }
 document.addEventListener("DOMContentLoaded", watchIdle);
 
+// --- Letters of Ghanaian languages ---------------------------------------------
+// A field marked data-letters shows ɛ, ɔ and the others beside it while it is
+// being typed in. Alt with the key below types the same letter (Alt+Shift: capital).
+const LETTERS_GH = [["ɛ", "Ɛ", "E"], ["ɔ", "Ɔ", "O"], ["ŋ", "Ŋ", "N"], ["ɖ", "Ɖ", "D"], ["ƒ", "Ƒ", "F"], ["ɣ", "Ɣ", "G"], ["ʋ", "Ʋ", "V"]];
+
+function watchLetters() {
+  let field = null, capital = false;
+  const bar = document.createElement("div");
+  bar.id = "letters";
+  bar.setAttribute("role", "group");
+  bar.setAttribute("aria-label", "Local letters");
+  const draw = () => {
+    bar.innerHTML = LETTERS_GH.map(([low, high, key]) => `<button type="button" class="letter" tabindex="-1" data-letter="${capital ? high : low}" title="Alt+${capital ? "Shift+" : ""}${key}">${capital ? high : low}</button>`).join("")
+      + `<button type="button" class="letter" tabindex="-1" data-capital aria-pressed="${capital}" aria-label="Capital letters" title="Capital letters">⇧</button>`;
+  };
+  const insert = (letter) => {
+    // As if typed: the field's own undo, its length limit and its "input" event all work.
+    if (document.execCommand("insertText", false, letter)) return;
+    if (field.maxLength >= 0 && field.value.length >= field.maxLength) return;
+    field.setRangeText(letter, field.selectionStart, field.selectionEnd, "end");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const place = () => {
+    if (!field || bar.classList.contains("is-docked")) return;
+    const box = field.getBoundingClientRect(), seen = window.visualViewport;
+    const top = seen?.offsetTop || 0, bottom = top + (seen?.height || window.innerHeight), width = document.documentElement.clientWidth;
+    const below = box.bottom + 6, fits = below + bar.offsetHeight <= bottom - 4;
+    bar.style.top = `${Math.max(top + 4, fits ? below : box.top - bar.offsetHeight - 6)}px`;
+    bar.style.left = `${Math.max(8, Math.min(box.left, width - bar.offsetWidth - 8))}px`;
+  };
+  const hide = () => {
+    field = null;
+    bar.remove();
+    $("#dock")?.classList.remove("has-letters");
+  };
+  const show = (el) => {
+    hide();
+    field = el;
+    capital = false;
+    draw();
+    // The composer has a strip for keys already: the letters take its place.
+    const dock = el.dataset.letters === "dock" && $("#dock .dock-bar");
+    bar.classList.toggle("is-docked", Boolean(dock));
+    if (dock) { dock.prepend(bar); $("#dock").classList.add("has-letters"); return; }
+    (el.closest("dialog") || document.body).append(bar);
+    place();
+  };
+  // Pressing a letter must not take the caret out of the field.
+  ["pointerdown", "mousedown"].forEach((type) => bar.addEventListener(type, (e) => e.preventDefault()));
+  bar.addEventListener("click", (e) => {
+    const button = e.target.closest("button");
+    if (!button || !field) return;
+    e.stopPropagation();
+    if (button.dataset.letter) insert(button.dataset.letter);
+    const next = "capital" in button.dataset && !capital;
+    if (next !== capital) { capital = next; draw(); }
+  });
+  document.addEventListener("focusin", (e) => { if (e.target.matches?.("[data-letters]")) show(e.target); else if (field) hide(); });
+  document.addEventListener("focusout", (e) => { if (e.target === field) hide(); });
+  document.addEventListener("keydown", (e) => {
+    if (!field || e.target !== field || !e.altKey || e.ctrlKey || e.metaKey) return;
+    const letter = LETTERS_GH.find(([, , key]) => e.code === `Key${key}`);
+    if (!letter) return;
+    e.preventDefault();
+    e.stopPropagation();
+    insert(letter[e.shiftKey ? 1 : 0]);
+  }, true);
+  document.addEventListener("scroll", place, { passive: true, capture: true });
+  window.addEventListener("resize", place);
+  window.visualViewport?.addEventListener("resize", place);
+  if (document.activeElement?.matches("[data-letters]")) show(document.activeElement);
+}
+document.addEventListener("DOMContentLoaded", watchLetters);
+
 // --- Formatting -----------------------------------------------------------------
 function fmtBytes(n) { if (!n) return "—"; if (n < 1024) return `${n} B`; if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`; return `${(n / 1048576).toFixed(1)} MB`; }
 function fmtDate(iso) { if (!iso) return "—"; return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); }

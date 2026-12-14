@@ -55,9 +55,15 @@ _WIDTHS: dict[str, tuple[int, ...]] = {
 }
 # letter -> (glyph, its width in 1/1000 em) in the Symbol font.
 _SYMBOL = {"ɛ": ("e", 439), "ε": ("e", 439), "ŋ": ("h", 603), "ɣ": ("g", 411), "ʋ": ("u", 576)}
+# letter -> (a small letter of the Symbol font with its shape, its width, how far it is raised), set
+# larger: the capitals are the same shapes at the height of a capital.
+_SYMBOL_CAPITALS = {"Ʋ": ("u", 576, 0.0), "Ɣ": ("g", 411, 0.22)}
+_CAPITAL_SCALE = 1.3
+# letter -> (the glyph it is made of, where its tail starts across that glyph, which way the tail turns).
+_TAILED = {"ɖ": ("d", 0.83, 1), "Ŋ": ("N", 0.84, -1), "Ƒ": ("F", 0.29, -1), "Ɖ": ("Ð", 0.0, 0)}
 # letter -> the glyph it mirrors.
 _MIRRORED = {"ɔ": "c", "ᴐ": "c", "Ɔ": "C", "Ɛ": "3"}
-_PLAIN = {"Ŋ": "N", "ɖ": "d", "Ɖ": "D", "ɩ": "i", "Ɣ": "Y", "ʼ": "’", "‐": "-", "‑": "-", "♭": "b", "♯": "#",
+_PLAIN = {"ɩ": "i", "ʼ": "’", "‐": "-", "‑": "-", "♭": "b", "♯": "#",
           "¹": "1", "²": "2", "³": "3", "₁": "1", "₂": "2", "₃": "3", "\u00a0": " "}
 _ACCENTS = {"\u0300": "`", "\u0301": "´", "\u0302": "ˆ", "\u0303": "˜", "\u0308": "¨", "\u0304": "¯"}
 _DOT_BELOW = "\u0323"
@@ -70,6 +76,10 @@ def _char_width(char: str, font: str) -> float:
         return 600
     if char in _SYMBOL:
         return _SYMBOL[char][1]
+    if char in _SYMBOL_CAPITALS:
+        return _SYMBOL_CAPITALS[char][1] * _CAPITAL_SCALE
+    if char in _TAILED:
+        char = {"Ɖ": "D"}.get(char, _TAILED[char][0])
     char = _MIRRORED.get(char, _PLAIN.get(char, char))
     if char in _PUNCTUATION_WIDTHS:
         return _PUNCTUATION_WIDTHS[char]
@@ -87,12 +97,16 @@ def _letters(text: str) -> list[tuple[str, str]]:
             if letters:
                 letters[-1] = (letters[-1][0], letters[-1][1] + char)
             continue
-        if char in _SYMBOL or char in _MIRRORED or char in _PLAIN or _encodable(char):
+        if _is_special(char) or char in _PLAIN or _encodable(char):
             letters.append((char, ""))
             continue
         parts = unicodedata.normalize("NFD", char)
         letters.append((parts[0], parts[1:]))
     return letters
+
+
+def _is_special(char: str) -> bool:
+    return char in _SYMBOL or char in _SYMBOL_CAPITALS or char in _TAILED or char in _MIRRORED
 
 
 def _encodable(char: str) -> bool:
@@ -183,7 +197,7 @@ class Canvas:
 
         for letter, accents in _letters(value):
             width = _char_width(letter, font) * size / 1000
-            if letter in _SYMBOL or letter in _MIRRORED:
+            if _is_special(letter):
                 flush()
                 self._special(letter, cursor, y, font, size, width, bold)
                 run_x = cursor + width
@@ -213,6 +227,24 @@ class Canvas:
             weight = f"2 Tr {size * 0.035:.2f} w " if bold else ""
             self._add(f"q BT /Sy {size:.2f} Tf {weight}{x:.2f} {y:.2f} Td ({glyph}) Tj ET Q")
             return
+        if letter in _SYMBOL_CAPITALS:
+            glyph, _, raised = _SYMBOL_CAPITALS[letter]
+            weight = f"2 Tr {size * 0.035:.2f} w " if bold else ""
+            self._add(f"q BT /Sc {size * _CAPITAL_SCALE:.2f} Tf {weight}{x:.2f} {y + raised * size:.2f} Td "
+                      f"({glyph}) Tj ET Q")
+            return
+        if letter in _TAILED:
+            glyph, across, turn = _TAILED[letter]
+            self._add(f"BT /{_font_name(font)}m {size:.2f} Tf {x:.2f} {y:.2f} Td {_literal(glyph)} Tj ET")
+            if turn:
+                tail = x + width * across
+                self.path(
+                    (tail, y + size * 0.03),
+                    [((tail, y - size * 0.13), (tail + turn * size * 0.02, y - size * 0.2),
+                      (tail + turn * size * 0.17, y - size * 0.17))],
+                    stroke=size * (0.085 if bold else 0.055),
+                )
+            return
         glyph = _MIRRORED[letter]
         self._add(f"BT /{_font_name(font)}m {size:.2f} Tf -1 0 0 1 {x + width:.2f} {y:.2f} Tm ({glyph}) Tj ET")
 
@@ -237,7 +269,7 @@ class Canvas:
             return b"<< /Length %d /Filter /FlateDecode >>\nstream\n%s\nendstream" % (len(packed), packed)
 
         fonts = []
-        mirrored = add(stream(_to_unicode({"c": "ɔ", "C": "Ɔ", "3": "Ɛ"})))
+        mirrored = add(stream(_to_unicode({"c": "ɔ", "C": "Ɔ", "3": "Ɛ", "d": "ɖ", "N": "Ŋ", "F": "Ƒ", "Ð": "Ɖ"})))
         symbol = add(stream(_to_unicode({"e": "ɛ", "h": "ŋ", "g": "ɣ", "u": "ʋ"})))
         for font in FONTS:
             base = f"<< /Type /Font /Subtype /Type1 /BaseFont /{font} /Encoding /WinAnsiEncoding"
@@ -246,6 +278,9 @@ class Canvas:
         greek = f"<< /Type /Font /Subtype /Type1 /BaseFont /Symbol /ToUnicode {symbol} 0 R >>"
         symbol_font = add(greek.encode("ascii"))
         fonts.append(f"/Sy {symbol_font} 0 R")
+        capital = add(stream(_to_unicode({"g": "Ɣ", "u": "Ʋ"})))
+        greek = f"<< /Type /Font /Subtype /Type1 /BaseFont /Symbol /ToUnicode {capital} 0 R >>"
+        fonts.append(f"/Sc {add(greek.encode('ascii'))} 0 R")
         resources = f"<< /Font << {' '.join(fonts)} >> >>"
         kids = []
         for page in self.pages:

@@ -23,7 +23,7 @@
   <form id="start-form" class="card mt-6">
     <div class="card-body grid gap-4">
       <div><label class="label" for="new-title">Title</label>
-        <input class="input" id="new-title" maxlength="200" required autocomplete="off" placeholder="e.g. Yesu Ye"/></div>
+        <input class="input" id="new-title" data-letters maxlength="200" required autocomplete="off" placeholder="e.g. Yesu Ye"/></div>
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
         <div><label class="label" for="new-doh">Doh</label><select class="select" id="new-doh"></select></div>
         <div><label class="label" for="new-time">Time</label><select class="select" id="new-time"></select></div>
@@ -45,7 +45,7 @@
 <div id="editor" class="hidden">
   <div class="bg-white border-b border-line">
     <div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3">
-      <input class="title-input" id="title" maxlength="200" aria-label="Title" autocomplete="off"/>
+      <input class="title-input" id="title" data-letters maxlength="200" aria-label="Title" autocomplete="off"/>
       <span class="text-[13px] text-muted min-w-[92px]" id="save-state" role="status"></span>
       <div class="ml-auto flex flex-wrap items-center gap-2" id="song-actions">
         <button class="btn btn-ghost btn-icon btn-sm" id="undo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo"><span class="material-symbols-outlined icon-sm">undo</span></button>

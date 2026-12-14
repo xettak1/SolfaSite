@@ -231,7 +231,7 @@
       const rows = plan.map((row, r) => {
         if (typeof row === "number") {
           const text = bar.words[row] || "";
-          return `<input class="words" style="grid-row:${r + 2}" data-bar="${index}" data-verse="${row}" value="${esc(text)}" maxlength="300" spellcheck="false" autocomplete="off" aria-label="Words, verse ${row + 1}, bar ${name}"${index === 0 && !text ? ` placeholder="Words${row ? `, verse ${row + 1}` : ": A-men"}"` : ""}/>`;
+          return `<input class="words" data-letters="dock" style="grid-row:${r + 2}" data-bar="${index}" data-verse="${row}" value="${esc(text)}" maxlength="300" spellcheck="false" autocomplete="off" aria-label="Words, verse ${row + 1}, bar ${name}"${index === 0 && !text ? ` placeholder="Words${row ? `, verse ${row + 1}` : ": A-men"}"` : ""}/>`;
         }
         return Array.from({ length: count }, (_, p) =>
           `<label class="cell" style="grid-row:${r + 2};grid-column:${p + 1}"><i aria-hidden="true">${separator(index, p)}</i><input data-bar="${index}" data-voice="${row}" data-pulse="${p}" value="${esc(cellText(index, row, p))}" maxlength="24" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="${NAMES[row]}, bar ${name}, pulse ${p + 1}"/></label>`).join("");
