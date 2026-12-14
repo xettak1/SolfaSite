@@ -581,6 +581,19 @@
       $("#dock-toggle").setAttribute("aria-expanded", String(!closed));
       dockHeight();
     });
+    $("#settings-toggle").addEventListener("click", (e) => {
+      e.currentTarget.setAttribute("aria-expanded", String($("#editor").classList.toggle("show-settings")));
+    });
+    // An iPhone lays its keyboard over the page: lift the keys and staff above it.
+    const seen = window.visualViewport;
+    if (seen) {
+      const lift = () => {
+        const covered = seen.scale > 1.01 ? 0 : Math.max(0, window.innerHeight - seen.height - seen.offsetTop);
+        $("#dock").style.bottom = `${covered}px`;
+      };
+      seen.addEventListener("resize", lift);
+      seen.addEventListener("scroll", lift);
+    }
     bindMenu($("#export-btn"), $("#export-menu"));
     $("#export-menu").addEventListener("click", async (e) => {
       const format = e.target.closest("[data-fmt]")?.dataset.fmt;
@@ -592,7 +605,10 @@
         if (problems.length) toast(`Exported, but ${problems.length === 1 ? "one place" : `${problems.length} places`} marked red could not be read`);
       } catch (err) { toast(err.message, "error"); }
     });
-    const showShared = () => { $("#share-btn [data-label]").textContent = shared ? "Shared" : "Share"; };
+    const showShared = () => {
+      $("#share-btn [data-label]").textContent = shared ? "Shared" : "Share";
+      $("#share-btn").setAttribute("aria-label", shared ? "Shared" : "Share");
+    };
     showShared();
     $("#share-btn").addEventListener("click", async () => {
       await save();
@@ -609,8 +625,8 @@
       resizing = setTimeout(() => { dockHeight(); if (fitColumns() !== columns) render(); }, 150);
     });
 
-    // Typing from a sheet needs the room; the staff opens with its button.
-    if (pictures?.length && window.innerHeight < 1300) $("#dock-toggle").click();
+    // Typing from a sheet, or on a phone, needs the room; the staff opens with its button.
+    if ((pictures?.length && window.innerHeight < 1300) || window.innerWidth < 640 || window.innerHeight < 500) $("#dock-toggle").click();
     settings();
     dockHeight();
     render();

@@ -48,8 +48,24 @@
 .staff-svg .bar-area:hover { fill: rgba(31, 95, 100, .05); }
 .staff-svg .bar-area.is-active { fill: rgba(31, 95, 100, .09); }
 .staff-svg .bar-area.is-playing { fill: #ffeebf; }
+#settings-toggle { display: none; }
+@media (pointer: coarse) {
+  .title-input { font-size: 18px; }
+  .cell > input, .words { font-size: 16px; }
+  .key { min-width: 38px; height: 40px; }
+  .bar-no { padding: 3px 12px; }
+}
 @media (max-width: 640px) {
-  .dock-bar { padding: 6px 12px; flex-wrap: wrap; gap: 6px; }
+  .dock-bar { padding: 6px 12px; flex-wrap: wrap; gap: 5px; }
+  #keys { display: contents; }
+  #problem { order: 1; flex-basis: 100%; }
+  #problem:empty { display: none; }
+  /* Settings fold away behind a button; the music gets the room. */
+  #settings-toggle { display: inline-flex; }
+  #editor:not(.show-settings) :is(#song-settings, #listen, #play-here) { display: none; }
+  #settings-toggle[aria-expanded="true"] { background: var(--brand-soft); border-color: var(--brand); }
+  #song-actions { gap: 6px; margin-left: 0; }
+  #share-btn [data-label] { display: none; }
   #staff { height: 24vh; padding: 0 8px; }
   .line { margin-bottom: 16px; }
 }

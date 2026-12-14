@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content"/>
   <title>Review · SolfaSite</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
@@ -87,7 +87,7 @@
   <section class="min-w-0">
     <div class="flex items-center gap-2 text-[13px] text-muted mb-3">
       <span class="material-symbols-outlined icon-xs">touch_app</span>
-      <span>Click a note to change it, an empty beat to add one, or a word to rewrite it.</span>
+      <span>Click or tap a note to change it, an empty beat to add one, or a word to rewrite it.<span class="hidden" id="wide-hint"> Slide the sheet sideways to see the end of a long bar.</span></span>
     </div>
     <div class="sheet p-4 sm:p-8 overflow-x-auto">
       <div id="score-paper"><div class="py-16 text-center text-muted">Loading score…</div></div>
@@ -174,7 +174,7 @@
           <button class="btn btn-danger-ghost btn-sm multi-act" type="button" data-act="delete"><span class="material-symbols-outlined icon-xs">delete</span>Delete</button>
           <button class="btn btn-secondary btn-sm multi-act" type="button" data-act="rest">Make rests</button>
         </div>
-        <p class="text-[12.5px] text-muted">Each change is saved as one new version. Shift-click a note to add or remove it; Ctrl+A picks every note; Esc clears.</p>
+        <p class="text-[12.5px] text-muted sheet-extra">Each change is saved as one new version. Shift-click a note to add or remove it; Ctrl+A picks every note; Esc clears.</p>
       </div>
       <div id="edit-form" class="hidden flex flex-col gap-4">
         <div class="flex items-start justify-between gap-3">
@@ -189,7 +189,7 @@
           <select class="select" id="edit-part"></select>
         </div>
         <div>
-          <span class="label">Type</span>
+          <span class="label sheet-extra">Type</span>
           <div class="seg w-full" id="kind-seg">
             <button class="flex-1" type="button" data-kind="note" aria-pressed="true">Note</button>
             <button class="flex-1" type="button" data-kind="rest" aria-pressed="false">Rest</button>
@@ -197,7 +197,7 @@
         </div>
         <div class="flex flex-col gap-3" id="pitch-box">
           <div>
-            <span class="label">Sol-fa</span>
+            <span class="label sheet-extra">Sol-fa</span>
             <div class="grid grid-cols-7 gap-1" id="solfa-keys"></div>
           </div>
           <div class="grid grid-cols-[minmax(0,1fr)_110px] gap-3">
@@ -205,7 +205,7 @@
             <div><label class="label" for="edit-octave">Octave</label>
               <select class="select" id="edit-octave"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div>
           </div>
-          <p class="hint -mt-1">Octave 4 starts at middle C. You can also type d, r, m, f, s, l or t, then press Enter.</p>
+          <p class="hint -mt-1 sheet-extra">Octave 4 starts at middle C. You can also type d, r, m, f, s, l or t, then press Enter.</p>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div><label class="label" for="edit-duration">Length</label>
@@ -228,11 +228,11 @@
           <input class="input" id="edit-words" type="text" maxlength="120" autocomplete="off" placeholder="Sung on this note"/>
           <p class="hint">End with a hyphen (Nya-) when the word carries on to the next note.</p>
         </div>
-        <div class="flex items-center justify-between gap-2 pt-2 border-t border-line">
+        <div class="sheet-foot flex items-center justify-between gap-2 pt-2 border-t border-line">
           <button class="btn btn-danger-ghost btn-sm" id="delete-event-btn" type="button"><span class="material-symbols-outlined icon-xs">delete</span>Delete note</button>
           <button class="btn btn-primary" id="commit-correction-btn" type="button">Save change</button>
         </div>
-        <p class="text-[12.5px] text-muted">Changes are saved as a new version. Earlier versions are kept.</p>
+        <p class="text-[12.5px] text-muted sheet-extra">Changes are saved as a new version. Earlier versions are kept.</p>
       </div>
     </div>
   </aside>
@@ -579,11 +579,31 @@
     const most = (paper.clientWidth || 800) < 640 ? 2 : 4;
     for (let perSystem = most; perSystem >= 2; perSystem--) {
       renderSheetWith(rev, perSystem);
-      if (!$$("#score-paper .sys").some((el) => el.offsetWidth > paper.clientWidth + 1)) return;
+      if (!tooWide().length) break;
     }
+    // Lines still too wide for a phone get one bar each.
+    const wide = tooWide();
+    if (wide.length) renderSheetWith(rev, 2, new Set(wide.map((el) => Number(el.dataset.first))));
+    $("#wide-hint").classList.toggle("hidden", !tooWide().length);
+    sheetWidth = paper.clientWidth;
   }
+  let sheetWidth = 0, sheetTimer;
+  const tooWide = () => $$("#score-paper .sys").filter((el) => el.offsetWidth > $("#score-paper").clientWidth + 1);
+  // Turning the phone lays the lines out again (the keyboard only changes the height).
+  function layAgain(needed) {
+    if (!state.revision || typing || !needed()) return;
+    renderSheet(state.revision);
+    markSelected();
+  }
+  window.addEventListener("resize", () => {
+    clearTimeout(sheetTimer);
+    sheetTimer = setTimeout(() => layAgain(() => Math.abs($("#score-paper").clientWidth - sheetWidth) >= 2), 200);
+  });
+  // The sheet's letters can arrive after the first lines are measured, and be wider.
+  document.fonts?.addEventListener("loadingdone", () => layAgain(() => tooWide().length > 0));
 
-  function renderSheetWith(rev, perSystem) {
+  // ``split`` holds the first bar of each line to be written one bar to a line.
+  function renderSheetWith(rev, perSystem, split = new Set()) {
     const parts = rev.score?.parts || [];
     const measures = rev.score?.measures || [];
     const results = new Map((rev.conversion?.results || []).map((r) => [r.event_id, r]));
@@ -652,9 +672,14 @@
       <span class="score-head-hint"><span class="material-symbols-outlined icon-xs">edit</span>${credit || about ? "Edit" : "Add composer and description"}</span></button>`;
     html += `<div class="flex items-end justify-between mb-4 text-[15px]"><span class="font-semibold">${esc(rev.doh_label || "")}</span><span class="text-[#555]">${esc(firstTs ? tsText(firstTs) : "")}</span></div>`;
     html += '<div class="flex flex-col gap-5">';
+    const lines = [];
     for (let s = 0; s < bars.length; s += perSystem) {
-      const sys = bars.slice(s, s + perSystem);
-      html += `<div class="sys grid" style="grid-template-columns:auto repeat(${perSystem},minmax(max-content,1fr))">`;
+      const line = bars.slice(s, s + perSystem);
+      if (split.has(s)) line.forEach((bar, i) => lines.push({ first: s + i, sys: [bar], places: 1 }));
+      else lines.push({ first: s, sys: line, places: perSystem });
+    }
+    for (const { first, sys, places } of lines) {
+      html += `<div class="sys grid" data-first="${first}" style="grid-template-columns:auto repeat(${places},minmax(max-content,1fr))">`;
       html += '<div class="pl-2 pr-1.5 pt-6 pb-2 border-r border-[#b9b9b9] text-[12px] font-semibold text-[#666]">'
         + (hasMarks ? '<div class="h-6"></div>' : "")
         + rowLabels.map((label, r) => {
@@ -717,7 +742,7 @@
         });
         html += "</div></div>";
       }
-      for (let k = sys.length; k < perSystem; k++) html += '<div class="bar"></div>';
+      for (let k = sys.length; k < places; k++) html += '<div class="bar"></div>';
       html += "</div>";
     }
     html += "</div>";
@@ -766,14 +791,14 @@
     state.fix = { key: findingKey(f), message: f.plain || f.message, gone: false };
     const ids = findingEvents(f);
     if (ids.length) selectMany(ids, { reveal: true });
-    else { clearSelection(); showTab("edit"); revealTarget(findingTarget(f)); }
+    else { clearSelection(); showTab("edit"); openSheet(); revealTarget(findingTarget(f)); }
     const bar = ids.length && state.events.get(ids[0])?.measure;
     if (bar) revealTarget(bar.measure_id);
     refreshFix();
   }
   function stepFix(dir) {
     const list = fixList();
-    if (!list.length) { toast("No more checks to fix", "success"); state.fix = null; refreshFix(); return; }
+    if (!list.length) { toast("No more checks to fix", "success"); state.fix = null; refreshFix(); if (state.mode === "idle") closeSheet(); return; }
     const at = state.fix ? list.findIndex(({ f }) => findingKey(f) === state.fix.key) : -1;
     const next = at < 0 ? (dir > 0 ? 0 : list.length - 1) : (at + dir + list.length) % list.length;
     startFix(list[next].i);
@@ -797,17 +822,18 @@
   }
   $("#fix-next").addEventListener("click", () => stepFix(1));
   $("#fix-prev").addEventListener("click", () => stepFix(-1));
-  $("#fix-close").addEventListener("click", () => { state.fix = null; refreshFix(); });
+  $("#fix-close").addEventListener("click", () => { state.fix = null; refreshFix(); if (state.mode === "idle") closeSheet(); });
   $("#fix-ack").addEventListener("click", async (e) => {
     const f = (state.revision?.findings || []).find((x) => state.fix && findingKey(x) === state.fix.key);
     if (!f?.ack_key) return;
-    e.currentTarget.disabled = true;
+    const button = e.currentTarget;
+    button.disabled = true;
     try {
       await postJson(`/projects/${pid}/findings/acks`, { keys: [f.ack_key] });
       await loadRevision();
       stepFix(1);
     } catch (err) { toast(err.message, "error"); }
-    finally { e.currentTarget.disabled = false; }
+    finally { button.disabled = false; }
   });
 
   // Open checks per bar, for the dots on the sheet: worst severity and the first check.
@@ -984,6 +1010,21 @@
     sel.value = preselect && seen.has(preselect) ? preselect : "0";
   }
 
+  // On a phone or tablet the editor slides up over the bottom of the screen, so
+  // the note being changed stays in view (ui.css, "is-editing").
+  function openSheet() {
+    document.body.classList.add("is-editing");
+    if (window.innerWidth >= 1024) return;
+    requestAnimationFrame(() => {
+      $("#score-paper .ev.is-selected, #score-paper .beat.is-picked")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    });
+  }
+  function closeSheet() {
+    if (!document.body.classList.contains("is-editing")) return;
+    document.body.classList.remove("is-editing");
+    if (window.innerWidth < 1024) showTab("checks");
+  }
+
   // Highlight what is selected: one note, or several.
   const selectedIds = () => (state.multi.size ? [...state.multi] : state.selected ? [state.selected] : []);
   function markSelected() {
@@ -1014,7 +1055,7 @@
     $("#multi-where").textContent = `${barText} · ${voices.join(", ")}`;
     showForm("multi");
     markSelected();
-    if (switchTab) showTab("edit");
+    if (switchTab) { showTab("edit"); openSheet(); }
     if (reveal) {
       const cell = $(`#score-paper .ev[data-event="${CSS.escape(found[0])}"]`);
       if (cell) cell.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -1085,11 +1126,10 @@
     fillOnsets(tsText(state.tsOf.get(m.measure_id)), onsetRel);
     state.baseline = { event_id: eventId, kind: e.kind, duration: e.duration, onset_rel: onsetRel, step: shown.step, alter: Number(shown.alter || 0), octave: Number(shown.octave), words: $("#edit-words").value };
     markSelected();
-    if (switchTab) showTab("edit");
+    if (switchTab) { showTab("edit"); openSheet(); }
     if (reveal) {
       const cell = $(`#score-paper .ev[data-event="${CSS.escape(eventId)}"]`);
       if (cell) cell.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
-      if (switchTab && window.innerWidth < 1024) $("#side-panel").scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
 
@@ -1153,7 +1193,7 @@
     setKind("note");
     markSelected();
     showTab("edit");
-    if (window.innerWidth < 1024) $("#side-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    openSheet();
   }
   // A new note starts as the voice's note before it.
   function startFrom(measure, onset) {
@@ -1166,6 +1206,7 @@
     state.mode = "idle"; state.near = null; state.selected = null; state.addMeasure = null; state.baseline = null; state.multi = new Set();
     showForm("empty");
     markSelected();
+    closeSheet();
   }
   $("#edit-close").addEventListener("click", clearSelection);
 

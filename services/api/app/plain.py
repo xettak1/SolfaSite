@@ -33,6 +33,7 @@ JOB_MESSAGES: dict[str, str] = {
     ),
     "E_OMR_UNAVAILABLE": "Staff sheets can't be read at the moment. Please try again later.",
     "E_INPUT_UNSUPPORTED": "This file couldn't be read as a score. Check that it opens on your computer and retry.",
+    "E_INTERRUPTED": "The conversion stopped before it finished. Your file is safe. Please try again.",
     "E_QUEUE_UNAVAILABLE": "Conversions can't be started at the moment. Please try again in a few minutes.",
 }
 _JOB_OTHER = "Something went wrong on our side and the score wasn't converted. Please try again."

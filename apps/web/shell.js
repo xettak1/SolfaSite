@@ -115,6 +115,18 @@ function buildShell(activeId) {
 }
 
 // A button that opens/closes a dropdown; closes on outside click or Escape.
+// A menu opens under its button; on a phone that can reach past the screen's edge.
+function keepOnScreen(menu) {
+  menu.style.transform = menu.style.maxHeight = menu.style.overflowY = "";
+  const width = document.documentElement.clientWidth, box = menu.getBoundingClientRect();
+  const shift = box.left < 8 ? 8 - box.left : Math.min(0, width - 8 - box.right);
+  if (shift) menu.style.transform = `translateX(${shift}px)`;
+  if (width < 640 && box.bottom > window.innerHeight - 8) {
+    menu.style.maxHeight = `${Math.max(220, window.innerHeight - 8 - box.top)}px`;
+    menu.style.overflowY = "auto";
+  }
+}
+
 function bindMenu(button, menu) {
   if (!button || !menu) return;
   const close = () => { menu.classList.add("hidden"); button.setAttribute("aria-expanded", "false"); };
@@ -123,6 +135,7 @@ function bindMenu(button, menu) {
     const open = menu.classList.contains("hidden");
     $$(".menu").forEach((m) => m.classList.add("hidden"));
     menu.classList.toggle("hidden", !open);
+    if (open) keepOnScreen(menu);
     button.setAttribute("aria-expanded", String(open));
   });
   menu.addEventListener("click", (e) => { if (e.target.closest(".menu-item")) close(); });

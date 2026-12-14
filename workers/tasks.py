@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any, Literal, cast
 
 from celery import Task
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import SQLAlchemyError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "api"))
 
@@ -16,26 +18,75 @@ from app.attempts import forget_old_attempts
 from app.auth import end_dead_sessions
 from app.config import settings
 from app.db import SessionLocal
+from app.jobs import kept_alive
 from app.models import Job, PasswordReset, Revision, Upload
 from app.queue import celery_app
 from app.storage import storage
 from music_engine.exceptions import MusicEngineError
 
+logger = logging.getLogger("solfasite.tasks")
 
-@celery_app.task(bind=True, name="solfasite.process_musicxml", max_retries=3, default_retry_delay=10)
+# Seconds before each new try: together more than a database takes to restart,
+# each less than the silence after which a job counts as stopped (``app.jobs``).
+RETRY_WAITS = (10, 45, 120)
+
+
+def _set_state(job_id: str, status: str, stage: str, error_code: str) -> bool:
+    """Write how a try ended; ``False`` when the database can't be reached."""
+    try:
+        with SessionLocal() as db:
+            job = db.get(Job, job_id)
+            if job is not None:
+                job.status, job.stage, job.error_code = status, stage, error_code
+                db.commit()
+        return True
+    except SQLAlchemyError as exc:
+        logger.warning("job %s could not be marked as %s: %s", job_id, status, type(exc).__name__)
+        return False
+
+
+@celery_app.task(bind=True, name="solfasite.process_musicxml", max_retries=len(RETRY_WAITS))
 def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) -> dict[str, str | int]:
+    """Convert an upload. However a try ends, the job says so or is tried again."""
+    try:
+        with kept_alive(job_id):
+            return _convert(job_id, options, redelivered=bool((self.request.delivery_info or {}).get("redelivered")))
+    except Exception as exc:
+        last = self.request.retries >= len(RETRY_WAITS)
+        if isinstance(exc, MusicEngineError):
+            # The file itself is the trouble, so another try would end the same way.
+            if _set_state(job_id, "failed", "processing", "E_INPUT_UNSUPPORTED"):
+                return {"status": "failed"}
+        elif last:
+            _set_state(job_id, "failed", "processing", "E_PROCESSING_FAILED")
+        else:
+            _set_state(job_id, "queued", "retry", "E_RETRYING")
+        if last:
+            raise
+        raise self.retry(exc=exc, countdown=RETRY_WAITS[self.request.retries]) from exc
+
+
+def _convert(job_id: str, options: dict[str, str | None], *, redelivered: bool) -> dict[str, str | int]:
     db = SessionLocal()
     try:
         job = db.get(Job, job_id)
         if job is None:
             return {"status": "missing"}
+        if job.status in ("succeeded", "failed"):
+            # An old copy of the message: the job was finished, or given up, meanwhile.
+            return {"status": job.status}
+        if redelivered and job.error_code == "E_INTERRUPTED":
+            # The worker died on this job twice; a third try would take it down again.
+            job.status, job.stage = "failed", "processing"
+            db.commit()
+            return {"status": job.status}
         upload = db.get(Upload, job.upload_id)
         if upload is None:
             job.status, job.stage, job.error_code = "failed", "load", "E_UPLOAD_MISSING"
             db.commit()
             return {"status": job.status}
         job.status, job.stage, job.progress = "running", "load", 5
-        job.error_code, job.error_detail = None, None
+        job.error_code, job.error_detail = "E_INTERRUPTED" if redelivered else None, None
         db.commit()
         raw = storage.get(upload.storage_key)
 
@@ -208,28 +259,9 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
                 findings_json=findings_json,
             )
             db.add(revision)
-        job.status, job.stage, job.progress = "succeeded", "complete", 100
+        job.status, job.stage, job.progress, job.error_code = "succeeded", "complete", 100, None
         db.commit()
         return {"status": job.status, "revision": existing.number if existing else number}
-    except MusicEngineError:
-        db.rollback()
-        job = db.get(Job, job_id)
-        if job is not None:
-            job.status, job.stage, job.error_code = "failed", "processing", "E_INPUT_UNSUPPORTED"
-            db.commit()
-        return {"status": "failed"}
-    except Exception as exc:
-        db.rollback()
-        job = db.get(Job, job_id)
-        if job is not None:
-            if self.request.retries >= self.max_retries:
-                job.status, job.stage, job.error_code = "failed", "processing", "E_PROCESSING_FAILED"
-            else:
-                job.status, job.stage, job.error_code = "queued", "retry", "E_RETRYING"
-            db.commit()
-        if self.request.retries >= self.max_retries:
-            raise
-        raise self.retry(exc=exc) from exc
     finally:
         db.close()
 
