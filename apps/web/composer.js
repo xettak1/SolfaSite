@@ -1,0 +1,620 @@
+// The song composer. The grid holds exactly what was typed (one text per
+// pulse); the API makes the score, the staff and the list of unreadable cells
+// from it at every save. Nothing here works out pitches.
+(function () {
+  if (!requireAuth()) return;
+  buildShell("composer");
+
+  const DOHS = ["C", "Db", "D", "Eb", "E", "F", "F#", "Gb", "G", "Ab", "A", "Bb", "B"];
+  const TIMES = ["4/4", "3/4", "2/4", "6/8", "9/8", "12/8", "2/2", "3/2", "3/8", "5/4", "6/4"];
+  const ORDER = ["S", "A", "T", "B"];
+  const NAMES = { S: "Soprano", A: "Alto", T: "Tenor", B: "Bass" };
+  const CHROMATIC = new Set(["de", "re", "fe", "se", "le", "ra", "ma", "ba", "lo", "ta"]);
+  const MAX_BARS = 300;
+  const options = (values) => values.map((v) => `<option>${v}</option>`).join("");
+  const dohOptions = DOHS.map((d) => `<option value="${d}">${d.replace("b", "♭").replace("#", "♯")}</option>`).join("");
+  const pickupOptions = (beats) => Array.from({ length: beats }, (_, n) => `<option value="${n}">${n || "None"}</option>`).join("");
+  const emptyBar = () => ({ cells: {}, words: [], repeat_start: false, repeat_end: false, ending: null });
+
+  const projectId = new URLSearchParams(location.search).get("project");
+  if (projectId) openSong(); else startForm();
+
+  // --- A new song ---------------------------------------------------------------
+  function startForm() {
+    $("#start").classList.remove("hidden");
+    $("#new-doh").innerHTML = dohOptions;
+    $("#new-time").innerHTML = options(TIMES);
+    const fill = () => { $("#new-pickup").innerHTML = pickupOptions(Number($("#new-time").value.split("/")[0])); };
+    $("#new-time").addEventListener("change", fill);
+    fill();
+    $("#new-title").focus();
+    $("#start-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const [beats, beat_type] = $("#new-time").value.split("/").map(Number);
+      const pickup = Number($("#new-pickup").value);
+      const count = Math.max(1, Math.min(64, Number($("#new-bars").value) || 8)) + (pickup ? 1 : 0);
+      $("#start-btn").disabled = true;
+      try {
+        const made = await postJson("/compositions", {
+          title: $("#new-title").value,
+          song: {
+            doh: $("#new-doh").value, beats, beat_type, pickup, tempo: 90,
+            voices: [...$("#new-voices").value], bars: Array.from({ length: count }, emptyBar),
+          },
+        });
+        location.replace(`/composer.html?project=${encodeURIComponent(made.id)}`);
+      } catch (err) { toast(err.message, "error"); $("#start-btn").disabled = false; }
+    });
+  }
+
+  // --- A sheet that could not be read, shown beside the grid to type it from ------
+  function showPictures(files) {
+    const pages = (files || []).flatMap((f) => Array.from({ length: f.pages }, (_, i) => ({ id: f.upload_id, page: i + 1 })));
+    if (!pages.length) return;
+    $("#picture").classList.remove("hidden");
+    $("#grid-area").classList.add("with-picture");
+    const img = $("#picture-view img"), urls = new Map();
+    let now = 0, zoom = 100;
+    const show = async (n) => {
+      now = Math.max(0, Math.min(pages.length - 1, n));
+      const wanted = now, { id, page } = pages[now];
+      $("#picture-label").textContent = pages.length > 1 ? `Your sheet, page ${now + 1} of ${pages.length}` : "Your sheet";
+      $("#picture-prev").disabled = now === 0;
+      $("#picture-next").disabled = now === pages.length - 1;
+      try {
+        if (!urls.has(now)) urls.set(now, URL.createObjectURL(await (await send(`/projects/${encodeURIComponent(projectId)}/uploads/${encodeURIComponent(id)}/preview?page=${page}`)).blob()));
+        if (wanted === now) { img.src = urls.get(now); $("#picture-view").scrollTop = 0; }
+      } catch (err) { $("#picture-label").textContent = err.message; }
+    };
+    const size = (by) => { zoom = Math.max(50, Math.min(300, zoom + by)); img.style.width = `${zoom}%`; };
+    $("#picture-prev").addEventListener("click", () => show(now - 1));
+    $("#picture-next").addEventListener("click", () => show(now + 1));
+    $("#picture-out").addEventListener("click", () => size(-25));
+    $("#picture-in").addEventListener("click", () => size(25));
+    show(0);
+  }
+
+  // --- An open song ---------------------------------------------------------------
+  async function openSong() {
+    const path = `/compositions/${encodeURIComponent(projectId)}`;
+    const backupKey = `solfasite-song-${projectId}`;
+    let song, title, version, score, problems, pictures, shared;
+    try {
+      const got = await request(path);
+      ({ song, title, version, score, problems, pictures, shared_id: shared } = got);
+      $("#staff").innerHTML = got.staff_svg;
+    } catch (err) {
+      document.body.insertAdjacentHTML("beforeend", `<main class="max-w-[620px] mx-auto px-4 py-16 text-center"><h1 class="text-[20px] font-semibold">This song can't be opened</h1><p class="text-muted mt-2">${esc(err.message)}</p><a class="btn btn-primary mt-5" href="/library.html">Back to your scores</a></main>`);
+      return;
+    }
+    $("#editor").classList.remove("hidden");
+    showPictures(pictures);
+
+    const at = { bar: 0, voice: ORDER.find((v) => song.voices.includes(v)), pulse: 0 };  // where the writer is
+    const undo = [], redo = [];
+    let lastKey = null, dirty = false, saving = null, timer = 0, columns = 4;
+    let quarter = false;  // the last "," typed began a quarter step, not a low note
+
+    const voices = () => ORDER.filter((v) => song.voices.includes(v));
+    const pulses = (bar) => (bar === 0 && song.pickup ? song.pickup : song.beats);
+    const verses = () => Math.max(1, ...song.bars.map((b) => b.words.length));
+    const compound = () => song.beats >= 6 && song.beats % 3 === 0;
+    const barName = (bar) => (song.pickup ? (bar === 0 ? "Pickup" : bar) : bar + 1);
+    const cellText = (bar, voice, pulse) => song.bars[bar].cells[voice]?.[pulse] || "";
+    const inputAt = (bar, voice, pulse) => $(`.cell input[data-bar="${bar}"][data-voice="${voice}"][data-pulse="${pulse}"]`);
+
+    // --- A copy in the browser until the server has the song ------------------------
+    const keepCopy = () => { try { localStorage.setItem(backupKey, JSON.stringify({ version, song, title })); } catch {} };
+    const dropCopy = () => { try { localStorage.removeItem(backupKey); } catch {} };
+    try {
+      const left = JSON.parse(localStorage.getItem(backupKey) || "null");
+      if (left && left.version === version && JSON.stringify([left.title, left.song]) !== JSON.stringify([title, song])) {
+        song = left.song; title = left.title; dirty = true;
+        toast("Brought back changes that had not been saved", "success");
+      } else dropCopy();
+    } catch { dropCopy(); }
+
+    // --- Changing the song ------------------------------------------------------
+    // Typing in one cell is one step to undo; ``key`` names the step.
+    function change(key, edit, redraw = false) {
+      if (key === null || key !== lastKey) { undo.push(JSON.stringify(song)); if (undo.length > 300) undo.shift(); }
+      lastKey = key;
+      redo.length = 0;
+      edit();
+      touched();
+      if (redraw) render();
+    }
+    function touched() {
+      dirty = true;
+      keepCopy();
+      showState("Saving…");
+      showHistory();
+      saveSoon(500);
+    }
+    function showHistory() { $("#undo").disabled = !undo.length; $("#redo").disabled = !redo.length; }
+    function step(from, to) {
+      if (!from.length) return;
+      to.push(JSON.stringify(song));
+      song = JSON.parse(from.pop());
+      lastKey = null;
+      touched();
+      settings();
+      goTo(at.bar, at.voice, at.pulse);
+    }
+    // Redraw and stand at a place that still exists.
+    function goTo(bar, voice, pulse) {
+      at.bar = Math.max(0, Math.min(bar, song.bars.length - 1));
+      at.voice = song.voices.includes(voice) ? voice : voices()[0];
+      at.pulse = Math.max(0, Math.min(pulse, pulses(at.bar) - 1));
+      render();
+      focusCell(at.bar, at.voice, at.pulse);
+    }
+    function setCell(bar, voice, pulse, text) {
+      const cells = song.bars[bar].cells[voice] || (song.bars[bar].cells[voice] = []);
+      while (cells.length <= pulse) cells.push("");
+      cells[pulse] = text.slice(0, 24);
+    }
+    const full = () => {
+      if (song.bars.length < MAX_BARS) return false;
+      toast(`A song can have ${MAX_BARS} bars`, "error");
+      return true;
+    };
+
+    // --- Saving -------------------------------------------------------------------
+    function showState(text) { $("#save-state").textContent = text; }
+    function saveSoon(wait) { clearTimeout(timer); timer = setTimeout(save, wait); }
+    // Saves what is on the page now; one request at a time.
+    async function save() {
+      clearTimeout(timer);
+      while (saving) await saving;
+      if (!dirty) return;
+      dirty = false;
+      saving = send();
+      await saving;
+      saving = null;
+    }
+    async function send() {
+      try {
+        const res = await fetch(`${api}${path}`, {
+          method: "PUT", headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ title: title.trim() || "Untitled song", version, song }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok) {
+          ({ version, score, problems } = body);
+          $("#staff").innerHTML = body.staff_svg;
+          if (dirty) keepCopy(); else { dropCopy(); showState("Saved"); }
+          showProblems();
+          showActive();
+          return;
+        }
+        dirty = true;
+        if (res.status === 401) { leaveSession("expired"); return; }
+        if (res.status === 409) { await settle(); return; }
+        showState("Not saved");
+        if (res.status < 500) { toast(body.error?.message || "This song could not be saved", "error"); return; }
+      } catch { dirty = true; }
+      showState("Not saved, retrying…");
+      saveSoon(5000);
+    }
+    async function settle() {
+      showState("Not saved");
+      const mine = await confirmDialog({
+        title: "This song was changed somewhere else",
+        message: "It was saved from another tab or device. Keep what is on this page and replace the other, or cancel to open the other one.",
+        confirmLabel: "Keep this page",
+      });
+      if (!mine) { dirty = false; dropCopy(); location.reload(); return; }
+      version = (await request(path)).version;
+      saveSoon(0);
+    }
+    window.addEventListener("beforeunload", (e) => { if (dirty && getToken()) e.preventDefault(); });
+
+    // --- Drawing the grid -----------------------------------------------------------
+    function separator(bar, pulse) {
+      if (pulse === 0) return "";
+      const place = pulse + (bar === 0 && song.pickup ? song.beats - song.pickup : 0);
+      if (compound()) return place % 3 === 0 ? "/" : ":";
+      return song.beats === 4 && place === 2 ? "|" : ":";
+    }
+    const widths = (bar) => Array.from({ length: pulses(bar) }, (_, p) =>
+      `minmax(0, ${Math.max(3, ...voices().map((v) => cellText(bar, v, p).length + 1)) + 1}fr)`).join(" ");
+    // Voices and verses from top to bottom; words stand between alto and tenor.
+    function rowPlan() {
+      const words = Array.from({ length: verses() }, (_, n) => n);
+      const high = voices().filter((v) => v === "S" || v === "A"), low = voices().filter((v) => v === "T" || v === "B");
+      return high.length ? [...high, ...words, ...low] : [...low, ...words];
+    }
+    const rowSizes = (plan) => `grid-template-rows:22px repeat(${plan.length},26px)`;
+    function barHtml(index, plan) {
+      const bar = song.bars[index], count = pulses(index), name = barName(index);
+      const rows = plan.map((row, r) => {
+        if (typeof row === "number") {
+          const text = bar.words[row] || "";
+          return `<input class="words" style="grid-row:${r + 2}" data-bar="${index}" data-verse="${row}" value="${esc(text)}" maxlength="300" spellcheck="false" autocomplete="off" aria-label="Words, verse ${row + 1}, bar ${name}"${index === 0 && !text ? ` placeholder="Words${row ? `, verse ${row + 1}` : ": A-men"}"` : ""}/>`;
+        }
+        return Array.from({ length: count }, (_, p) =>
+          `<label class="cell" style="grid-row:${r + 2};grid-column:${p + 1}"><i aria-hidden="true">${separator(index, p)}</i><input data-bar="${index}" data-voice="${row}" data-pulse="${p}" value="${esc(cellText(index, row, p))}" maxlength="24" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="${NAMES[row]}, bar ${name}, pulse ${p + 1}"/></label>`).join("");
+      }).join("");
+      const ending = bar.ending ? `<span class="ending">${["", "1st", "2nd", "3rd", "4th"][bar.ending]} time</span>` : "";
+      return `<div class="cbar${bar.repeat_start ? " repeat-start" : ""}${bar.repeat_end ? " repeat-end" : ""}" data-bar="${index}" style="grid-template-columns:${widths(index)};${rowSizes(plan)};flex-grow:${count}"><div class="cbar-head" style="grid-row:1;grid-column:1/-1"><button type="button" class="bar-no" data-bar="${index}" aria-haspopup="menu" aria-label="Bar ${name} options" title="Bar options">${name}</button>${ending}</div>${rows}</div>`;
+    }
+    const fitColumns = () => Math.max(1, Math.min(6, Math.floor(($("#grid").clientWidth - 24) / Math.max(song.beats * 58, 150))));
+    function render() {
+      columns = fitColumns();
+      const plan = rowPlan(), lines = [];
+      const gutter = `<div class="gutter" style="${rowSizes(plan)}" aria-hidden="true"><span></span>${plan.map((row) => `<span>${typeof row === "number" ? "" : row}</span>`).join("")}</div>`;
+      for (let first = 0; first < song.bars.length; first += columns) {
+        const last = Math.min(first + columns, song.bars.length);
+        let bars = "";
+        for (let n = first; n < last; n++) bars += barHtml(n, plan);
+        // The bars of a short last line keep the usual size.
+        const spare = columns - (last - first);
+        lines.push(`<div class="line">${gutter}${bars}${spare ? `<div style="flex:${spare * song.beats} 1 0"></div>` : ""}</div>`);
+      }
+      $("#grid").innerHTML = lines.join("");
+      showProblems();
+      showActive();
+    }
+
+    // --- Where the writer is ------------------------------------------------------------
+    function focusCell(bar, voice, pulse) {
+      const input = inputAt(bar, voice, pulse);
+      if (!input) return;
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(input.value.length, input.value.length);
+      const box = input.getBoundingClientRect();  // the dock covers the bottom of the window
+      const floor = window.innerHeight - $("#dock").offsetHeight - 90;
+      if (box.bottom > floor) window.scrollBy({ top: box.bottom - floor });
+      else if (box.top < 110) window.scrollBy({ top: box.top - 110 });
+    }
+    // One pulse on or back, over barlines; ``grow`` adds a bar after the last one.
+    function move(by, grow = false) {
+      let { bar, pulse } = at;
+      pulse += by;
+      if (pulse < 0) {
+        if (bar === 0) return false;
+        bar -= 1; pulse = pulses(bar) - 1;
+      } else if (pulse >= pulses(bar)) {
+        if (bar + 1 >= song.bars.length) {
+          if (!grow || full()) return false;
+          change(null, () => song.bars.push(emptyBar()), true);
+        }
+        bar += 1; pulse = 0;
+      }
+      focusCell(bar, at.voice, pulse);
+      return true;
+    }
+    function showActive() {
+      $$(".is-active").forEach((el) => el.classList.remove("is-active"));
+      $(`.cbar[data-bar="${at.bar}"]`)?.classList.add("is-active");
+      const area = $(`#staff .bar-area[data-bar="${at.bar}"]`);
+      area?.classList.add("is-active");
+      $("[data-bar-name]").textContent = barName(at.bar);
+      if (area && !ScorePlayer.isPlaying()) showInStaff(area);
+      const here = problems.find((p) => p.bar === at.bar && p.voice === at.voice && p.pulse === at.pulse)
+        || problems.find((p) => p.bar === at.bar) || problems[0];
+      $("#problem").textContent = here ? `Bar ${barName(here.bar)}${here.voice ? `, ${NAMES[here.voice].toLowerCase()}` : ""}: ${here.message}` : "";
+    }
+    function showInStaff(area) {
+      const view = $("#staff"), box = area.getBoundingClientRect(), seen = view.getBoundingClientRect();
+      if (box.top < seen.top || box.bottom > seen.bottom) view.scrollTop += box.top - seen.top - 4;
+    }
+    function showProblems() {
+      $$("#grid .is-wrong").forEach((el) => { el.classList.remove("is-wrong"); el.removeAttribute("title"); el.removeAttribute("aria-invalid"); });
+      for (const p of problems) {
+        const el = p.verse ? $(`.words[data-bar="${p.bar}"][data-verse="${p.verse - 1}"]`) : inputAt(p.bar, p.voice, p.pulse);
+        if (!el) continue;
+        el.classList.add("is-wrong");
+        el.title = p.message;
+        el.setAttribute("aria-invalid", "true");
+      }
+    }
+
+    // --- Typing -------------------------------------------------------------------------
+    function write(text) {
+      const { bar, voice, pulse } = at;
+      change(`cell-${bar}-${voice}-${pulse}`, () => setCell(bar, voice, pulse, text));
+      const input = inputAt(bar, voice, pulse);
+      if (input.value !== text) input.value = text;
+      $(`.cbar[data-bar="${bar}"]`).style.gridTemplateColumns = widths(bar);
+    }
+    // A character typed at the end of a cell, as a writer means it: a new note
+    // after a whole one belongs to the next pulse. False: nothing special.
+    function typed(char) {
+      const text = cellText(at.bar, at.voice, at.pulse);
+      const waiting = text === "" || text.endsWith(".") || text.endsWith(".,") || (quarter && text.endsWith(","));
+      if (" :|/".includes(char)) { move(1, true); return true; }
+      if (char === ";") { if (text) { write(`${text},`); quarter = true; } return true; }
+      if (char === "-") {
+        if (waiting) write(`${text}-`);
+        else if (move(1, true)) write("-");
+        return true;
+      }
+      const letter = char.toLowerCase();
+      if (!/[a-z]/.test(letter)) return false;
+      const before = text.match(/[a-z]+$/)?.[0] || "";
+      if (waiting || CHROMATIC.has(before + letter) || !"drmfsltb".includes(letter)) write(text + letter);
+      else if (move(1, true)) write(letter);
+      return true;
+    }
+
+    const grid = $("#grid");
+    grid.addEventListener("focusin", (e) => {
+      const { bar, voice, pulse } = e.target.dataset;
+      if (bar === undefined || e.target.tagName !== "INPUT") return;
+      if (Number(bar) !== at.bar || (voice && (voice !== at.voice || Number(pulse) !== at.pulse))) { lastKey = null; quarter = false; }
+      at.bar = Number(bar);
+      if (voice) { at.voice = voice; at.pulse = Number(pulse); }
+      showActive();
+    });
+    grid.addEventListener("beforeinput", (e) => {
+      const el = e.target;
+      if (!el.dataset.voice || e.inputType !== "insertText" || e.data?.length !== 1 || e.isComposing) return;
+      const atEnd = el.selectionStart === el.value.length;
+      if ((" :|/".includes(e.data) || atEnd) && typed(e.data)) e.preventDefault();
+    });
+    grid.addEventListener("input", (e) => {
+      const el = e.target;
+      if (el.dataset.voice) {
+        const caret = el.selectionStart;
+        write(el.value.toLowerCase());
+        el.setSelectionRange(caret, caret);
+        return;
+      }
+      const bar = Number(el.dataset.bar), verse = Number(el.dataset.verse);
+      change(`words-${bar}-${verse}`, () => {
+        const words = song.bars[bar].words;
+        while (words.length <= verse) words.push("");
+        words[verse] = el.value;
+      });
+    });
+    grid.addEventListener("keydown", (e) => {
+      const el = e.target;
+      if (e.ctrlKey || e.metaKey || e.altKey || el.tagName !== "INPUT") return;
+      const go = (fn) => { e.preventDefault(); fn(); };
+      if (el.dataset.verse !== undefined) {
+        if (e.key !== "Enter") return;
+        go(() => $(`.words[data-bar="${at.bar + (e.shiftKey ? -1 : 1)}"][data-verse="${el.dataset.verse}"]`)?.focus());
+        return;
+      }
+      const start = el.selectionStart === 0 && el.selectionEnd === 0, end = el.selectionStart === el.value.length;
+      if (e.key === "Tab") { if (move(e.shiftKey ? -1 : 1)) e.preventDefault(); }
+      else if (e.key === "ArrowLeft" && start) go(() => move(-1));
+      else if (e.key === "ArrowRight" && end) go(() => move(1));
+      else if (e.key === "Backspace" && el.value === "") go(() => move(-1));
+      else if (e.key === "ArrowUp" || e.key === "ArrowDown") go(() => {
+        const next = voices()[voices().indexOf(at.voice) + (e.key === "ArrowUp" ? -1 : 1)];
+        if (next) focusCell(at.bar, next, at.pulse);
+      });
+      else if (e.key === "Enter") go(() => {
+        if (e.shiftKey) { if (at.bar) focusCell(at.bar - 1, at.voice, 0); return; }
+        if (at.bar + 1 >= song.bars.length) { if (full()) return; change(null, () => song.bars.push(emptyBar()), true); }
+        focusCell(at.bar + 1, at.voice, 0);
+      });
+    });
+    // Pasted sol-fa ("d :r :m | f :-") is laid out over the pulses from here on.
+    grid.addEventListener("paste", (e) => {
+      if (!e.target.dataset.voice) return;
+      const text = (e.clipboardData?.getData("text") || "").replace(/^\s*[SATB]\s*:/, "").toLowerCase();
+      if (!/[:|/\n]/.test(text)) return;
+      e.preventDefault();
+      const parts = text.replace(/^[\s|]+|[\s|]+$/g, "").split(/\s*(?:\|+|:|\/|\n)\s*/);
+      let { bar, pulse } = at;
+      change(null, () => {
+        for (const part of parts) {
+          if (pulse >= pulses(bar)) { bar += 1; pulse = 0; }
+          if (bar >= song.bars.length) { if (full()) { bar -= 1; break; } song.bars.push(emptyBar()); }
+          setCell(bar, at.voice, pulse++, part);
+        }
+      });
+      goTo(bar, at.voice, pulse - 1);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.id === "title") return;
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) { e.preventDefault(); step(undo, redo); }
+      else if (key === "y" || key === "z") { e.preventDefault(); step(redo, undo); }
+      else if (key === "s") { e.preventDefault(); save(); }
+    });
+
+    // Keys on the screen, for touch and for finding the signs.
+    const signs = [["'", "High", "An octave up (')"], [",", "Low", "An octave down (,)"], ["-", "Hold", "Hold the note for a pulse (-)"],
+      [" ", "Next", "Next pulse; a pulse left empty is a rest (space)"], [".", "½", "Split the pulse in halves (.)"], [";", "¼", "Split off a quarter (;)"]];
+    $("#keys").innerHTML = [..."drmfslt"].map((n) => `<button type="button" class="key" data-type="${n}">${n}</button>`).join("")
+      + signs.map(([c, label, tip]) => `<button type="button" class="key key-word" data-type="${c}" title="${tip}">${label}</button>`).join("");
+    $("#keys").addEventListener("pointerdown", (e) => e.preventDefault());  // the cell keeps the caret
+    $("#keys").addEventListener("click", (e) => {
+      const char = e.target.closest("[data-type]")?.dataset.type;
+      if (!char) return;
+      if (!document.activeElement?.dataset?.voice) focusCell(at.bar, at.voice, at.pulse);
+      if (!typed(char)) write(cellText(at.bar, at.voice, at.pulse) + char);
+    });
+    $("#undo").addEventListener("click", () => step(undo, redo));
+    $("#redo").addEventListener("click", () => step(redo, undo));
+
+    // --- Bars -----------------------------------------------------------------------------
+    const menu = $("#bar-menu");
+    let menuBar = 0;
+    const closeMenu = () => menu.classList.add("hidden");
+    grid.addEventListener("click", (e) => {
+      const button = e.target.closest(".bar-no");
+      if (!button) return;
+      e.stopPropagation();
+      menuBar = Number(button.dataset.bar);
+      const bar = song.bars[menuBar];
+      const item = (act, label, icon) => `<button class="menu-item" type="button" role="menuitem" data-act="${act}"><span class="material-symbols-outlined">${icon}</span>${label}</button>`;
+      const ticked = (act, label, on) => `<button class="menu-item" type="button" role="menuitemcheckbox" aria-checked="${on}" data-act="${act}"><span class="material-symbols-outlined"${on ? "" : ' style="visibility:hidden"'}>check</span>${label}</button>`;
+      menu.innerHTML = item("before", "Add a bar before", "add") + item("after", "Add a bar after", "add")
+        + item("copy", "Copy this bar after it", "content_copy") + item("clear", "Empty this bar", "backspace")
+        + (song.bars.length > 1 ? item("delete", "Delete this bar", "delete") : "") + '<div class="menu-sep"></div>'
+        + ticked("start", "Repeat starts here", bar.repeat_start) + ticked("end", "Repeat ends here", bar.repeat_end)
+        + ticked("first", "1st time bar", bar.ending === 1) + ticked("second", "2nd time bar", bar.ending === 2);
+      const box = button.getBoundingClientRect();
+      menu.classList.remove("hidden");
+      menu.style.position = "fixed";
+      menu.style.left = `${Math.min(box.left, window.innerWidth - 240)}px`;
+      menu.style.top = `${Math.max(8, Math.min(box.bottom + 4, window.innerHeight - menu.offsetHeight - 8))}px`;
+      menu.querySelector("button").focus({ preventScroll: true });
+    });
+    document.addEventListener("click", closeMenu);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+    window.addEventListener("scroll", closeMenu, { passive: true });
+    menu.addEventListener("click", (e) => {
+      const act = e.target.closest("[data-act]")?.dataset.act, n = menuBar;
+      if (!act || (["before", "after", "copy"].includes(act) && full())) return;
+      change(null, () => {
+        const bars = song.bars, bar = bars[n];
+        if (act === "before") bars.splice(n, 0, emptyBar());
+        else if (act === "after") bars.splice(n + 1, 0, emptyBar());
+        else if (act === "copy") bars.splice(n + 1, 0, { ...emptyBar(), cells: structuredClone(bar.cells), words: [...bar.words] });
+        else if (act === "clear") { bar.cells = {}; bar.words = bar.words.map(() => ""); }
+        else if (act === "delete") bars.splice(n, 1);
+        else if (act === "start") bar.repeat_start = !bar.repeat_start;
+        else if (act === "end") bar.repeat_end = !bar.repeat_end;
+        else if (act === "first") bar.ending = bar.ending === 1 ? null : 1;
+        else if (act === "second") bar.ending = bar.ending === 2 ? null : 2;
+      });
+      goTo(act === "after" || act === "copy" ? n + 1 : n, at.voice, 0);
+    });
+    $("#add-bar").addEventListener("click", () => {
+      if (full()) return;
+      change(null, () => song.bars.push(emptyBar()));
+      goTo(song.bars.length - 1, at.voice, 0);
+    });
+    $("#add-verse").addEventListener("click", () => {
+      const next = verses();
+      if (next >= 8) { toast("A song can have 8 verses", "error"); return; }
+      change(null, () => { while (song.bars[0].words.length <= next) song.bars[0].words.push(""); }, true);
+      $(`.words[data-bar="0"][data-verse="${next}"]`)?.focus();
+    });
+
+    // --- Settings ----------------------------------------------------------------------------
+    $("#doh").innerHTML = dohOptions;
+    function settings() {
+      const time = `${song.beats}/${song.beat_type}`, heard = $("#listen").value;
+      document.title = `${title || "Untitled song"} · SolfaSite`;
+      $("#title").value = title;
+      $("#doh").value = song.doh;
+      $("#time").innerHTML = options(TIMES.includes(time) ? TIMES : [time, ...TIMES]);
+      $("#time").value = time;
+      $("#pickup").innerHTML = pickupOptions(song.beats);
+      $("#pickup").value = String(song.pickup);
+      $("#tempo").value = song.tempo;
+      $("#voices").innerHTML = ORDER.map((v) => `<button type="button" data-voice="${v}" aria-pressed="${song.voices.includes(v)}" aria-label="${NAMES[v]}" title="${NAMES[v]}">${v}</button>`).join("");
+      $("#listen").innerHTML = `<option value="">All voices</option>${voices().map((v) => `<option value="${v}">${NAMES[v]}</option>`).join("")}`;
+      $("#listen").value = voices().includes(heard) ? heard : "";
+      showHistory();
+    }
+    $("#title").addEventListener("input", (e) => { title = e.target.value; document.title = `${title || "Untitled song"} · SolfaSite`; touched(); });
+    $("#doh").addEventListener("change", (e) => change(null, () => { song.doh = e.target.value; }));
+    $("#time").addEventListener("change", (e) => {
+      change(null, () => {
+        [song.beats, song.beat_type] = e.target.value.split("/").map(Number);
+        song.pickup = Math.min(song.pickup, song.beats - 1);
+      });
+      settings();
+      at.pulse = 0;
+      render();
+    });
+    $("#pickup").addEventListener("change", (e) => { at.pulse = 0; change(null, () => { song.pickup = Number(e.target.value); }, true); });
+    $("#tempo").addEventListener("change", (e) => {
+      const value = Math.round(Math.max(30, Math.min(240, Number(e.target.value) || 90)));
+      e.target.value = value;
+      change(null, () => { song.tempo = value; });
+    });
+    $("#voices").addEventListener("click", (e) => {
+      const voice = e.target.closest("[data-voice]")?.dataset.voice;
+      if (!voice) return;
+      const has = song.voices.includes(voice);
+      if (has && song.voices.length === 1) { toast("A song needs at least one voice"); return; }
+      // A voice taken out keeps its notes, and has them again when it is put back.
+      change(null, () => { song.voices = ORDER.filter((v) => (v === voice ? !has : song.voices.includes(v))); });
+      if (!song.voices.includes(at.voice)) at.voice = voices()[0];
+      settings();
+      render();
+    });
+
+    // --- Listening --------------------------------------------------------------------------------
+    const quarters = (text) => { const [n, d] = String(text).split("/"); return Number(n) / Number(d || 1); };
+    function fromBar(whole, first) {
+      const origin = quarters(whole.measures[first].start_offset);
+      return { ...whole, measures: whole.measures.slice(first).map((m) => ({
+        ...m, start_offset: String(quarters(m.start_offset) - origin),
+        events: m.events.map((ev) => ({ ...ev, onset: String(quarters(ev.onset) - origin) })),
+      })) };
+    }
+    function showPlaying(index) {
+      $$(".is-playing").forEach((el) => el.classList.remove("is-playing"));
+      if (index === null) return;
+      $(`.cbar[data-bar="${index}"]`)?.classList.add("is-playing");
+      const area = $(`#staff .bar-area[data-bar="${index}"]`);
+      if (area) { area.classList.add("is-playing"); showInStaff(area); }
+    }
+    function playButton(on) {
+      $("#play .material-symbols-outlined").textContent = on ? "stop" : "play_arrow";
+      $("#play [data-label]").textContent = on ? "Stop" : "Play";
+    }
+    async function play(first) {
+      await save();
+      const heard = $("#listen").value;
+      const started = ScorePlayer.play(fromBar(score, first), {
+        bpm: (song.tempo * (compound() ? 3 : 1) * 4) / song.beat_type,  // the player counts quarters
+        parts: heard ? [heard] : null,
+        onMeasure: (index) => showPlaying(first + index),
+        onEnd: () => { showPlaying(null); playButton(false); },
+      });
+      playButton(ScorePlayer.isPlaying());
+      if (!started) toast("There are no notes to play yet");
+    }
+    $("#play").addEventListener("click", () => { if (ScorePlayer.isPlaying()) ScorePlayer.stop(); else play(0); });
+    $("#play-here").addEventListener("click", () => play(at.bar));
+
+    // --- Staff, export ---------------------------------------------------------------------------------
+    $("#staff").addEventListener("click", (e) => {
+      const area = e.target.closest(".bar-area");
+      if (area) focusCell(Number(area.dataset.bar), at.voice, 0);
+    });
+    const dockHeight = () => document.documentElement.style.setProperty("--dock", `${$("#dock").offsetHeight}px`);
+    $("#dock-toggle").addEventListener("click", () => {
+      const closed = $("#dock").classList.toggle("is-closed");
+      $("#dock-toggle").setAttribute("aria-expanded", String(!closed));
+      dockHeight();
+    });
+    bindMenu($("#export-btn"), $("#export-menu"));
+    $("#export-menu").addEventListener("click", async (e) => {
+      const format = e.target.closest("[data-fmt]")?.dataset.fmt;
+      if (!format) return;
+      try {
+        await save();
+        if (dirty) throw new Error("The song could not be saved, so it was not exported");
+        await downloadExport(projectId, format, title);
+        if (problems.length) toast(`Exported, but ${problems.length === 1 ? "one place" : `${problems.length} places`} marked red could not be read`);
+      } catch (err) { toast(err.message, "error"); }
+    });
+    const showShared = () => { $("#share-btn [data-label]").textContent = shared ? "Shared" : "Share"; };
+    showShared();
+    $("#share-btn").addEventListener("click", async () => {
+      await save();
+      if (dirty) { toast("The song isn't saved yet, so it can't be shared. Try again in a moment.", "error"); return; }
+      const before = shared, done = await shareDialog(projectId, before);
+      if (!done) return;
+      shared = done.id;
+      showShared();
+      toast(!done.id ? "Taken out of the library" : before ? "The library copy is up to date" : "Shared in the library", "success");
+    });
+    let resizing;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizing);
+      resizing = setTimeout(() => { dockHeight(); if (fitColumns() !== columns) render(); }, 150);
+    });
+
+    // Typing from a sheet needs the room; the staff opens with its button.
+    if (pictures?.length && window.innerHeight < 1300) $("#dock-toggle").click();
+    settings();
+    dockHeight();
+    render();
+    if (dirty) { showState("Saving…"); save(); } else showState("Saved");
+    focusCell(0, at.voice, 0);
+  }
+})();

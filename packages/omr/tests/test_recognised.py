@@ -83,6 +83,26 @@ def test_moments_joined_by_the_recogniser_are_pulled_apart() -> None:
     assert Fraction(_at(events, "B", 3).onset) == 1
 
 
+def test_a_note_two_voices_share_is_given_to_both() -> None:
+    # Okura me mu, bar 2: tenor c c c, bass f f f, then one b-flat with two stems, then a rest.
+    top = _note("C5", 6, 1, 1, 20) + _back(6)
+    tenor = "".join(_note("C4", 1, 5, 2, x) for x in (20, 50, 80)) + _note("B3", 2, 5, 2, 110) + _back(5)
+    bass = "".join(_note("F3", 1, 6, 2, x) for x in (20, 50, 80))
+    rest = "<forward><duration>2</duration></forward>" + _note("r", 1, 6, 2, 150)
+    fixed, findings = correct_recognised(_score(top + tenor + bass + rest))
+    assert [f.code for f in findings] == ["R_OMR_SHARED_NOTE"]
+    shared = [e for e in _events(fixed) if e.pitch and e.pitch.step == "B"]
+    assert len(shared) == 2 and len({e.part_id for e in shared}) == 2
+    assert {e.onset for e in shared} == {"3/2"} and {e.duration for e in shared} == {"1"}
+
+
+def test_a_voice_that_rests_is_not_given_the_other_voice() -> None:
+    tenor = "".join(_note("C4", 2, 5, 2, x) for x in (20, 80, 140)) + _back(6)
+    bass = _note("F3", 2, 6, 2, 20) + _note("r", 4, 6, 2, 80)
+    data = _score(_note("C5", 6, 1, 1, 20) + _back(6) + tenor + bass)
+    assert correct_recognised(data) == (data, [])
+
+
 def test_a_short_bar_without_wide_moments_is_left_alone() -> None:
     data = _score(_two_staves([("C5", 2, 20), ("D5", 2, 90)], [("C3", 2, 20), ("D3", 2, 90)]))
     assert correct_recognised(data) == (data, [])
@@ -195,3 +215,40 @@ def test_an_arc_inside_a_bar_is_left_alone() -> None:
            + _note("A4", 3, 1, 1, 200).replace("</note>", _slur("stop") + "</note>"))
     _, findings = correct_recognised(_score(bar))
     assert not findings
+
+
+def _stem(way: str) -> str:
+    return f"<stem>{way}</stem>"
+
+
+def test_a_moving_bass_stays_the_bass_while_the_tenor_rests() -> None:
+    # Okura me mu, bar 14: the tenor rests on "Ye-", which the bass sings high up.
+    plain = (
+        "".join(_note("C5", 1, 1, 1, x) for x in (20, 50, 80, 110, 140, 170)) + _back(6)
+        + "".join(_note("C4", 1, 5, 2, x) for x in (20, 50, 80, 110, 140, 170)) + _back(6)
+        + "".join(_note("F3", 1, 6, 2, x) for x in (20, 50, 80, 110, 140, 170))
+    )
+    bar = (
+        _note("C5", 6, 1, 1, 20) + _back(6)
+        + _note("C4", 1, 5, 2, 20) + _note("r", 2, 5, 2, 60) + _note("C4", 3, 5, 2, 110) + _back(6)
+        + _note("C3", 1, 6, 2, 20) + _note("B3", 2, 6, 2, 60) + _note("A3", 3, 6, 2, 110)
+    )
+    fixed, _ = correct_recognised(_score(plain, bar))
+    events = _events(fixed, 1)
+    bass = [e.pitch.step for e in events if e.part_id.endswith("-b") and e.pitch]
+    tenor = [e.pitch.step for e in events if e.part_id.endswith("-t") and e.pitch]
+    assert bass == ["C", "B", "A"] and tenor == ["C", "C"]
+
+
+def test_a_note_ends_where_the_next_of_its_voice_begins() -> None:
+    # Okura me mu, bar 4: the flag of the bass's eighth note was missed, and the
+    # note after it went to a voice of its own.
+    top = _note("C5", 6, 1, 1, 20) + _back(6)
+    tenor = _note("D4", 2, 5, 2, 20, _stem("up")) + _note("C4", 1, 5, 2, 80, _stem("up"))
+    tenor += _note("C4", 3, 5, 2, 120, _stem("up")) + _back(6)
+    bass = _note("G3", 2, 6, 2, 20, _stem("down")) + _note("C3", 2, 6, 2, 80, _stem("down")) + _back(1)
+    bass += _note("F3", 3, 7, 2, 120, _stem("down"))
+    fixed, findings = correct_recognised(_score(top + tenor + bass))
+    assert [f.code for f in findings] == ["R_OMR_TIMING"]
+    low = [(e.onset, e.duration) for e in _events(fixed) if e.part_id.endswith("-b")]
+    assert low == [("0", "1"), ("1", "1/2"), ("3/2", "3/2")]

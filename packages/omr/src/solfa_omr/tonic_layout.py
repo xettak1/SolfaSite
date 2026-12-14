@@ -62,7 +62,7 @@ SYMBOLS: dict[str, tuple[int, int]] = {
     "de": (0, 1), "re": (1, 1), "fe": (3, 1), "se": (4, 1), "le": (5, 1),
     "ra": (1, -1), "ma": (2, -1), "ba": (4, -1), "lo": (5, -1), "ta": (6, -1),
     "di": (0, 1), "ri": (1, 1), "fi": (3, 1), "si": (4, 1), "li": (5, 1),
-    "me": (2, -1), "te": (6, -1),
+    "me": (2, -1), "te": (6, -1), "la": (5, -1),
 }
 _MARK_GLYPHS = {"1": 1, "2": 2, "3": 3, "l": 1, "I": 1, "i": 1, "ı": 1}
 _UNICODE_MARKS = {"¹": 1, "²": 2, "³": 3, "₁": -1, "₂": -2, "₃": -3}
@@ -70,6 +70,7 @@ _UNICODE_MARKS = {"¹": 1, "²": 2, "³": 3, "₁": -1, "₂": -2, "₃": -3}
 _PULSE_SEPARATORS = {":", "|", ";", "/"}
 _SUB_SEPARATORS = {".", ","}
 _HOLDS = {"-", "–", "—"}
+_UPPER_TICKS = set("'’‘′ʼˈ")  # d' is the upper doh
 # Glyphs that do not sit on the baseline (descenders, marks, and italic f,
 # which hangs below it in lyrics) never define a line's baseline.
 _NO_BASELINE = set("fgjpqyŋƒɣ,|_-–—'’`.:;/Ilı1¹²³₁₂₃")
@@ -83,6 +84,14 @@ VOICE_LABELS = {"S": "Soprano", "A": "Alto", "T": "Tenor", "B": "Bass"}
 
 class TonicLayoutError(ValueError):
     """The PDF does not look like a sol-fa table this reader understands."""
+
+
+class TonicScanError(TonicLayoutError):
+    """The pages are pictures (a scan, a photo, handwriting): there is no text to read."""
+
+
+class TonicKeyError(TonicLayoutError):
+    """The notes were read, but the sheet does not say which key doh is."""
 
 
 @dataclass
@@ -110,6 +119,11 @@ class TextLine:
             out.append(glyph.text)
             previous = glyph
         return "".join(out)
+
+    def notation(self) -> str:
+        """The line without its octave marks, for telling notes from words."""
+        plain = TextLine(self.baseline, [glyph for glyph in self.glyphs if not glyph.mark])
+        return plain.text()
 
     def words(self) -> str:
         """Text split at the PDF's own spaces when it has them (titles are
@@ -174,6 +188,8 @@ class TonicLayout:
     lower_words: list[list[list[Syllable]]] = field(default_factory=list)
     # Per bar: markings printed above the soprano line, as (x, kind, value, text).
     marks: list[list[tuple[float, str, str, str]]] = field(default_factory=list)
+    composer: str | None = None
+    subtitle: str | None = None
 
 
 # --------------------------------------------------------------------------- page geometry
@@ -193,6 +209,8 @@ def _page_glyphs(page: object) -> list[Glyph]:
         left, bottom, right, top = textpage.get_charbox(index)
         if right <= left and top <= bottom:
             continue
+        if text in "[]{}" and right - left < 1:
+            continue  # a stray glyph with no width, printed over a note
         _ = raw  # the raw module stays importable for callers that need font data
         glyphs.append(Glyph(text, left, right, bottom, top, space_before=spaced))
         spaced = False
@@ -301,8 +319,13 @@ def _tokens(glyphs: list[Glyph], dividers: list[float]) -> list[Token]:
             index += 1
             continue
         text = glyph.text
+        if text in _UPPER_TICKS and tokens and tokens[-1].kind == "note":
+            tokens[-1].rank += 1
+            index += 1
+            continue
         if text.isalpha():
             word = text
+            first = last = glyph
             end = glyph.x1
             index += 1
             while (
@@ -312,8 +335,14 @@ def _tokens(glyphs: list[Glyph], dividers: list[float]) -> list[Token]:
                 and glyphs[index].x0 - end < 2.0
             ):
                 word += glyphs[index].text
-                end = glyphs[index].x1
+                last = glyphs[index]
+                end = last.x1
                 index += 1
+            if word not in SYMBOLS and len(word) > 1 and word[-1] in "lIiı" and word[:-1] in SYMBOLS:
+                # An octave mark set on the note's own baseline ("sl" is a low soh).
+                raised = last.bottom - first.bottom > 0.3 * max(first.top - first.bottom, 1.0)
+                tokens.append(Token("note", word[:-1], glyph.x0, rank=1 if raised else -1))
+                continue
             tokens.append(Token("note" if word in SYMBOLS else "unknown", word, glyph.x0))
             continue
         index += 1
@@ -322,6 +351,8 @@ def _tokens(glyphs: list[Glyph], dividers: list[float]) -> list[Token]:
         elif text in _SUB_SEPARATORS:
             tokens.append(Token("sub", text, glyph.x0))
         elif text in _HOLDS:
+            if tokens and tokens[-1].kind == "hold":
+                continue  # one long dash drawn as several
             tokens.append(Token("hold", "-", glyph.x0))
         elif text in "_":
             continue
@@ -334,7 +365,8 @@ def _tokens(glyphs: list[Glyph], dividers: list[float]) -> list[Token]:
 
 def is_notation_line(text: str) -> bool:
     """True when a text line reads as sol-fa notation rather than lyrics or headings."""
-    words = re.findall(r"[A-Za-z]+", text)
+    # A lone capital I is an octave mark standing a little way off its note.
+    words = [word for word in re.findall(r"[A-Za-z]+", text) if word != "I"]
     if not words:
         return False
     stripped = re.sub(r"[\s:|;.,\-–—_'’¹²³₁₂₃]", "", text)
@@ -443,15 +475,99 @@ def _stacked_time(glyphs: list[Glyph], above: float) -> tuple[int, int] | None:
     return None
 
 
+# "Doh = F", "Doh is D", "KEY F", "KEY: A", "Key B flat major".
+_KEY_LINE = re.compile(
+    r"\b(?:doh|key)\s*(?:=|:|is\b|-)?\s*([A-G])\s*(flat|sharp|[b#♭♯])?(?![a-z])", re.IGNORECASE
+)
+_ACCIDENTALS = {"": "", "b": "b", "♭": "b", "flat": "b", "#": "#", "♯": "#", "sharp": "#"}
+# Not part of the title, the composer or the description.
+_NOT_A_CREDIT = re.compile(
+    r"^(?:doh|key|time)\b|^[\W\d_]*$|^\W*(?:1st|2nd)\s*(?:time|ending)\b|\bD\.?\s?[CS]\b\.?$", re.IGNORECASE
+)
+
+
+def _phrases(line: TextLine) -> list[tuple[str, float, float, float]]:
+    """One printed line cut where it leaves a wide gap: (text, left, right, letter height)."""
+    groups: list[list[Glyph]] = []
+    for glyph in line.glyphs:
+        if groups and glyph.x0 - groups[-1][-1].x1 < 14:
+            groups[-1].append(glyph)
+        else:
+            groups.append([glyph])
+    found = []
+    for group in groups:
+        text = re.sub(r"\s+", " ", TextLine(line.baseline, group).words()).strip()
+        # Symbol-font glyphs (a drawn time signature) have no text of their own.
+        text = "".join(c for c in text if not "\ue000" <= c <= "\uf8ff").strip()
+        heights = sorted(g.top - g.bottom for g in group if g.text.isalnum())
+        if text and heights:
+            found.append((text, group[0].x0, group[-1].x1, heights[-1 - len(heights) // 4]))
+    return found
+
+
+def header_credits(lines: list[TextLine], page_width: float) -> tuple[str | None, str | None, str | None]:
+    """Title, composer and description from the lines printed above the music.
+
+    The title is set largest; names, places and dates stand at the right, as
+    is the custom on choir sheets; anything else (dedication, translation of
+    the title) is the description.
+    """
+    phrases = [
+        (text, left, right, height, line.baseline)
+        for line in lines for text, left, right, height in _phrases(line)
+        if not _NOT_A_CREDIT.search(text)
+    ]
+    if not phrases:
+        return None, None, None
+
+    def at_right(phrase: tuple[str, float, float, float, float]) -> bool:
+        return (phrase[1] + phrase[2]) / 2 > 0.62 * page_width and phrase[1] > 0.45 * page_width
+
+    middle = [phrase for phrase in phrases if not at_right(phrase) and len(phrase[0]) > 1]
+    tallest = max((phrase[3] for phrase in middle), default=0.0)
+    heading = next((phrase for phrase in middle if phrase[3] >= 0.92 * tallest), None)
+    composer: list[str] = []
+    about: list[str] = []
+    for phrase in phrases:
+        if phrase is heading:
+            continue
+        (composer if at_right(phrase) else about).append(phrase[0])
+    title = heading[0] if heading else None
+    return title, "\n".join(composer) or None, "\n".join(about) or None
+
+
+# Older Akan fonts print their own letters in the places of brackets, and some of c and j.
+_AKAN_SIGNS = {"[": "ɛ", "{": "ɛ", "]": "ɔ", "}": "ɔ"}
+_AKAN_LETTERS = {"c": "ɔ", "j": "ɛ", "C": "Ɔ", "J": "Ɛ"}
+
+
+def _restore_akan(lines: list[TextLine], title_line: TextLine | None) -> None:
+    """Turn the stand-in characters of older Akan fonts back into ɛ and ɔ, in place."""
+    for line in lines:
+        for position, glyph in enumerate(line.glyphs):
+            if glyph.text not in _AKAN_SIGNS:
+                continue
+            near = [g for g in line.glyphs[max(position - 1, 0) : position + 2] if g.text.isalpha()]
+            letter = _AKAN_SIGNS[glyph.text]
+            glyph.text = letter.upper() if near and all(g.text.isupper() for g in near) else letter
+    # "wc", "yj", "mmrj" cannot be words in any language of these sheets, so c and j are ɔ and ɛ here.
+    words = [word for line in lines if line is not title_line for word in re.findall(r"[^\W\d_]+", line.words())]
+    if sum(1 for word in words if re.fullmatch(r"[b-df-hj-np-tv-z]*[cj]", word) and len(word) > 1) < 3:
+        return
+    for line in lines:
+        for glyph in line.glyphs:
+            glyph.text = _AKAN_LETTERS.get(glyph.text, glyph.text)
+
+
 def _header_key_and_time(lines: list[TextLine]) -> tuple[TonicPitch | None, bool, int | None, int | None]:
     doh: TonicPitch | None = None
     minor = False
     numerator = denominator = None
     for line in lines:
         text = line.text()
-        match = re.search(r"\bdoh\s*(?:=|is)\s*([A-G])\s*([b#♭♯])?(?![a-z])", text, re.I)
+        match = _KEY_LINE.search(text)
         if match and doh is None:
-            accidental = {"b": "b", "♭": "b", "#": "#", "♯": "#"}.get(match.group(2) or "", "")
+            accidental = _ACCIDENTALS[(match.group(2) or "").lower()]
             doh = parse_tonic(match.group(1).upper() + accidental)
             minor = bool(re.search(r"\bminor\b", text, re.I))
         if re.search(r"\b(?:doh|time)\b", text, re.I) and numerator is None:
@@ -488,7 +604,7 @@ def _has_words(line: TextLine) -> bool:
 
 
 def _systems(lines: list[TextLine], rules: list[Rule]) -> list[_System]:
-    voice_lines = [line for line in lines if is_notation_line(line.text())]
+    voice_lines = [line for line in lines if is_notation_line(line.notation())]
     solid = [rule for rule in rules if not rule.dashed]
     systems: list[_System] = []
     used: set[int] = set()
@@ -700,6 +816,12 @@ def _ending_number(labels: list[TextLine], left: float, right: float) -> int | N
     return int(match.group(1)) if match else None
 
 
+def _settle_border(before: list[Token], after: list[Token]) -> None:
+    """A dash printed over the barline belongs to the bar that is waiting for it."""
+    if len(after) > 1 and after[0].kind == "hold" and after[1].kind == "note" and before and before[-1].kind == "sep":
+        before.append(after.pop(0))
+
+
 def _strip_anacrusis_mark(raw_bars: dict[str, list[tuple[list[Token], int | None, str]]], numerator: int) -> None:
     """A pickup is printed after its beat mark (":s" is one beat), so a short
     first bar whose first pulse is empty in every voice starts at that mark."""
@@ -728,19 +850,31 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
     header_lines: list[TextLine] = []
     stacked_time: tuple[int, int] | None = None
     title = ""
+    composer: str | None = None
+    subtitle: str | None = None
     try:
         for page_index, page in enumerate(document):
             glyphs = _page_glyphs(page)
             lines = _text_lines(glyphs)
             rules = _page_rules(page)
             systems = _systems(lines, rules)
+            sol_fa = {id(line) for system in systems for line in system.lines}
             if page_index == 0:
                 first_top = max((max(r.top for r in s.barlines if r.bottom - 2 <= s.lines[0].baseline <= r.top + 2)
                                  for s in systems if s.lines), default=0.0)
                 header_lines = [line for line in lines if line.baseline > first_top + 2]
-                if header_lines:
-                    title = header_lines[0].words().strip()
+                credit_lines = {id(line) for line in header_lines}
+                heading = max(header_lines, key=lambda line: max((g.top - g.bottom for g in line.glyphs), default=0.0),
+                              default=None)
+                _restore_akan(
+                    [line for line in lines if id(line) not in sol_fa
+                     and (id(line) not in credit_lines or line is heading)], heading,
+                )
+                found_title, composer, subtitle = header_credits(header_lines, page.get_size()[0])
+                title = found_title or ""
                 stacked_time = _stacked_time(glyphs, first_top)
+            else:
+                _restore_akan([line for line in lines if id(line) not in sol_fa], None)
             for system_number, system in enumerate(systems, start=1):
                 where = f"page {page_index + 1}, system {system_number}"
                 if len(system.lines) != 4:
@@ -796,11 +930,14 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
                     words.append([[syl for syl in line if left < syl.x + 1 < right] for line in upper])
                     lower_words.append([[syl for syl in line if left < syl.x + 1 < right] for line in lower])
                 for voice, line, cells in zip(VOICES, system.lines, line_cells, strict=True):
+                    started = len(raw_bars[voice])
                     for left, right, cell_glyphs in cells:
                         dividers = [r.x for r in system.dividers if left < r.x < right
                                     and r.bottom - 2 <= line.baseline <= r.top + 2]
                         tokens = _tokens(cell_glyphs, dividers)
                         ending = _ending_number(system.labels, left, right)
+                        if len(raw_bars[voice]) > started:
+                            _settle_border(raw_bars[voice][-1][0], tokens)
                         raw_bars[voice].append((tokens, ending, f"{where}, {VOICE_LABELS[voice].lower()}"))
                 if len(counts) != 1:
                     findings.append(
@@ -822,7 +959,8 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
     )
     if numerator is None:
         guess = max((count for count, _ in pulse_counts.most_common(2)), default=4)
-        numerator, denominator = guess, 4
+        # Six, nine or twelve pulses to a bar are compound time.
+        numerator, denominator = guess, 8 if guess in (6, 9, 12) else 4
         findings.append(
             VerificationFinding(
                 code="R_TONIC_TIME_INFERRED",
@@ -853,7 +991,7 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
         voice_bars[voice] = bars
     return TonicLayout(
         title, doh, minor, numerator, denominator, voice_bars, findings,
-        words=words, lower_words=lower_words, marks=marks,
+        words=words, lower_words=lower_words, marks=marks, composer=composer, subtitle=subtitle,
     )
 
 
@@ -1234,7 +1372,7 @@ def layout_to_score(
     findings = list(layout.findings)
     doh = doh_override or layout.doh
     if doh is None:
-        raise TonicLayoutError("The sheet does not state its key (for example 'Doh = F'); choose the key")
+        raise TonicKeyError("The sheet does not state its key (for example 'Doh = F'); choose the key")
     profile = ProfileRegistry().get(profile_id)
     doh_minor = layout.minor and profile.minor_basis == "doh"
     # The key signature is the doh's major key, or for doh-based minor the minor key on doh.
@@ -1422,8 +1560,21 @@ def layout_to_score(
         )
     key_tonic = transpose_tonic(doh, -2, -3) if layout.minor and not doh_minor else doh
     context = KeyContext(tonic=key_tonic.name(), mode="minor" if layout.minor else "major", source="user")
-    score = NormalizedScore(movement_title=layout.title or source_name, parts=parts, measures=measures)
+    score = NormalizedScore(
+        movement_title=layout.title or source_name, composer=layout.composer, subtitle=layout.subtitle,
+        parts=parts, measures=measures,
+    )
     return score, context, findings
+
+
+def _is_scan(data: bytes) -> bool:
+    import pypdfium2 as pdfium
+
+    document = pdfium.PdfDocument(data)
+    try:
+        return all(page.get_textpage().count_chars() < 60 for page in document)
+    finally:
+        document.close()
 
 
 def parse_tonic_pdf(
@@ -1441,6 +1592,8 @@ def parse_tonic_pdf(
     """
     layout = read_tonic_layout(data)
     if sum(len(bars) for bars in layout.voice_bars.values()) == 0:
+        if _is_scan(data):
+            raise TonicScanError("The pages are pictures, so there is no text to read")
         raise TonicLayoutError("No soprano/alto/tenor/bass sol-fa lines were found in the PDF")
     doh_override: TonicPitch | None = None
     if tonic:

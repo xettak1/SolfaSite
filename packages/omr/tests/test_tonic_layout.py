@@ -10,9 +10,12 @@ from solfa_omr.solfa_pdf import parse_solfa_pdf
 from solfa_omr.tonic_layout import (
     Glyph,
     TextLine,
+    TonicKeyError,
     TonicLayoutError,
     _fix_missing_octave_marks,
+    _restore_akan,
     _syllables,
+    _tokens,
     is_notation_line,
     parse_tonic_pdf,
     read_tonic_layout,
@@ -55,13 +58,14 @@ def make_tonic_pdf(
     *,
     header: bool = True,
     barlines: tuple[int, ...] = BARLINES,
+    heading: str = "Doh is F     Time = 3/4",
     words: list[tuple[float, str]] = (),  # type: ignore[assignment]
     more_words: list[tuple[float, float, str]] = (),  # type: ignore[assignment]  # (x, baseline, text)
 ) -> bytes:
     commands: list[str] = []
     if header:
         commands.append("BT /F1 16 Tf 200 780 Td (Sample Hymn) Tj ET\n")
-        commands.append("BT /F1 10 Tf 60 750 Td (Doh is F     Time = 3/4) Tj ET\n")
+        commands.append(f"BT /F1 10 Tf 60 750 Td ({heading}) Tj ET\n")
     for row, voice in enumerate("SATB"):
         baseline = 700 - 15 * row
         for bar, text in enumerate(voice_bars[voice]):
@@ -337,3 +341,38 @@ def test_a_missing_octave_mark_is_put_right() -> None:
     soprano = bar(("F5", "S"), ("G4", "S"), ("E5", "S"))
     low = bar(("D4", "A"), ("D4", "A"), ("D4", "A"))
     assert not _fix_missing_octave_marks([soprano + low], ["S", "A"])
+
+
+@pytest.mark.parametrize(
+    ("heading", "doh"),
+    [("KEY F", "F"), ("KEY: A", "A"), ("KEY Eb", "Eb"), ("Key B flat major", "Bb"), ("Doh = D", "D"),
+     ("Doh is G", "G"), ("KEY F#", "F#")],
+)
+def test_every_usual_way_of_naming_the_key(heading: str, doh: str) -> None:
+    _score, context, _findings = parse_tonic_pdf(make_tonic_pdf(heading=heading), source_name="x")
+    assert context.tonic == doh
+
+
+def test_a_missing_key_is_asked_for_not_guessed() -> None:
+    with pytest.raises(TonicKeyError):
+        parse_tonic_pdf(make_tonic_pdf(heading="Lively"), source_name="x")
+
+
+def test_the_top_of_the_sheet_gives_title_composer_and_description() -> None:
+    top = [(420, 760, "Kenneth Kafui"), (430, 748, "Accra 2011"), (215, 765, "Let us give thanks")]
+    score, _context, _findings = parse_tonic_pdf(make_tonic_pdf(more_words=top), source_name="x")  # type: ignore[arg-type]
+    assert score.movement_title == "Sample Hymn"
+    assert score.composer == "Kenneth Kafui\nAccra 2011"
+    assert score.subtitle == "Let us give thanks"
+
+
+def test_octave_marks_on_the_baseline_and_upper_ticks() -> None:
+    glyphs = [Glyph(c, x, x + 4, 0, 7) for c, x in (("s", 0), ("l", 4), (":", 12), ("d", 20), ("'", 25))]
+    tokens = [(t.text, t.rank) for t in _tokens(glyphs, []) if t.kind == "note"]
+    assert tokens == [("s", -1), ("d", 1)]
+
+
+def test_older_akan_fonts() -> None:
+    line = TextLine(0, [Glyph(c, i * 5, i * 5 + 4, 0, 7) for i, c in enumerate("d]]y[")])
+    _restore_akan([line], None)
+    assert "".join(g.text for g in line.glyphs) == "dɔɔyɛ"

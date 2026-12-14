@@ -38,11 +38,18 @@
       <ol class="mt-6 flex flex-col gap-3" id="steps"></ol>
 
       <div id="failure" class="hidden mt-6">
-        <div class="notice notice-danger"><span class="material-symbols-outlined">error</span><div><div class="font-medium" id="failure-title">The conversion didn't finish</div><div class="mt-0.5" id="failure-text"></div></div></div>
-        <details class="mt-3 text-[13px] text-muted"><summary class="cursor-pointer">Technical details</summary><pre class="mt-2 p-3 rounded-lg bg-[#f2f4f4] whitespace-pre-wrap break-words font-mono text-[12px]" id="failure-detail"></pre></details>
-        <div class="mt-5 flex flex-wrap gap-2">
-          <a class="btn btn-primary" id="retry-link" href="/converter.html">Try another file</a>
-          <a class="btn btn-secondary" href="/library.html">Back to scores</a>
+        <div class="notice notice-warning"><span class="material-symbols-outlined">info</span><div id="failure-text"></div></div>
+        <form id="key-box" class="hidden mt-5 flex flex-wrap items-end gap-3">
+          <div><label class="label" for="key-select">Key (doh)</label>
+            <select class="select w-[130px]" id="key-select"><option value="">Choose…</option><option>C</option><option>Db</option><option>D</option><option>Eb</option><option>E</option><option>F</option><option>F#</option><option>G</option><option>Ab</option><option>A</option><option>Bb</option><option>B</option></select></div>
+          <button class="btn btn-primary" type="submit">Carry on</button>
+        </form>
+        <div class="mt-5 flex flex-wrap gap-2" id="ways-on">
+          <button class="btn btn-primary hidden" id="type-in" type="button"><span class="material-symbols-outlined icon-sm">edit_note</span>Type it in beside the picture</button>
+          <button class="btn btn-primary hidden" id="read-other" type="button"></button>
+          <button class="btn btn-primary hidden" id="again" type="button">Try again</button>
+          <a class="btn btn-secondary" id="retry-link" href="/converter.html">Use another file</a>
+          <a class="btn btn-ghost" href="/library.html">Back to scores</a>
         </div>
       </div>
     </div>
@@ -73,16 +80,50 @@
     { label: "Writing the sol-fa and checking it", stages: ["convert"] },
   ];
   const STAGE_TEXT = {
-    queued: "Waiting for a free worker…", load: "Opening the file…", retry: "Something went wrong. Trying again…",
+    queued: "Waiting for a free worker…", load: "Opening the file…", retry: "That took longer than it should. Trying again…",
     recognize: "Reading the staff notation…", read_solfa: "Reading the sol-fa sheet…", import: "Building the score…",
-    convert: "Writing the sol-fa and running checks…", complete: "Done",
+    convert: "Writing the sol-fa and checking it…", complete: "Done",
   };
-  const ERRORS = {
-    E_UPLOAD_MISSING: "The uploaded file could not be found. Please upload it again.",
-    E_SOLFA_UNREADABLE: "The sol-fa sheet couldn't be read. Check that it is a text PDF (not a scan), or choose \"Staff notation\" in the options.",
-    E_INPUT_UNSUPPORTED: "This file couldn't be read as a score.",
-    E_PROCESSING_FAILED: "Something went wrong while converting this file.",
-  };
+  // Ways on from a sheet that couldn't be read, by what stopped it.
+  function offer(job) {
+    $("#failure-text").textContent = job.message || "The score wasn't converted. Please try again.";
+    $("#failure").classList.remove("hidden");
+    const show = (id) => $(id).classList.remove("hidden");
+    const start = async (button, body) => {
+      button.disabled = true;
+      try {
+        const queued = await postJson(`/projects/${encodeURIComponent(projectId)}/process`, { file_id: job.upload_id, solfa_profile: getPrefs().profile, ...body });
+        window.location.href = `/processing.html?project=${encodeURIComponent(projectId)}&job=${encodeURIComponent(queued.job_id)}`;
+      } catch (err) { toast(err.message, "error"); button.disabled = false; }
+    };
+    if (!job.upload_id || job.error_code === "E_UPLOAD_MISSING") return;
+    if (job.error_code === "E_SOLFA_KEY") {
+      show("#key-box");
+      $("#key-box").addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (!$("#key-select").value) { $("#key-select").focus(); return; }
+        start(e.submitter || $("#key-box button"), { source_notation: "solfa", tonic: $("#key-select").value, mode: "major" });
+      });
+    } else if (job.error_code === "E_SOLFA_PICTURE") {
+      show("#type-in");
+      $("#type-in").addEventListener("click", async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        try {
+          const song = await request(`/compositions/from-upload/${encodeURIComponent(job.upload_id)}`, { method: "POST" });
+          window.location.href = `/composer.html?project=${encodeURIComponent(song.id)}`;
+        } catch (err) { toast(err.message, "error"); button.disabled = false; }
+      });
+    } else if (job.error_code === "E_SOLFA_NOT_FOUND" || job.error_code === "E_OMR_FAILED") {
+      const other = job.notation === "solfa" ? "staff" : "solfa";
+      show("#read-other");
+      $("#read-other").textContent = `Read it as ${SCORE_TYPES[other].name.toLowerCase()}`;
+      $("#read-other").addEventListener("click", (e) => start(e.currentTarget, { source_notation: other }));
+    } else if (job.error_code !== "E_OMR_MULTIPLE_SCORES" && job.error_code !== "E_INPUT_UNSUPPORTED") {
+      show("#again");
+      $("#again").addEventListener("click", (e) => start(e.currentTarget, { ...(job.notation ? { source_notation: job.notation } : {}), rerun: true }));
+    }
+  }
 
   function renderSteps(active, done) {
     $("#steps").innerHTML = STEPS.map((s, i) => {
@@ -123,23 +164,21 @@
         return;
       }
       if (job.status === "failed") {
-        $("#status-icon").className = "w-11 h-11 rounded-xl bg-[#fdeceb] text-[#b42318] flex items-center justify-center shrink-0";
-        $("#status-icon").innerHTML = '<span class="material-symbols-outlined">error</span>';
-        $("#title").textContent = "Conversion failed";
-        $("#subtitle").textContent = "Nothing was saved. You can try again with another file or different options.";
+        $("#status-icon").className = "w-11 h-11 rounded-xl bg-[#fdf3e1] text-[#8a5a0b] flex items-center justify-center shrink-0";
+        $("#status-icon").innerHTML = '<span class="material-symbols-outlined">music_off</span>';
+        $("#title").textContent = job.error_code === "E_SOLFA_KEY" ? "Which key is it in?" : "This score wasn't converted";
+        $("#subtitle").textContent = "Your file is kept. Here is what you can do next.";
         $("#progress-box").classList.add("hidden");
         $("#steps").classList.add("hidden");
         $("#leave-note").classList.add("hidden");
-        $("#failure-text").textContent = ERRORS[job.error_code] || (job.error_detail ? job.error_detail.split("\n")[0] : "The file couldn't be converted.");
-        $("#failure-detail").textContent = [job.error_code, job.error_detail].filter(Boolean).join("\n\n") || "No further details.";
-        $("#failure").classList.remove("hidden");
+        offer(job);
         return;
       }
       const index = STEPS.findIndex((s) => s.stages.includes(stage));
       renderSteps(index < 0 ? 0 : index, false);
-    } catch (err) {
+    } catch {
       failures += 1;
-      $("#stage-text").textContent = failures > 2 ? `Can't reach the server (${err.message}). Still trying…` : "Checking…";
+      $("#stage-text").textContent = failures > 2 ? "Can't reach SolfaSite. Still trying…" : "Checking…";
     }
     setTimeout(poll, 1500);
   }

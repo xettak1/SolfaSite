@@ -1,0 +1,254 @@
+"""Songs written in the composer: a grid of typed tonic sol-fa that becomes a score.
+
+The grid is what the writer typed, one text per pulse, and it is kept exactly
+so, finished or not. The score is always made from it. A cell that cannot be
+read never stops the rest: it sounds as a rest and is reported with its place.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from fractions import Fraction
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from music_engine.models.score import (
+    KeyContext,
+    KeySignature,
+    LyricVerse,
+    Measure,
+    MusicEvent,
+    NormalizedScore,
+    Part,
+    TimeSignature,
+    WrittenPitch,
+    format_fraction,
+)
+from music_engine.solfa.octave import doh_reference_for, part_is_lower_staff
+from music_engine.solfa.profiles import DEFAULT_PROFILE_ID, ProfileRegistry
+from music_engine.theory.keys import major_tonic_of_fifths, parse_tonic
+from solfa_omr.solfa_pdf import SolfaPDFError, _pulse_slots, _symbol_pitch
+
+Voice = Literal["S", "A", "T", "B"]
+_NAMES = {"S": "Soprano", "A": "Alto", "T": "Tenor", "B": "Bass"}
+_SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+_LOWEST, _HIGHEST = 24, 96  # sounding MIDI; beyond this an octave mark was typed too often
+MAX_BARS = 300
+
+
+class SongBar(BaseModel):
+    cells: dict[Voice, list[str]] = Field(default_factory=dict)  # one text per pulse
+    words: list[str] = Field(default_factory=list, max_length=8)  # one line per verse
+    repeat_start: bool = False
+    repeat_end: bool = False
+    ending: int | None = Field(default=None, ge=1, le=4)
+
+    @field_validator("cells")
+    @classmethod
+    def _short_cells(cls, value: dict[Voice, list[str]]) -> dict[Voice, list[str]]:
+        for texts in value.values():
+            if len(texts) > 16 or any(len(text) > 24 for text in texts):
+                raise ValueError("a bar has at most 16 pulses of at most 24 characters")
+        return value
+
+    @field_validator("words")
+    @classmethod
+    def _short_words(cls, value: list[str]) -> list[str]:
+        if any(len(line) > 300 for line in value):
+            raise ValueError("the words of one bar take at most 300 characters")
+        return value
+
+
+class Song(BaseModel):
+    doh: str = Field(default="C", pattern="^[A-G][b#]?$")
+    beats: int = Field(default=4, ge=1, le=12)
+    beat_type: Literal[2, 4, 8] = 4
+    pickup: int = Field(default=0, ge=0, le=11)  # pulses in a short first bar
+    tempo: int = Field(default=90, ge=30, le=240)
+    voices: list[Voice] = Field(default=["S", "A", "T", "B"], min_length=1, max_length=4)
+    bars: list[SongBar] = Field(min_length=1, max_length=MAX_BARS)
+
+    @model_validator(mode="after")
+    def _check(self) -> Song:
+        if self.pickup >= self.beats:
+            raise ValueError("a pickup is shorter than a full bar")
+        if len(set(self.voices)) != len(self.voices):
+            raise ValueError("a voice can be listed only once")
+        signature_of(self.doh)
+        return self
+
+    def pulses(self, index: int) -> int:
+        return self.pickup if index == 0 and self.pickup else self.beats
+
+
+class Problem(BaseModel):
+    """Something in the grid that could not be read as written."""
+
+    bar: int  # index of the bar, from 0
+    voice: Voice | None = None
+    pulse: int | None = None
+    verse: int | None = None
+    message: str
+
+
+@dataclass(frozen=True)
+class BuiltSong:
+    score: NormalizedScore
+    context: KeyContext
+    problems: list[Problem]
+
+
+def signature_of(doh: str) -> int:
+    """Key signature (sharps above zero, flats below) of the major key on doh."""
+    tonic = parse_tonic(doh)
+    for fifths in range(-7, 8):
+        if major_tonic_of_fifths(fifths) == tonic:
+            return fifths
+    raise ValueError(f"no key signature has {doh} as doh")
+
+
+def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> BuiltSong:
+    profile = ProfileRegistry().get(profile_id)
+    tonic, fifths = parse_tonic(song.doh), signature_of(song.doh)
+    pitch_class = (_SEMITONES[tonic.letter] + tonic.alter) % 12
+    voices = [voice for voice in ("S", "A", "T", "B") if voice in song.voices]
+    references = {
+        voice: doh_reference_for(
+            pitch_class, profile.octave_reference, profile.octave_tie_resolves, part_is_lower_staff(voice)
+        )
+        for voice in voices
+    }
+    pulse = Fraction(4, song.beat_type)
+    starts = [Fraction(0)]
+    for index in range(len(song.bars)):
+        starts.append(starts[-1] + pulse * song.pulses(index))
+    problems: list[Problem] = []
+    by_bar: list[list[MusicEvent]] = [[] for _ in song.bars]
+
+    for voice in voices:
+        held: MusicEvent | None = None  # the note a "-" would carry on
+        for index, bar in enumerate(song.bars):
+            cells = bar.cells.get(voice, [])
+            count = 0
+            for number in range(song.pulses(index)):
+                text = cells[number].strip() if number < len(cells) else ""
+                start = starts[index] + pulse * number
+                try:
+                    slots = _pulse_slots(text)
+                    pitches = [_pitch(symbol, song.doh, fifths, references[voice], profile_id) for symbol, _ in slots]
+                except SolfaPDFError as exc:
+                    problems.append(Problem(bar=index, voice=voice, pulse=number, message=_plain(text, exc)))
+                    slots, pitches = [("", Fraction(1))], [None]
+                for (symbol, share), pitch in zip(slots, pitches, strict=True):
+                    length = pulse * share
+                    if symbol == "-" and held is None:
+                        problems.append(Problem(
+                            bar=index, voice=voice, pulse=number, message="There is no note before this - to hold."
+                        ))
+                    if symbol == "-" and held is not None and held.measure_id == f"m{index + 1}":
+                        held.duration = format_fraction(held.duration_f + length)
+                        start += length
+                        continue
+                    carried = held if symbol == "-" else None
+                    count += 1
+                    event = MusicEvent(
+                        event_id=f"{voice}-m{index + 1}-e{count}", part_id=voice, measure_id=f"m{index + 1}",
+                        onset=format_fraction(start), duration=format_fraction(length),
+                        kind="note" if pitch or carried else "rest",
+                        pitch=carried.pitch if carried else pitch,
+                    )
+                    if carried:
+                        carried.tie = "start" if carried.tie == "none" else "continue"
+                        event.tie = "stop"
+                    by_bar[index].append(event)
+                    held = event if event.kind == "note" else None
+                    start += length
+
+    _put_words(song, voices[0], by_bar, problems)
+    score = NormalizedScore(
+        movement_title=title,
+        parts=[
+            Part(
+                part_id=voice, label=_NAMES[voice], voice_role=voice, voice_role_source="user",
+                clef="F-4" if voice in ("T", "B") else "G-2", staff_index=2 if voice in ("T", "B") else 1,
+            )
+            for voice in voices
+        ],
+        measures=[
+            Measure(
+                measure_id=f"m{index + 1}",
+                number=index + (0 if song.pickup else 1), label=str(index + (0 if song.pickup else 1)),
+                time_signature=TimeSignature(numerator=song.beats, denominator=song.beat_type),
+                key_signature=KeySignature(fifths=fifths, mode="major"),
+                is_pickup=index == 0 and song.pickup > 0,
+                repeat_start=bar.repeat_start, repeat_end=bar.repeat_end, repeat_ending=bar.ending,
+                start_offset=format_fraction(starts[index]), events=by_bar[index],
+            )
+            for index, bar in enumerate(song.bars)
+        ],
+    )
+    return BuiltSong(score, KeyContext(tonic=song.doh, mode="major", source="user"), problems)
+
+
+@lru_cache(maxsize=4096)
+def _pitch(symbol: str, doh: str, fifths: int, reference: int, profile_id: str) -> WrittenPitch | None:
+    if symbol in ("", "-"):
+        return None
+    profile = ProfileRegistry().get(profile_id)
+    pitch = _symbol_pitch(symbol, parse_tonic(doh), "major", fifths, profile, reference)
+    if not _LOWEST <= pitch.sounding_midi <= _HIGHEST:
+        raise SolfaPDFError("out of range")
+    return pitch
+
+
+def _plain(text: str, error: Exception) -> str:
+    if "out of range" in str(error):
+        return f"{text} is too high or too low to sing."
+    if "punctuation" in str(error):
+        return f"The . and , in {text} do not fit in one pulse."
+    return f"{text} is not a sol-fa note. Use d r m f s l t, or a chromatic name such as fe or ta."
+
+
+def _syllables(line: str) -> list[tuple[str, bool]]:
+    """Words as typed -> (syllable, the word goes on). "_" keeps a note without a syllable."""
+    found: list[tuple[str, bool]] = []
+    for word in line.split():
+        pieces = re.split(r"(?<=[^\s-])-+", word) if word.strip("-") else []
+        for number, piece in enumerate(pieces):
+            if piece.strip("-"):
+                found.append((piece.strip("-"), number + 1 < len(pieces)))
+    return found
+
+
+def _put_words(song: Song, voice: str, by_bar: list[list[MusicEvent]], problems: list[Problem]) -> None:
+    """Give each syllable of a bar to the next note struck in the top voice."""
+    verses = max((len(bar.words) for bar in song.bars), default=0)
+    for verse in range(1, verses + 1):
+        inside = False  # a word begun earlier goes on
+        for index, bar in enumerate(song.bars):
+            syllables = _syllables(bar.words[verse - 1]) if len(bar.words) >= verse else []
+            notes = [
+                event for event in by_bar[index]
+                if event.part_id == voice and event.kind == "note" and event.tie not in ("stop", "continue")
+            ]
+            # A note held into the next bar was struck here: its tie is "start".
+            if len(syllables) > len(notes):
+                problems.append(Problem(
+                    bar=index, verse=verse,
+                    message=f"{len(syllables)} syllables but {len(notes)} "
+                    f"note{'' if len(notes) == 1 else 's'} in the {_NAMES[voice].lower()}.",
+                ))
+            for note, (text, goes_on) in zip(notes, syllables, strict=False):
+                if text == "_":
+                    continue
+                part: Literal["single", "begin", "middle", "end"] = (
+                    ("middle" if goes_on else "end") if inside else ("begin" if goes_on else "single")
+                )
+                inside = goes_on
+                if verse == 1:
+                    note.lyric, note.lyric_syllabic = text, part
+                else:
+                    note.more_lyrics = [*note.more_lyrics, LyricVerse(verse=verse, text=text, syllabic=part)]

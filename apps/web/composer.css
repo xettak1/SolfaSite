@@ -1,0 +1,65 @@
+/* The composer: a grid of sol-fa cells above a docked staff. */
+.title-input { font: 600 18px Inter, system-ui, sans-serif; color: var(--ink); background: transparent; border: 1px solid transparent;
+  border-radius: 8px; padding: 4px 8px; margin-left: -8px; min-width: 0; width: min(360px, 100%); }
+.title-input:hover { border-color: var(--line-strong); }
+.title-input:focus { outline: none; border-color: var(--brand); background: #fff; }
+.set { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+.set .select { width: auto; }
+
+.line { display: flex; margin-bottom: 22px; }
+.gutter { flex: 0 0 24px; display: grid; font: 600 12px/1 Inter, sans-serif; color: var(--muted); padding: 1px 0; }
+.gutter > span { display: flex; align-items: center; }
+.cbar { flex: 1 1 0; display: grid; border: 1px solid #222; border-left-width: 0; background: #fff; min-width: 0; padding: 0 6px; }
+.gutter + .cbar { border-left-width: 1px; }
+.cbar.repeat-start { border-left: 5px double #222; }
+.cbar.repeat-end { border-right: 5px double #222; }
+.cbar.is-active { background: #f7fafa; }
+.cbar.is-playing { background: #fff4d6; }
+.cbar-head { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
+.bar-no { font: 500 12px Inter, sans-serif; color: var(--muted); background: none; border: 0; border-radius: 5px; padding: 1px 6px; margin-left: -4px; cursor: pointer; }
+.bar-no:hover { background: var(--surface-2); color: var(--ink); }
+.ending { font: italic 600 12px Inter, sans-serif; color: #555; }
+.cell { display: flex; align-items: center; min-width: 0; }
+.cell > i { flex: 0 0 10px; font: 600 15px "JetBrains Mono", ui-monospace, monospace; color: #777; }
+.cell > input { flex: 1 1 auto; width: 100%; min-width: 0; height: 24px; box-sizing: border-box; padding: 0 3px; border: 1px solid transparent;
+  border-radius: 5px; background: transparent; font: 600 15px "JetBrains Mono", ui-monospace, monospace; color: #111; }
+.cell > input:hover { background: #eef3f3; }
+.cell > input:focus { outline: none; border-color: var(--brand); background: #fff; box-shadow: 0 0 0 3px rgba(31, 95, 100, .15); }
+.words { grid-column: 1 / -1; height: 24px; align-self: center; width: 100%; min-width: 0; box-sizing: border-box; padding: 0 4px 0 12px;
+  border: 1px solid transparent; border-radius: 5px; background: transparent; font: italic 600 13px Inter, sans-serif; color: #333; }
+.words:hover { background: #eef3f3; }
+.words:focus { outline: none; border-color: var(--brand); background: #fff; }
+.words::placeholder { color: #a3adac; font-weight: 400; }
+.cell > input.is-wrong, .words.is-wrong { background: var(--danger-soft); color: #7a1a12; }
+
+#grid-area { padding-bottom: calc(var(--dock, 300px) + 24px); }
+#dock { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line-strong);
+  box-shadow: 0 -8px 24px -14px rgba(16, 24, 24, .3); }
+.dock-bar { max-width: 1400px; margin: 0 auto; padding: 6px 24px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+#staff { max-width: 1120px; margin: 0 auto; padding: 0 24px; height: 34vh; overflow-y: auto; }
+#dock.is-closed #staff { display: none; }
+#dock.is-closed #dock-toggle .material-symbols-outlined { transform: rotate(180deg); }
+#problem { color: var(--danger); min-width: 0; }
+.key { min-width: 30px; height: 30px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 7px; background: #fff; cursor: pointer;
+  font: 600 14px "JetBrains Mono", ui-monospace, monospace; color: var(--ink); }
+.key:hover { background: var(--surface-2); }
+.key-word { font: 500 12.5px Inter, sans-serif; }
+.staff-svg .bar-area { cursor: pointer; }
+.staff-svg .bar-area:hover { fill: rgba(31, 95, 100, .05); }
+.staff-svg .bar-area.is-active { fill: rgba(31, 95, 100, .09); }
+.staff-svg .bar-area.is-playing { fill: #ffeebf; }
+@media (max-width: 640px) {
+  .dock-bar { padding: 6px 12px; flex-wrap: wrap; gap: 6px; }
+  #staff { height: 24vh; padding: 0 8px; }
+  .line { margin-bottom: 16px; }
+}
+
+/* The sheet being typed in: beside the grid on wide screens, above it on narrow ones. */
+#grid-area.with-picture { display: grid; gap: 20px; align-items: start; }
+#picture-view { overflow: auto; max-height: 38vh; background: #f2f4f4; border-radius: 0 0 12px 12px; }
+#picture-view img { display: block; width: 100%; max-width: none; }
+@media (min-width: 1100px) {
+  #grid-area.with-picture { grid-template-columns: minmax(320px, 5fr) minmax(0, 7fr); max-width: none; }
+  #picture { position: sticky; top: 72px; }
+  #picture-view { max-height: calc(100vh - var(--dock, 60px) - 130px); min-height: 220px; }
+}

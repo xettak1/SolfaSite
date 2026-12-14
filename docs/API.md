@@ -47,8 +47,8 @@ FastAPI's OpenAPI schema is served at `/openapi.json` and Swagger UI at `/docs`.
 
 ## M5 status
 
-The API also supports pitch corrections, deterministic verification, JSON/CSV/
-HTML exports, and the daily `solfasite.cleanup_expired_projects` Celery Beat task.
+The API also supports pitch corrections, deterministic verification, and JSON/CSV/
+HTML exports.
 The upload endpoint validates file signatures, PDF page bounds, image format,
 and pixel limits before storing anything. The worker sends a complete PDF book
 or one raster image to Audiveris, imports the resulting single MusicXML score,
@@ -58,8 +58,7 @@ Recognition failures include a client-readable `error_detail` in job status.
 Interpreting a recognized PDF/image reuses its stored normalized score; it does
 not invoke Audiveris again. Run Audiveris on the worker host and configure
 `AUDIVERIS_EXECUTABLE` if it is not discoverable automatically.
-Projects untouched for `RETENTION_DAYS` (30 by default) are deleted with their
-stored files. Postgres/Redis/MinIO integration
+Scores are never deleted automatically, only by their owner. Postgres/Redis/MinIO integration
 and production deployment still require operational review, secret management,
 and backups.
 
@@ -74,3 +73,17 @@ count as use.
 
 `POST /projects/{id}/process` takes `"rerun": true` to read an upload again with
 the current reader; the result is saved as a new version.
+
+## Score type, sharing and songs
+
+- `POST /projects/{id}/process` needs `source_notation`: `staff` or `solfa` (not for
+  MusicXML). Each has one reader; there is no guessing and no fallback.
+- `GET /jobs/{id}` gives `error_code` and a plain `message`. Exception texts stay in the log.
+- Findings carry `plain`, the text to show.
+- `POST /projects/{id}/edits` also takes `set_words` (`event_id`, `verse`, `text`; a trailing
+  hyphen joins the next note) and `set_details` (`title`, `composer`, `subtitle`).
+- `POST /projects/{id}/share` with `has_permission: true` puts a copy in the library.
+- `GET /library?q=`, `GET /library/{id}` (first 8 bars), `POST /library/{id}/export`,
+  `DELETE /library/{id}` (owner only).
+- `POST|GET|PUT /compositions`, and `POST /compositions/from-upload/{upload_id}` to type in a
+  sheet that could not be read.

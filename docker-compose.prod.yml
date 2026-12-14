@@ -1,0 +1,85 @@
+# The public stack. Only the web ports are open; everything else is private.
+# See docs/HOSTING.md. Start it with:
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+name: solfasite-prod
+
+x-app: &app
+  image: solfasite
+  restart: unless-stopped
+  environment: &app-environment
+    APP_ENV: production
+    SECRET_KEY: ${SECRET_KEY:?set it in .env.prod}
+    DATABASE_URL: postgresql+psycopg://solfa:${POSTGRES_PASSWORD:?set it in .env.prod}@postgres:5432/solfa
+    REDIS_URL: redis://redis:6379/0
+    STORAGE_BACKEND: local
+    STORAGE_ROOT: /app/data/uploads
+    AUDIVERIS_EXECUTABLE: /opt/audiveris/bin/Audiveris
+    SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-30}
+  volumes:
+    - uploads:/app/data/uploads
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:?set it in .env.prod} --to api:8000
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+    depends_on: [api]
+
+  migrate:
+    <<: *app
+    build: .
+    command: ["uv", "run", "--no-sync", "alembic", "upgrade", "head"]
+    restart: "no"
+    healthcheck: {disable: true}
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  api:
+    <<: *app
+    depends_on: &ready
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  worker:
+    <<: *app
+    command: ["uv", "run", "--no-sync", "celery", "-A", "workers.tasks:celery_app", "worker", "-l", "info", "--concurrency=1"]
+    healthcheck: {disable: true}
+    depends_on: *ready
+
+  beat:
+    <<: *app
+    command: ["uv", "run", "--no-sync", "celery", "-A", "workers.tasks:celery_app", "beat", "-l", "info", "-s", "/tmp/celerybeat-schedule"]
+    healthcheck: {disable: true}
+    depends_on: *ready
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: solfa
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: solfa
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U solfa"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  caddy:
+  pgdata:
+  redis:
+  uploads:

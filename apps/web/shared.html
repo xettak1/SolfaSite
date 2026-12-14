@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Library · SolfaSite</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0" rel="stylesheet"/>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/tailwind.config.js"></script>
+  <link rel="stylesheet" href="/ui.css"/>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
+</head>
+<body>
+<main class="max-w-[1080px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
+  <div class="mb-6">
+    <h1 class="text-[26px] font-semibold">Library</h1>
+    <p class="text-muted mt-0.5">Scores others have already corrected. Find yours, look at the first bars, and download it.</p>
+  </div>
+  <div class="relative max-w-md mb-5">
+    <span class="material-symbols-outlined icon-sm absolute left-3 top-1/2 -translate-y-1/2 text-[#8a9493]">search</span>
+    <input class="input pl-9" id="search" type="search" placeholder="Search by title or composer" aria-label="Search the library"/>
+  </div>
+  <ul class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4" id="cards" aria-live="polite"></ul>
+  <div class="card hidden px-6 py-14 text-center" id="empty">
+    <div class="w-12 h-12 mx-auto rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center"><span class="material-symbols-outlined">local_library</span></div>
+    <h2 class="mt-4 text-[17px] font-semibold" id="empty-title"></h2>
+    <p class="mt-1 text-muted max-w-md mx-auto" id="empty-text"></p>
+    <a class="btn btn-primary mt-5" href="/library.html">Go to your scores</a>
+  </div>
+  <div class="text-center mt-6"><button class="btn btn-secondary hidden" id="more" type="button">Show more</button></div>
+</main>
+
+<dialog class="modal modal-wide" id="view">
+  <div class="modal-header"><div class="min-w-0"><h2 class="truncate" id="view-title"></h2><div class="text-[13px] text-muted mt-0.5" id="view-facts"></div></div>
+    <button class="btn btn-ghost btn-icon btn-sm" type="button" data-close aria-label="Close"><span class="material-symbols-outlined icon-sm">close</span></button></div>
+  <div class="modal-body">
+    <p class="text-[13.5px] text-muted whitespace-pre-line mb-3 hidden" id="view-about"></p>
+    <div class="rounded-xl border border-line bg-white p-3 overflow-auto max-h-[46vh]" id="view-music"></div>
+    <p class="hint mt-2" id="view-note"></p>
+    <div class="mt-4"><span class="label">Download</span>
+      <div class="flex flex-wrap gap-2" id="view-files">
+        <button class="btn btn-primary btn-sm" type="button" data-fmt="solfa-pdf">Tonic sol-fa</button>
+        <button class="btn btn-primary btn-sm" type="button" data-fmt="pdf">Staff notation</button>
+        <button class="btn btn-primary btn-sm" type="button" data-fmt="combined-pdf">Both</button>
+        <button class="btn btn-secondary btn-sm" type="button" data-fmt="musicxml">MusicXML</button>
+      </div></div>
+  </div>
+  <div class="modal-footer hidden" id="view-mine"><span class="text-[13px] text-muted mr-auto self-center">You shared this score.</span>
+    <a class="btn btn-secondary btn-sm" id="view-open">Open</a><button class="btn btn-danger-ghost btn-sm" id="view-stop" type="button">Stop sharing</button></div>
+</dialog>
+
+<script src="/shell.js"></script>
+<script>
+(function () {
+  if (!requireAuth()) return;
+  buildShell("shared");
+  const PAGE = 24, state = { q: "", offset: 0, open: null, turn: 0 };
+  const sharpen = (text) => esc(text).replace(/([A-G])b/g, "$1♭").replace(/#/g, "♯");
+  const facts = (s) => [s.doh && sharpen(s.doh), s.meter && `${esc(s.meter)} time`, `${s.bars} bar${s.bars === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
+  const card = (s) => `<li><button class="card w-full h-full text-left p-4 hover:border-[#b8c0c0] transition-colors" type="button" data-id="${esc(s.id)}">
+    <span class="flex items-start gap-2"><span class="font-semibold text-[15px] min-w-0 flex-1 break-words">${esc(s.title)}</span>${s.mine ? '<span class="badge badge-brand">Yours</span>' : ""}</span>
+    <span class="block text-[13.5px] mt-0.5 min-h-[20px]">${esc((s.composer || "").split("\n")[0])}</span>
+    <span class="block text-[13px] text-muted mt-2">${facts(s)}</span>
+    <span class="block text-[12.5px] text-muted mt-0.5">${s.downloads ? `${s.downloads} download${s.downloads === 1 ? "" : "s"}` : "New"}</span></button></li>`;
+
+  async function load(more = false) {
+    const turn = ++state.turn;
+    if (!more) state.offset = 0;
+    try {
+      const params = new URLSearchParams({ limit: String(PAGE), offset: String(state.offset) });
+      if (state.q) params.set("q", state.q);
+      const got = await request(`/library?${params}`);
+      if (turn !== state.turn) return;
+      const html = got.items.map(card).join("");
+      if (more) $("#cards").insertAdjacentHTML("beforeend", html); else $("#cards").innerHTML = html;
+      state.offset += got.items.length;
+      $("#more").classList.toggle("hidden", state.offset >= got.total);
+      $("#empty").classList.toggle("hidden", got.total > 0);
+      $("#empty-title").textContent = state.q ? "No matching scores" : "Nothing shared yet";
+      $("#empty-text").textContent = state.q ? `No shared score matches "${state.q}".`
+        : "When you have corrected a score, open it and choose Share. It then shows up here for everyone.";
+    } catch (err) { toast(err.message, "error"); }
+  }
+
+  const view = $("#view");
+  closeOnBackdrop(view);
+  $("[data-close]", view).addEventListener("click", () => view.close());
+  $("#cards").addEventListener("click", async (e) => {
+    const button = e.target.closest("button[data-id]");
+    if (!button) return;
+    button.disabled = true;
+    try {
+      const s = state.open = await request(`/library/${encodeURIComponent(button.dataset.id)}`);
+      $("#view-title").textContent = s.title;
+      $("#view-facts").innerHTML = [esc((s.composer || "").split("\n")[0]), facts(s)].filter(Boolean).join(" · ");
+      $("#view-about").textContent = s.subtitle || "";
+      $("#view-about").classList.toggle("hidden", !s.subtitle);
+      $("#view-music").innerHTML = s.preview_svg;
+      $("#view-note").textContent = s.preview_bars < s.bars ? `The first ${s.preview_bars} of ${s.bars} bars. The download has all of them.` : "";
+      $("#view-mine").classList.toggle("hidden", !s.mine);
+      $("#view-open").classList.toggle("hidden", !s.project_id);
+      if (s.project_id) $("#view-open").href = `/${s.written_here ? "composer" : "review"}.html?project=${encodeURIComponent(s.project_id)}`;
+      view.showModal();
+    } catch (err) { toast(err.message, "error"); load(); }
+    finally { button.disabled = false; }
+  });
+  $("#view-files").addEventListener("click", async (e) => {
+    const button = e.target.closest("button[data-fmt]");
+    if (!button) return;
+    button.disabled = true;
+    try { await saveFile(`/library/${encodeURIComponent(state.open.id)}/export`, button.dataset.fmt, state.open.title); }
+    catch (err) { toast(err.message, "error"); }
+    finally { button.disabled = false; }
+  });
+  $("#view-stop").addEventListener("click", async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    try { await request(`/library/${encodeURIComponent(state.open.id)}`, { method: "DELETE" }); view.close(); toast("Taken out of the library", "success"); load(); }
+    catch (err) { toast(err.message, "error"); }
+    finally { button.disabled = false; }
+  });
+  let timer = 0;
+  $("#search").addEventListener("input", (e) => { clearTimeout(timer); timer = setTimeout(() => { state.q = e.target.value.trim(); load(); }, 250); });
+  $("#more").addEventListener("click", () => load(true));
+  load();
+})();
+</script>
+</body>
+</html>

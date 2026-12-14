@@ -1,6 +1,8 @@
 # Song Composer (premium): plan
 
-Status: proposal, not started. Owner decisions needed are listed at the end.
+Status: sol-fa writing is built (`apps/web/composer.*`, `services/api/app/compositions.py`),
+with live staff, words, repeats, playback, export and sharing. Not built: writing on the
+staff, dynamics, and payment. Hosting and charging are in `HOSTING.md`.
 
 ## Goal
 

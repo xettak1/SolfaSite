@@ -32,6 +32,7 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from music_engine.exceptions import EditError
 from music_engine.models.score import (
+    LyricVerse,
     Measure,
     MusicEvent,
     NormalizedScore,
@@ -122,8 +123,29 @@ class DeleteMeasureOp(BaseModel):
     measure_id: str = Field(min_length=1, max_length=200)
 
 
+class SetWordsOp(BaseModel):
+    """Set the words sung on one note in one verse; empty ``text`` removes them.
+
+    A trailing hyphen ("Nya-") joins the syllable to the next one.
+    """
+
+    op: Literal["set_words"] = "set_words"
+    event_id: str = Field(min_length=1, max_length=200)
+    verse: int = Field(default=1, ge=1, le=20)
+    text: str = Field(max_length=120)
+
+
+class SetDetailsOp(BaseModel):
+    """Change what is printed above the music. Omitted fields stay; empty ones are cleared."""
+
+    op: Literal["set_details"] = "set_details"
+    title: str | None = Field(default=None, max_length=200)
+    composer: str | None = Field(default=None, max_length=500)
+    subtitle: str | None = Field(default=None, max_length=1000)
+
+
 ScoreEdit = Annotated[
-    AddNoteOp | UpdateNoteOp | DeleteNoteOp | InsertMeasureOp | DeleteMeasureOp,
+    AddNoteOp | UpdateNoteOp | DeleteNoteOp | InsertMeasureOp | DeleteMeasureOp | SetWordsOp | SetDetailsOp,
     Field(discriminator="op"),
 ]
 
@@ -165,6 +187,10 @@ def apply_edits(score: NormalizedScore, edits: list[ScoreEdit]) -> NormalizedSco
             elif isinstance(edit, DeleteMeasureOp):
                 _delete_measure(working, edit)
                 measure_ops = True
+            elif isinstance(edit, SetWordsOp):
+                _set_words(working, edit)
+            elif isinstance(edit, SetDetailsOp):
+                _set_details(working, edit)
             else:  # pragma: no cover - discriminated union covers all cases
                 raise EditError(f"unknown edit operation {edit!r}")
         except (ValidationError, ValueError) as exc:
@@ -252,6 +278,94 @@ def _sort_events(measure: Measure) -> None:
     measure.events.sort(key=lambda event: event.onset_f)
 
 
+def _make_room(measure: Measure, part_id: str, start: Fraction, end: Fraction) -> None:
+    """Cut the part's rests back to what is left of them beside ``start``..``end``."""
+    kept: list[MusicEvent] = []
+    for event in measure.events:
+        stop = event.onset_f + event.duration_f
+        if event.part_id != part_id or event.kind != "rest" or stop <= start or event.onset_f >= end:
+            kept.append(event)
+            continue
+        if event.onset_f < start:
+            before = event.model_copy(deep=True)
+            before.duration = format_fraction(start - event.onset_f)
+            kept.append(before)
+        if stop > end:
+            after = event.model_copy(deep=True)
+            if event.onset_f < start:
+                after.event_id = f"edit-{uuid4().hex[:10]}"
+            after.onset = format_fraction(end)
+            after.duration = format_fraction(stop - end)
+            kept.append(after)
+    measure.events[:] = kept
+    _sort_events(measure)
+
+
+_JOINS_NEXT = ("begin", "middle")
+
+
+def _write_words(event: MusicEvent, verse: int, text: str, syllabic: str | None) -> None:
+    value = LyricVerse.model_validate({"verse": max(verse, 2), "text": text or "-", "syllabic": syllabic})
+    if verse == 1:
+        event.lyric = text or None
+        event.lyric_syllabic = value.syllabic if text else None
+        event.lyric_extend = False
+        return
+    event.more_lyrics = sorted(
+        [line for line in event.more_lyrics if line.verse != verse] + ([value] if text else []),
+        key=lambda line: line.verse,
+    )
+
+
+def _set_words(score: NormalizedScore, op: SetWordsOp) -> None:
+    _, event = _find_event(score, op.event_id)
+    if event.kind != "note":
+        raise EditError(f"set_words: event {op.event_id!r} is a rest; words go on notes")
+    text = " ".join(op.text.split())
+    joins = len(text) > 1 and text.endswith("-")
+    text = text.strip("-").strip()
+    sung = [
+        other for measure in score.measures for other in measure.events
+        if other.part_id == event.part_id and other.kind == "note"
+    ]
+    at = next(index for index, other in enumerate(sung) if other.event_id == event.event_id)
+
+    def neighbour(others: list[MusicEvent]) -> tuple[MusicEvent, str, str | None] | None:
+        for other in others:
+            words = other.lyric_for(op.verse)
+            if words:
+                return other, words[0], words[1]
+        return None
+
+    before, after = neighbour(sung[:at][::-1]), neighbour(sung[at + 1 :])
+    if not text:
+        _write_words(event, op.verse, "", None)
+        joined = bool(before and before[2] in _JOINS_NEXT)
+    else:
+        follows = bool(before and before[2] in _JOINS_NEXT)
+        syllabic = ("middle" if joins else "end") if follows else ("begin" if joins else "single")
+        _write_words(event, op.verse, text, syllabic)
+        joined = joins
+    if after:  # the next syllable now starts a word, or carries this one on
+        goes_on = after[2] in _JOINS_NEXT
+        syllabic = ("middle" if goes_on else "end") if joined else ("begin" if goes_on else "single")
+        if syllabic != (after[2] or "single"):
+            _write_words(after[0], op.verse, after[1], syllabic)
+
+
+def _set_details(score: NormalizedScore, op: SetDetailsOp) -> None:
+    def clean(value: str) -> str | None:
+        lines = [" ".join(line.split()) for line in value.splitlines()]
+        return "\n".join(line for line in lines if line) or None
+
+    if op.title is not None:
+        score.movement_title = clean(op.title)
+    if op.composer is not None:
+        score.composer = clean(op.composer)
+    if op.subtitle is not None:
+        score.subtitle = clean(op.subtitle)
+
+
 def _add_note(score: NormalizedScore, op: AddNoteOp) -> None:
     measure = _find_measure(score, op.measure_id)
     if op.part_id not in {part.part_id for part in score.parts}:
@@ -269,6 +383,7 @@ def _add_note(score: NormalizedScore, op: AddNoteOp) -> None:
             octave=op.octave,
             sounding_octave_shift=_inherit_shift(score, op.part_id),
         )
+    _make_room(measure, op.part_id, measure.start_offset_f + rel, measure.start_offset_f + rel + dur)
     event_id = f"edit-{uuid4().hex[:10]}"
     event = MusicEvent(
         event_id=event_id,

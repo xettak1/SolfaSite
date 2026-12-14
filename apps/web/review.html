@@ -56,15 +56,19 @@
             <button class="menu-item export-fmt" data-fmt="combined-pdf" role="menuitem" type="button"><span class="material-symbols-outlined">picture_as_pdf</span><span>Both<small>Each line of staff music with its sol-fa under it</small></span></button>
             <div class="menu-sep"></div>
             <div class="menu-heading">Other files</div>
+            <button class="menu-item export-fmt" data-fmt="musicxml" role="menuitem" type="button"><span class="material-symbols-outlined">library_music</span><span>MusicXML<small>Opens in MuseScore, Sibelius and Finale</small></span></button>
             <button class="menu-item export-fmt" data-fmt="html" role="menuitem" type="button"><span class="material-symbols-outlined">article</span><span>Sol-fa web page<small>HTML file you can open or print</small></span></button>
             <button class="menu-item export-fmt" data-fmt="csv" role="menuitem" type="button"><span class="material-symbols-outlined">table_chart</span><span>Spreadsheet (CSV)<small>One row per note</small></span></button>
             <button class="menu-item export-fmt" data-fmt="json" role="menuitem" type="button"><span class="material-symbols-outlined">data_object</span><span>Data (JSON)<small>Full score and sol-fa</small></span></button>
           </div>
         </div>
+        <button class="btn btn-secondary" id="share-btn" type="button"><span class="material-symbols-outlined icon-sm">group_add</span><span id="share-label">Share</span></button>
         <!-- More -->
         <div class="relative">
           <button class="btn btn-secondary btn-icon" id="more-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions"><span class="material-symbols-outlined icon-sm">more_horiz</span></button>
           <div class="menu hidden right-0 mt-2 w-[270px]" id="more-menu" role="menu">
+            <button class="menu-item" id="details-btn" role="menuitem" type="button"><span class="material-symbols-outlined">title</span>Title, composer, description…</button>
+            <button class="menu-item" id="words-btn" role="menuitem" type="button"><span class="material-symbols-outlined">lyrics</span>Add a line of words</button>
             <button class="menu-item" id="interp-btn" role="menuitem" type="button"><span class="material-symbols-outlined">key</span>Change key, meter or style…</button>
             <button class="menu-item" id="reread-btn" role="menuitem" type="button"><span class="material-symbols-outlined">restart_alt</span>Read the original file again</button>
             <button class="menu-item" id="verify-btn" role="menuitem" type="button"><span class="material-symbols-outlined">fact_check</span>Run the checks again</button>
@@ -83,7 +87,7 @@
   <section class="min-w-0">
     <div class="flex items-center gap-2 text-[13px] text-muted mb-3">
       <span class="material-symbols-outlined icon-xs">touch_app</span>
-      <span>Click a note to change it. Point at a bar for bar tools.</span>
+      <span>Click a note to change it, an empty beat to add one, or a word to rewrite it.</span>
     </div>
     <div class="sheet p-4 sm:p-8 overflow-x-auto">
       <div id="score-paper"><div class="py-16 text-center text-muted">Loading score…</div></div>
@@ -129,7 +133,7 @@
       <div id="edit-empty" class="py-8 text-center">
         <div class="w-11 h-11 mx-auto rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center"><span class="material-symbols-outlined">edit</span></div>
         <p class="mt-3 font-medium">No note selected</p>
-        <p class="mt-1 text-[13px] text-muted">Click a note on the sheet to change its pitch or length. Drag across the sheet to pick several notes, or Shift-click to add one at a time. Click a voice letter (S, A, T, B) to pick that voice on the whole line, or double-click a voice in a bar to pick it in that bar. To add a note, point at a bar and press <span class="material-symbols-outlined icon-xs align-[-3px]">add</span>.</p>
+        <p class="mt-1 text-[13px] text-muted">Click a note on the sheet to change it, or an empty beat to put a note there. Drag across the sheet to pick several notes, or Shift-click to add one at a time. Click a voice letter (S, A, T, B) to pick that voice on the whole line, or double-click a voice in a bar to pick it in that bar.</p>
       </div>
       <div id="multi-form" class="hidden flex flex-col gap-4">
         <div class="flex items-start justify-between gap-3">
@@ -191,15 +195,18 @@
             <button class="flex-1" type="button" data-kind="rest" aria-pressed="false">Rest</button>
           </div>
         </div>
-        <div class="grid grid-cols-3 gap-3" id="pitch-box">
-          <div><label class="label" for="edit-step">Note</label>
-            <select class="select" id="edit-step"><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>A</option><option>B</option></select></div>
-          <div><label class="label" for="edit-alter">Sharp / flat</label>
-            <select class="select" id="edit-alter"><option value="0">Natural</option><option value="1">Sharp ♯</option><option value="-1">Flat ♭</option></select></div>
-          <div><label class="label" for="edit-octave">Octave</label>
-            <select class="select" id="edit-octave"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div>
+        <div class="flex flex-col gap-3" id="pitch-box">
+          <div>
+            <span class="label">Sol-fa</span>
+            <div class="grid grid-cols-7 gap-1" id="solfa-keys"></div>
+          </div>
+          <div class="grid grid-cols-[minmax(0,1fr)_110px] gap-3">
+            <div><label class="label" for="edit-pitch">Note (sol-fa)</label><select class="select" id="edit-pitch"></select></div>
+            <div><label class="label" for="edit-octave">Octave</label>
+              <select class="select" id="edit-octave"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div>
+          </div>
+          <p class="hint -mt-1">Octave 4 starts at middle C. You can also type d, r, m, f, s, l or t, then press Enter.</p>
         </div>
-        <p class="hint -mt-2">Octave 4 starts at middle C.</p>
         <div class="grid grid-cols-2 gap-3">
           <div><label class="label" for="edit-duration">Length</label>
             <select class="select" id="edit-duration">
@@ -216,6 +223,11 @@
           <div><label class="label" for="edit-onset">Starts on beat</label>
             <select class="select" id="edit-onset"></select></div>
         </div>
+        <div id="words-box">
+          <label class="label" for="edit-words">Words</label>
+          <input class="input" id="edit-words" type="text" maxlength="120" autocomplete="off" placeholder="Sung on this note"/>
+          <p class="hint">End with a hyphen (Nya-) when the word carries on to the next note.</p>
+        </div>
         <div class="flex items-center justify-between gap-2 pt-2 border-t border-line">
           <button class="btn btn-danger-ghost btn-sm" id="delete-event-btn" type="button"><span class="material-symbols-outlined icon-xs">delete</span>Delete note</button>
           <button class="btn btn-primary" id="commit-correction-btn" type="button">Save change</button>
@@ -225,6 +237,32 @@
     </div>
   </aside>
 </main>
+
+<!-- Title, composer, description -->
+<dialog class="modal" id="details-dialog">
+  <form method="dialog">
+    <div class="modal-header"><h2>Top of the score</h2><button class="btn btn-ghost btn-icon btn-sm" type="button" data-close aria-label="Close"><span class="material-symbols-outlined icon-sm">close</span></button></div>
+    <div class="modal-body flex flex-col gap-4">
+      <div><label class="label" for="dt-title">Title</label><input class="input" id="dt-title" maxlength="200" autocomplete="off"/>
+        <p class="hint hidden" id="dt-read">The sheet says "<span></span>". <button class="underline text-brand-600" type="button">Use it</button></p></div>
+      <div><label class="label" for="dt-composer">Composer, arranger, date</label><textarea class="textarea" id="dt-composer" rows="3" maxlength="500" placeholder="One per line"></textarea></div>
+      <div><label class="label" for="dt-subtitle">Description</label><textarea class="textarea" id="dt-subtitle" rows="3" maxlength="1000" placeholder="Occasion, dedication, source of the words"></textarea></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-secondary" type="button" data-close>Cancel</button><button class="btn btn-primary" value="ok">Save</button></div>
+  </form>
+</dialog>
+
+<!-- Read the file again -->
+<dialog class="modal" id="reread-dialog">
+  <form method="dialog">
+    <div class="modal-header"><h2>Read the original file again</h2></div>
+    <div class="modal-body flex flex-col gap-4">
+      <p class="text-muted">The result is saved as a new version. Your changes stay in the earlier versions.</p>
+      <fieldset><legend class="label">What kind of score is it?</legend><div class="flex flex-col gap-2" id="rr-types"></div></fieldset>
+    </div>
+    <div class="modal-footer"><button class="btn btn-secondary" type="button" data-close>Cancel</button><button class="btn btn-primary" id="rr-go" value="ok">Read again</button></div>
+  </form>
+</dialog>
 
 <!-- Change key / meter / style -->
 <dialog class="modal" id="interp-dialog">
@@ -294,7 +332,7 @@
   const prefs = getPrefs();
   $("#play-bpm").value = prefs.bpm;
 
-  const state = { revision: null, events: new Map(), measures: new Map(), barNo: new Map(), selected: null, multi: new Set(), keyOf: new Map(), fix: null, mode: "idle", addMeasure: null, baseline: null, filter: "all" };
+  const state = { revision: null, events: new Map(), measures: new Map(), barNo: new Map(), selected: null, multi: new Set(), keyOf: new Map(), dohOf: new Map(), tsOf: new Map(), wordRows: 0, near: null, fix: null, mode: "idle", addMeasure: null, baseline: null, filter: "all" };
   const VOICE = { S: "Soprano", A: "Alto", T: "Tenor", B: "Bass" };
 
   // Exact fractions (the API stores onsets and durations as "p/q" strings).
@@ -313,20 +351,29 @@
       const rev = await request(`/projects/${pid}/solfa`);
       state.revision = rev;
       state.events.clear(); state.measures.clear(); state.barNo.clear(); state.keyOf.clear();
-      let fifths = 0;
+      state.tsOf.clear();
+      let fifths = 0, ts = (rev.score?.measures || []).map((m) => m.time_signature).find(Boolean) || null;
       for (const m of rev.score?.measures || []) {
         state.measures.set(m.measure_id, m);
         if (m.key_signature) fifths = m.key_signature.fifths;
         state.keyOf.set(m.measure_id, fifths);
+        ts = m.time_signature || ts;
+        state.tsOf.set(m.measure_id, ts);
         state.barNo.set(m.measure_id, state.barNo.size + 1);
         for (const e of m.events || []) state.events.set(e.event_id, { event: e, measure: m });
       }
+      findDoh(rev);
+      // A word being typed while the last one was saved carries on after the redraw.
+      const open = typing && { event: typing.el.dataset.event, verse: typing.el.dataset.verse, value: typing.input.value };
+      typing = null;
       renderHeader(rev); renderSheet(rev); renderFindings(); renderVerifyStatus(); renderPlayParts(rev); fillPartSelect(rev);
       const kept = [...state.multi].filter((id) => state.events.has(id));
       if (kept.length > 1) selectMany(kept, { switchTab: false });
       else if (state.selected && state.events.has(state.selected)) selectEvent(state.selected, { reveal: false, switchTab: false });
       else clearSelection();
       refreshFix();
+      const again = open && $(`#score-paper .lyric[data-event="${CSS.escape(open.event)}"][data-verse="${open.verse}"]`);
+      if (again) openWord(again, open.value);
     } catch (err) {
       $("#rev-title").textContent = "Couldn't open this score";
       $("#score-paper").innerHTML = `<div class="py-16 text-center"><div class="notice notice-danger inline-flex text-left"><span class="material-symbols-outlined">error</span><span>${esc(err.message)}</span></div>
@@ -346,6 +393,7 @@
     $("#meta-measures").textContent = `${measures.length} bar${measures.length === 1 ? "" : "s"}`;
     const ts = measures.map((m) => m.time_signature).find(Boolean);
     $("#meta-meter").textContent = ts ? `${tsText(ts)} time` : "No meter";
+    $("#share-label").textContent = rev.shared_id ? "Shared" : "Share";
     $("#rev-label").textContent = rev.parent_revision ? `Version ${rev.number} · edited from ${rev.parent_revision}` : `Version ${rev.number}`;
   }
 
@@ -359,6 +407,78 @@
   const num = (s) => { const f = toFrac(s); return f.n / f.d; };
   const EPS = 1e-6;
   const QUARTER_PLACES = [0, 0.25, 0.5, 0.75];
+
+  // --- Sol-fa names ---------------------------------------------------------------
+  // Which note is doh in each bar (as a count of sharps), worked out from the
+  // sol-fa already written there, so the names here always agree with the sheet.
+  const LETTERS = "CDEFGAB", SOLFA = ["d", "r", "m", "f", "s", "l", "t"];
+  const RAISED = { 0: "de", 1: "re", 3: "fe", 4: "se", 5: "le" };
+  const LOWERED = { curwen: { 1: "ra", 2: "ma", 4: "ba", 5: "lo", 6: "ta" }, movable: { 1: "ra", 2: "me", 4: "se", 5: "le", 6: "te" } };
+  const ACCIDENTAL = { "-2": "𝄫", "-1": "♭", 0: "", 1: "♯", 2: "𝄪" };
+  // 1 when the key sharpens this note, -1 when it flattens it.
+  const keyAlter = (fifths, step) => Math.floor((fifths - "FCGDAEB".indexOf(step) + 6) / 7);
+  const dohStep = (fifths) => "FCGDAEB"[(((fifths + 1) % 7) + 7) % 7];
+  function dohOfNote(result, pitch) {
+    const degree = SOLFA.indexOf(result?.letter || result?.syllable);
+    if (degree < 0 || !pitch) return null;
+    const letter = LETTERS[(LETTERS.indexOf(pitch.step) - degree + 7) % 7];
+    for (let fifths = -7; fifths <= 7; fifths++) {
+      if (dohStep(fifths) === letter && keyAlter(fifths, pitch.step) === (pitch.alter || 0)) return fifths;
+    }
+    return null;
+  }
+  function findDoh(rev) {
+    state.dohOf.clear();
+    const results = new Map((rev.conversion?.results || []).map((r) => [r.event_id, r]));
+    const measures = rev.score?.measures || [];
+    let doh = null;
+    for (const m of measures) {
+      const votes = new Map();
+      for (const e of m.events || []) {
+        const f = e.kind === "note" ? dohOfNote(results.get(e.event_id), e.pitch) : null;
+        if (f !== null) votes.set(f, (votes.get(f) || 0) + 1);
+      }
+      if (votes.size) doh = [...votes].sort((a, b) => b[1] - a[1])[0][0];
+      state.dohOf.set(m.measure_id, doh);
+    }
+    // Bars before the first note take its key.
+    const first = [...state.dohOf.values()].find((f) => f !== null);
+    for (const m of measures) if (state.dohOf.get(m.measure_id) === null) state.dohOf.set(m.measure_id, first ?? state.keyOf.get(m.measure_id) ?? 0);
+  }
+  function solfaName(step, alter, measure) {
+    const fifths = state.dohOf.get(measure.measure_id) ?? 0;
+    const degree = (LETTERS.indexOf(step) - LETTERS.indexOf(dohStep(fifths)) + 7) % 7;
+    const off = alter - keyAlter(fifths, step);
+    if (off === 0) return SOLFA[degree];
+    const flats = (state.revision?.profile_id || "").startsWith("movable") ? LOWERED.movable : LOWERED.curwen;
+    return (off === 1 ? RAISED[degree] : off === -1 ? flats[degree] : "") || "";
+  }
+  // "A4 (m)"
+  function noteName(pitch, measure) {
+    if (!pitch) return "—";
+    const sung = solfaName(pitch.step, pitch.alter || 0, measure);
+    return `${pitch.step}${ACCIDENTAL[pitch.alter || 0] ?? ""}${pitch.octave}${sung ? ` (${sung})` : ""}`;
+  }
+  // The notes to choose from, named for the key of the bar: the scale first, then the rest.
+  function fillPitches(measure) {
+    const fifths = state.dohOf.get(measure.measure_id) ?? 0, from = LETTERS.indexOf(dohStep(fifths));
+    const option = (step, alter) => {
+      const sung = solfaName(step, alter, measure);
+      return `<option value="${step}|${alter}">${step}${ACCIDENTAL[alter]}${sung ? ` (${sung})` : ""}</option>`;
+    };
+    const scale = SOLFA.map((_, i) => LETTERS[(from + i) % 7]).map((step) => [step, keyAlter(fifths, step)]);
+    const others = scale.flatMap(([step, a]) => [[step, a - 1], [step, a + 1]]).filter(([step, a]) => Math.abs(a) <= 1 && solfaName(step, a, measure));
+    $("#edit-pitch").innerHTML = `<optgroup label="In this key">${scale.map((n) => option(...n)).join("")}</optgroup><optgroup label="Sharps, flats and naturals">${others.map((n) => option(...n)).join("")}</optgroup>`;
+    $("#solfa-keys").innerHTML = scale.map(([step, a], i) => `<button class="btn btn-secondary btn-sm solfa" style="padding:0" type="button" data-pitch="${step}|${a}" title="${step}${ACCIDENTAL[a]}">${SOLFA[i]}</button>`).join("");
+  }
+  const chosenPitch = () => { const [step, alter] = $("#edit-pitch").value.split("|"); return { step, alter: Number(alter), octave: Number($("#edit-octave").value) }; };
+  function choosePitch(step, alter, octave) {
+    const value = `${step}|${alter}`, sel = $("#edit-pitch");
+    if (![...sel.options].some((o) => o.value === value)) sel.insertAdjacentHTML("beforeend", `<option value="${value}">${step}${ACCIDENTAL[alter] ?? ""}</option>`);
+    sel.value = value;
+    if (octave !== undefined) $("#edit-octave").value = String(octave);
+    $$("#solfa-keys button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.pitch === value)));
+  }
 
   function syllable(result) {
     const text = result?.letter || result?.syllable;
@@ -419,6 +539,9 @@
     return s === "begin" ? `${w.text}-` : s === "middle" ? `-${w.text}-` : w.text;
   }
 
+  // The way a word is typed: "Nya-" when it carries on to the next note.
+  const rawWord = (w) => w.text + (w.syllabic === "begin" || w.syllabic === "middle" ? "-" : "");
+
   // How a marking reads on the sheet.
   function markLabel(mk) {
     if (mk.kind === "dynamic") return { html: esc(mk.value), cls: "mk-dyn" };
@@ -476,7 +599,7 @@
     const satb = parts.length >= 4;
     const upperParts = satb ? parts.slice(0, -1).filter(sung) : parts.filter(sung).slice(0, 1);
     const lowerPart = satb && sung(parts[parts.length - 1]) ? parts[parts.length - 1] : null;
-    const upperVerses = versesIn(upperParts);
+    let upperVerses = versesIn(upperParts);
     const wordKey = (e, v) => `${e.measure_id}|${num(e.onset)}|${v}|${wordsOf(e, v)?.text}`;
     const upperKeys = new Set();
     for (const e of allEvents) {
@@ -487,6 +610,9 @@
     const lowerDiffers = lowerEvents.some((e) => Array.from({ length: versesOf(e) }, (_, i) => i + 1)
       .some((v) => wordsOf(e, v) && !upperKeys.has(wordKey(e, v))));
     const lowerVerses = lowerDiffers ? versesIn([lowerPart]) : 0;
+    // A row asked for with "Add a line of words", beyond those that already have some.
+    if (!upperParts.length && parts.length) upperParts.push(parts[0]);
+    upperVerses += state.wordRows;
     const lyricRow = upperVerses ? (satb ? 2 : parts.indexOf(upperParts[0]) + 1) : -1;
     const rowLabels = parts.map((p) => p.voice_role && p.voice_role !== "unknown" ? p.voice_role : (p.label || p.part_id).slice(0, 3));
     const rowParts = parts.map((p) => p.part_id);
@@ -517,7 +643,13 @@
     // the voices on every line, when the score has any.
     const hasMarks = measures.some((m) => (m.markings || []).length);
 
-    let html = `<div class="text-center mb-6"><h2 class="text-[22px] sm:text-[26px] font-bold uppercase tracking-wide">${esc(rev.project_name || "Score")}</h2></div>`;
+    const credit = (rev.score?.composer || "").split("\n").filter(Boolean).map((line, i) => `<span class="block${i ? "" : " font-semibold"}">${esc(line)}</span>`).join("");
+    const about = esc(rev.score?.subtitle || "").replace(/\n/g, "<br>");
+    let html = `<button class="score-head" type="button" data-details title="Change the title, composer or description">
+      <span class="block text-[22px] sm:text-[26px] font-bold uppercase tracking-wide">${esc(rev.project_name || "Score")}</span>
+      ${about ? `<span class="block mt-1 text-[14px] italic text-[#444]">${about}</span>` : ""}
+      ${credit ? `<span class="block mt-2 text-right text-[13.5px] text-[#333]">${credit}</span>` : ""}
+      <span class="score-head-hint"><span class="material-symbols-outlined icon-xs">edit</span>${credit || about ? "Edit" : "Add composer and description"}</span></button>`;
     html += `<div class="flex items-end justify-between mb-4 text-[15px]"><span class="font-semibold">${esc(rev.doh_label || "")}</span><span class="text-[#555]">${esc(firstTs ? tsText(firstTs) : "")}</span></div>`;
     html += '<div class="flex flex-col gap-5">';
     for (let s = 0; s < bars.length; s += perSystem) {
@@ -535,7 +667,7 @@
         const no = state.barNo.get(m.measure_id);
         const issue = issues.get(m.measure_id);
         const dot = issue ? `<button class="issue-dot issue-${esc(issue.severity)}" type="button" data-fix="${issue.index}" title="${issue.count} check${issue.count === 1 ? "" : "s"} on this bar. Click to fix." aria-label="Fix the checks on bar ${no}"></button>` : "";
-        html += `<div class="bar" data-measure-id="${esc(m.measure_id)}">
+        html += `<div class="bar" data-measure-id="${esc(m.measure_id)}" data-pad="${pad}" data-slot="${t.slotLen}">
           <div class="h-6 flex items-center gap-1.5 text-[11px] font-semibold text-[#777]">${m.repeat_start ? '<span class="repeat-sign" title="Repeat from here">‖:</span>' : ""}${no}${dot}${m.repeat_ending ? `<span class="ending-label">${m.repeat_ending === 1 ? "1st" : m.repeat_ending === 2 ? "2nd" : `${m.repeat_ending}th`} time</span>` : ""}${m.repeat_end ? '<span class="repeat-sign ml-auto" title="Go back and repeat">:‖</span>' : ""}</div>
           <div class="bar-tools">
             <button class="bar-tool" type="button" data-act="add-note" data-measure="${esc(m.measure_id)}" title="Add a note to this bar" aria-label="Add a note to bar ${no}"><span class="material-symbols-outlined">add</span></button>
@@ -547,27 +679,27 @@
           const mine = evs.filter((e) => e.part_id === part.part_id).sort((a, b) => a._pos - b._pos);
           const label = (e, what) => esc(`${partLabel(part)}, bar ${no}, ${what}`);
           const ctx = {
-            note: (e) => `<span class="ev" role="button" tabindex="0" data-event="${esc(e.event_id)}" title="${label(e, pitchName(e.pitch))}">${syllable(results.get(e.event_id))}</span>`,
-            hold: (e) => `<span class="ev ev-hold" role="button" tabindex="0" data-event="${esc(e.event_id)}" title="${label(e, `${pitchName(e.pitch)} held`)}">-</span>`,
-            rest: (e) => `<span class="ev ev-rest" role="button" tabindex="0" data-event="${esc(e.event_id)}" title="${label(e, "rest")}"></span>`,
+            note: (e) => `<span class="ev" role="button" tabindex="0" data-event="${esc(e.event_id)}" title="${label(e, noteName(e.pitch, m))}">${syllable(results.get(e.event_id))}</span>`,
+            hold: (e) => `<span class="ev ev-hold" role="button" tabindex="0" data-event="${esc(e.event_id)}" title="${label(e, `${noteName(e.pitch, m)} held`)}">-</span>`,
+            rest: (e) => `<span class="ev ev-rest" role="button" tabindex="0" data-event="${esc(e.event_id)}" title="${label(e, "empty: click to add a note")}"></span>`,
           };
           return Array.from({ length: slots }, (_, k) => slotHtml(mine, k * t.slotLen, t.slotLen, ctx));
         });
         // One verse's words from the given parts, first part winning where two share a place.
+        // A note without a word keeps a place there to click.
         const wordRow = (sources, verse) => {
-          const taken = new Set();
-          const words = [];
+          const places = new Map();
           for (const p of sources) {
             for (const e of evs) {
-              const w = e.part_id === p.part_id ? wordsOf(e, verse) : null;
-              const at = e._pos.toFixed(4);
-              if (w && !taken.has(at)) { taken.add(at); words.push({ pos: e._pos, w }); }
+              if (e.part_id !== p.part_id || e.kind !== "note" || e.tie === "stop" || e.tie === "continue") continue;
+              const w = wordsOf(e, verse), at = e._pos.toFixed(4);
+              if (!places.has(at) || (w && !places.get(at).w)) places.set(at, { pos: e._pos, w, id: e.event_id });
             }
           }
-          words.sort((a, b) => a.pos - b.pos);
+          const words = [...places.values()].sort((a, b) => a.pos - b.pos);
           return Array.from({ length: slots }, (_, k) => words
             .filter(({ pos }) => pos >= k * t.slotLen - EPS && pos < (k + 1) * t.slotLen - EPS)
-            .map(({ w }) => `<span class="lyric">${esc(lyricText(w))}</span>`).join(" "));
+            .map(({ w, id }) => `<span class="lyric${w ? "" : " lyric-empty"}" role="button" tabindex="0" data-event="${esc(id)}" data-verse="${verse}" data-text="${esc(w ? rawWord(w) : "")}" title="${w ? "Change this word" : "Add a word here"}">${w ? esc(lyricText(w)) : ""}</span>`).join(" "));
         };
         if (lyricRow >= 0) {
           rows.splice(lyricRow, 0, ...Array.from({ length: upperVerses }, (_, i) => wordRow(upperParts, i + 1)));
@@ -580,7 +712,7 @@
           cells.forEach((cell, k) => {
             const sep = isLyric || k === 0 ? "" : t.compound && k % 3 === 0 ? "/" : ":";
             const voiceAttr = r >= 0 && rowParts[r] ? ` data-part="${esc(rowParts[r])}"` : "";
-            html += `<div class="h-6 flex items-center whitespace-nowrap pr-2"${voiceAttr}><span>${sep ? `<span class="sep${sep === "/" ? " sep-group" : ""}">${sep}</span>` : ""}${cell}</span></div>`;
+            html += `<div class="h-6 flex items-center whitespace-nowrap pr-2${voiceAttr ? " beat" : ""}"${voiceAttr} data-k="${k}"><span>${sep ? `<span class="sep${sep === "/" ? " sep-group" : ""}">${sep}</span>` : ""}${cell}</span></div>`;
           });
         });
         html += "</div></div>";
@@ -631,7 +763,7 @@
   function startFix(index) {
     const f = (state.revision?.findings || [])[index];
     if (!f) return;
-    state.fix = { key: findingKey(f), message: f.message || f.code, gone: false };
+    state.fix = { key: findingKey(f), message: f.plain || f.message, gone: false };
     const ids = findingEvents(f);
     if (ids.length) selectMany(ids, { reveal: true });
     else { clearSelection(); showTab("edit"); revealTarget(findingTarget(f)); }
@@ -720,9 +852,8 @@
           <span class="badge ${done ? "" : sev.badge}"><span class="material-symbols-outlined">${done ? "check" : sev.icon}</span>${done ? "Resolved" : sev.label}</span>
           ${where ? `<span class="text-[12px] font-medium text-muted flex items-center gap-0.5"><span class="material-symbols-outlined icon-xs">my_location</span>${esc(where)}</span>` : ""}
         </div>
-        <p class="mt-2 text-[13.5px] ${done ? "text-muted line-through decoration-[#cfd5d5]" : ""}">${esc(f.message || f.code || "Finding")}</p>
+        <p class="mt-2 text-[13.5px] ${done ? "text-muted line-through decoration-[#cfd5d5]" : ""}">${esc(f.plain || f.message)}</p>
         <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <span class="text-[11.5px] font-mono text-[#8a9493]" title="${done && f.reviewed_by ? `Resolved by ${esc(f.reviewed_by)}` : ""}">${esc(f.code || "")}</span>
           <span class="flex items-center gap-1 ml-auto">
             ${f.ack_key ? `<button class="btn btn-ghost btn-sm ack-btn" type="button" data-key="${esc(f.ack_key)}" data-reviewed="${done ? "1" : "0"}">${done ? "Undo" : '<span class="material-symbols-outlined icon-xs">done</span>Mark as checked'}</button>` : ""}
             ${target && !done ? `<button class="btn btn-secondary btn-sm fix-btn" type="button" data-index="${i}"><span class="material-symbols-outlined icon-xs">edit</span>Fix</button>` : ""}
@@ -811,10 +942,25 @@
   function setKind(kind) {
     $$("#kind-seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === kind)));
     $("#pitch-box").classList.toggle("opacity-40", kind === "rest");
-    $$("#pitch-box select").forEach((s) => { s.disabled = kind === "rest"; });
+    $$("#pitch-box select, #pitch-box button").forEach((s) => { s.disabled = kind === "rest"; });
+    $("#words-box").classList.toggle("hidden", kind === "rest");
   }
   const currentKind = () => $('#kind-seg button[aria-pressed="true"]')?.dataset.kind || "note";
   $("#kind-seg").addEventListener("click", (e) => { const b = e.target.closest("button[data-kind]"); if (b) setKind(b.dataset.kind); });
+  // Choosing a note: the sol-fa buttons, the list, or the d r m f s l t keys. A new
+  // note goes in the octave nearest to the note sung before it.
+  function pickNote(step, alter) {
+    const near = state.mode === "add" && state.near;
+    let octave;
+    if (near) {
+      const height = (o) => o * 7 + LETTERS.indexOf(step), target = near.octave * 7 + LETTERS.indexOf(near.step);
+      octave = [near.octave - 1, near.octave, near.octave + 1].sort((a, b) => Math.abs(height(a) - target) - Math.abs(height(b) - target))[0];
+    }
+    choosePitch(step, alter, octave);
+  }
+  $("#solfa-keys").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { const [step, a] = b.dataset.pitch.split("|"); pickNote(step, Number(a)); } });
+  $("#edit-pitch").addEventListener("change", () => { const { step, alter } = chosenPitch(); pickNote(step, alter); });
+  $("#edit-words").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#commit-correction-btn").click(); } });
 
   // Start positions in the bar, in quarter notes, shown as beat numbers.
   function fillOnsets(ts, preselect) {
@@ -843,6 +989,7 @@
   function markSelected() {
     const ids = new Set(selectedIds());
     $$("#score-paper .ev[data-event]").forEach((c) => c.classList.toggle("is-selected", ids.has(c.dataset.event)));
+    $$("#score-paper .beat.is-picked").forEach((c) => c.classList.remove("is-picked"));
   }
   function showForm(which) {
     $("#edit-empty").classList.toggle("hidden", which !== "empty");
@@ -881,12 +1028,6 @@
   $("#multi-close").addEventListener("click", () => clearSelection());
 
   // One step along the scale of the bar's key (d -> r), keeping the octave count right.
-  const LETTERS = "CDEFGAB";
-  function keyAlter(fifths, step) {
-    if (fifths > 0 && "FCGDAEB".indexOf(step) < fifths) return 1;
-    if (fifths < 0 && "BEADGCF".indexOf(step) < -fifths) return -1;
-    return 0;
-  }
   function stepped(pitch, dir, fifths) {
     let index = LETTERS.indexOf(pitch.step) + dir, octave = pitch.octave;
     if (index > 6) { index = 0; octave += 1; }
@@ -932,15 +1073,17 @@
     $("#delete-event-btn").classList.remove("hidden");
     $("#edit-mode-label").textContent = "Selected note";
     $("#commit-correction-btn").textContent = "Save change";
-    $("#correction-target").textContent = `${barName(m)} · ${part ? partLabel(part) : e.part_id} · ${e.kind === "rest" ? "rest" : pitchName(e.pitch)}`;
-    $("#edit-step").value = e.pitch?.step || "C";
-    $("#edit-alter").value = String(e.pitch?.alter || 0);
-    $("#edit-octave").value = String(e.pitch?.octave || 4);
+    $("#correction-target").textContent = `${barName(m)} · ${part ? partLabel(part) : "Voice"} · ${e.kind === "rest" ? "rest" : noteName(e.pitch, m)}`;
+    fillPitches(m);
+    const shown = e.pitch || nearNote(e.part_id, m, num(e.onset));
+    choosePitch(shown.step, shown.alter || 0, shown.octave);
+    const word = wordsOf(e, 1);
+    $("#edit-words").value = word ? rawWord(word) : "";
     setKind(e.kind === "rest" ? "rest" : "note");
     $("#edit-duration").value = [...$("#edit-duration").options].some((o) => o.value === e.duration) ? e.duration : "";
     const onsetRel = fracSub(e.onset, m.start_offset);
-    fillOnsets(tsText(m.time_signature), onsetRel);
-    state.baseline = { event_id: eventId, kind: e.kind, duration: e.duration, onset_rel: onsetRel, step: e.pitch?.step || "C", alter: Number(e.pitch?.alter || 0), octave: Number(e.pitch?.octave || 4) };
+    fillOnsets(tsText(state.tsOf.get(m.measure_id)), onsetRel);
+    state.baseline = { event_id: eventId, kind: e.kind, duration: e.duration, onset_rel: onsetRel, step: shown.step, alter: Number(shown.alter || 0), octave: Number(shown.octave), words: $("#edit-words").value };
     markSelected();
     if (switchTab) showTab("edit");
     if (reveal) {
@@ -950,28 +1093,77 @@
     }
   }
 
-  function startAdd(measure) {
+  // The voice's note before a place in the score, or the first one after it.
+  function nearNote(partId, measure, at) {
+    const pitched = (m) => (m.events || []).filter((e) => e.part_id === partId && e.kind === "note" && e.pitch).sort((a, b) => num(a.onset) - num(b.onset));
+    const measures = state.revision.score?.measures || [], here = measures.findIndex((m) => m.measure_id === measure.measure_id);
+    for (let i = here; i >= 0; i--) {
+      const earlier = pitched(measures[i]).filter((e) => i < here || num(e.onset) < at - EPS);
+      if (earlier.length) return earlier[earlier.length - 1].pitch;
+    }
+    for (let i = here; i < measures.length; i++) {
+      const later = pitched(measures[i]);
+      if (later.length) return later[0].pitch;
+    }
+    const role = (state.revision.score?.parts || []).find((p) => p.part_id === partId)?.voice_role;
+    const fifths = state.dohOf.get(measure.measure_id) ?? 0, step = dohStep(fifths);
+    return { step, alter: keyAlter(fifths, step), octave: role === "B" || role === "T" ? 3 : 4 };
+  }
+
+  // A length in quarter notes as the fraction the API takes.
+  const asFrac = (q) => fracStr({ n: Math.round(q * 48), d: 48 });
+
+  // What a click on one beat of a voice means: the note sounding there, or the free
+  // time there. `x` decides when the beat holds both.
+  function beatAt(cell, x) {
+    const bar = cell.closest(".bar"), measure = state.measures.get(bar.dataset.measureId);
+    const slot = Number(bar.dataset.slot), from = Number(cell.dataset.k) * slot - Number(bar.dataset.pad), to = from + slot;
+    const start = num(measure.start_offset || "0");
+    const notes = (measure.events || []).filter((e) => e.part_id === cell.dataset.part && e.kind === "note")
+      .map((e) => ({ id: e.event_id, a: num(e.onset) - start, b: num(e.onset) - start + num(e.duration) })).sort((p, q) => p.a - q.a);
+    const here = notes.filter((n) => n.b > from + EPS && n.a < to - EPS);
+    if (!here.length) return { measure, onset: from, length: slot };
+    const spans = $$(".ev:not(.ev-rest)", cell).map((el) => ({ el, r: el.getBoundingClientRect() }));
+    const end = Math.max(...here.map((n) => n.b));
+    if (spans.length && end < to - EPS && x > spans[spans.length - 1].r.right) return { measure, onset: end, length: to - end };
+    if (spans.length && here[0].a > from + EPS && x < spans[0].r.left) return { measure, onset: from, length: here[0].a - from };
+    const near = spans.sort((p, q) => Math.abs(p.r.left - x) - Math.abs(q.r.left - x))[0];
+    return { note: near?.el.dataset.event || here[0].id };
+  }
+
+  function startAdd(measure, { partId, onset = 0, length } = {}) {
+    if (onset < -EPS) { toast("The song starts after this beat, so it stays empty"); return; }
     state.mode = "add"; state.addMeasure = measure; state.selected = null; state.baseline = null; state.multi = new Set();
     showForm("single");
-    $("#part-box").classList.remove("hidden");
     $("#delete-event-btn").classList.add("hidden");
     $("#edit-mode-label").textContent = "New note";
-    $("#correction-target").textContent = barName(measure);
-    $("#commit-correction-btn").textContent = `Add to ${barName(measure).toLowerCase()}`;
-    const ts = tsText(measure.time_signature);
-    fillOnsets(ts, "0");
+    $("#commit-correction-btn").textContent = "Add note";
+    const ts = tsText(state.tsOf.get(measure.measure_id));
+    fillOnsets(ts, asFrac(onset));
     const den = ts ? ts.split("/")[1] : "4";
-    $("#edit-duration").value = den === "8" ? "1/2" : den === "16" ? "1/4" : "1";
+    const wanted = length ? asFrac(length) : "";
+    $("#edit-duration").value = [...$("#edit-duration").options].some((o) => o.value && o.value === wanted) ? wanted : den === "8" ? "1/2" : den === "16" ? "1/4" : "1";
+    $("#part-box").classList.toggle("hidden", !!partId);
+    if (partId) $("#edit-part").value = partId; else $("#edit-part").selectedIndex = 0;
+    const part = (state.revision.score?.parts || []).find((p) => p.part_id === $("#edit-part").value);
+    $("#correction-target").textContent = partId ? `${barName(measure)} · ${partLabel(part)}` : barName(measure);
+    fillPitches(measure);
+    startFrom(measure, onset);
+    $("#edit-words").value = "";
     setKind("note");
-    $("#edit-step").value = "C"; $("#edit-alter").value = "0"; $("#edit-octave").value = "4";
-    $("#edit-part").selectedIndex = 0;
     markSelected();
     showTab("edit");
     if (window.innerWidth < 1024) $("#side-panel").scrollIntoView({ behavior: "smooth", block: "start" });
   }
+  // A new note starts as the voice's note before it.
+  function startFrom(measure, onset) {
+    state.near = nearNote($("#edit-part").value, measure, num(measure.start_offset || "0") + onset);
+    choosePitch(state.near.step, state.near.alter || 0, state.near.octave);
+  }
+  $("#edit-part").addEventListener("change", () => { if (state.mode === "add") startFrom(state.addMeasure, num($("#edit-onset").value || "0")); });
 
   function clearSelection() {
-    state.mode = "idle"; state.selected = null; state.addMeasure = null; state.baseline = null; state.multi = new Set();
+    state.mode = "idle"; state.near = null; state.selected = null; state.addMeasure = null; state.baseline = null; state.multi = new Set();
     showForm("empty");
     markSelected();
   }
@@ -981,6 +1173,7 @@
     if (button) button.disabled = true;
     try {
       const created = await postJson(`/projects/${pid}/edits`, { edits });
+      if (edits.some((op) => op.op === "set_words")) state.wordRows = 0;
       toast(created.duplicate ? "That change is already saved" : `Saved as version ${created.number}`, "success");
       await loadRevision();
       return created;
@@ -994,9 +1187,16 @@
       const m = state.addMeasure;
       if (!m) return;
       const op = { op: "add_note", measure_id: m.measure_id, part_id: $("#edit-part").value, onset: $("#edit-onset").value || "0", duration: $("#edit-duration").value || "1", kind };
-      if (kind === "note") { op.step = $("#edit-step").value; op.alter = Number($("#edit-alter").value); op.octave = Number($("#edit-octave").value); }
-      const done = await sendEdits([op], e.currentTarget);
-      if (done) clearSelection();
+      if (kind === "note") Object.assign(op, chosenPitch());
+      const button = e.currentTarget, words = $("#edit-words").value.trim();
+      if (!(await sendEdits([op], button))) return;
+      // Leave the new note selected, so its length or words can follow at once.
+      const added = () => {
+        const now = state.measures.get(m.measure_id), at = num(now?.start_offset || "0") + num(op.onset);
+        return now && (now.events || []).find((x) => x.part_id === op.part_id && x.kind === kind && Math.abs(num(x.onset) - at) < EPS);
+      };
+      if (added() && words && kind === "note") await sendEdits([{ op: "set_words", event_id: added().event_id, text: words }], button);
+      if (added()) selectEvent(added().event_id, { reveal: false, switchTab: false }); else clearSelection();
       return;
     }
     const b = state.baseline;
@@ -1007,11 +1207,14 @@
     if (dur && dur !== b.duration) op.duration = dur;
     if (onset && onset !== b.onset_rel) op.onset = onset;
     if (kind === "note") {
-      const step = $("#edit-step").value, alter = Number($("#edit-alter").value), octave = Number($("#edit-octave").value);
+      const { step, alter, octave } = chosenPitch();
       if (b.kind !== "note" || step !== b.step || alter !== b.alter || octave !== b.octave) { op.step = step; op.alter = alter; op.octave = octave; }
     }
-    if (Object.keys(op).length === 2) { toast("Nothing has changed"); return; }
-    await sendEdits([op], e.currentTarget);
+    const edits = Object.keys(op).length > 2 ? [op] : [];
+    const words = $("#edit-words").value.trim();
+    if (kind === "note" && words !== b.words) edits.push({ op: "set_words", event_id: b.event_id, text: words });
+    if (!edits.length) { toast("Nothing has changed"); return; }
+    await sendEdits(edits, e.currentTarget);
   });
 
   $("#delete-event-btn").addEventListener("click", async (e) => {
@@ -1023,7 +1226,84 @@
     if (done) clearSelection();
   });
 
-  // Sheet clicks: notes select; bar tools act.
+  // --- Words on the sheet -----------------------------------------------------------
+  // Click a word to rewrite it. Tab goes to the next note's word, Enter or a click
+  // elsewhere saves everything typed as one version, Esc leaves the word as it was.
+  let typing = null;             // { el, input }
+  const typed = new Map();       // "event|verse" -> edit, until they are saved
+  const wordPlaces = (verse) => $$(`#score-paper .lyric[data-verse="${verse}"]`)
+    .map((el) => ({ el, at: num(state.events.get(el.dataset.event)?.event.onset || "0") })).sort((a, b) => a.at - b.at).map(({ el }) => el);
+  function showWord(el, text) {
+    el.dataset.text = text;
+    el.textContent = text;
+    el.classList.toggle("lyric-empty", !text);
+  }
+  function keepWord(el, value) {
+    const text = value.trim().replace(/^-+/, "").replace(/\s+/g, " ");
+    if (text === el.dataset.text) return;
+    // Several words typed at once run on over the next notes, when those have none.
+    const words = text.replace(/-(?=\S)/g, "- ").split(" ").filter(Boolean);
+    const row = wordPlaces(el.dataset.verse), from = row.indexOf(el);
+    const room = words.length > 1 && !el.dataset.text && words.slice(1).every((_, i) => row[from + 1 + i] && !row[from + 1 + i].dataset.text);
+    (room ? words : [text.slice(0, 120)]).forEach((word, i) => {
+      const at = row[from + i];
+      showWord(at, word);
+      typed.set(`${at.dataset.event}|${at.dataset.verse}`, { op: "set_words", event_id: at.dataset.event, verse: Number(at.dataset.verse), text: word });
+    });
+  }
+  function closeWord(keep) {
+    if (!typing) return;
+    const { el, input } = typing;
+    typing = null;
+    const value = input.value;
+    showWord(el, el.dataset.text);
+    if (keep) keepWord(el, value);
+  }
+  async function saveWords() {
+    const edits = [...typed.values()];
+    typed.clear();
+    if (edits.length && !(await sendEdits(edits, null))) renderSheet(state.revision);
+  }
+  function openWord(el, value) {
+    closeWord(true);
+    const input = document.createElement("input");
+    input.className = "lyric-input";
+    input.value = value ?? el.dataset.text;
+    input.maxLength = 400;
+    input.setAttribute("aria-label", "Words on this note");
+    const fit = () => { input.style.width = `${Math.max(4, input.value.length + 1.5)}ch`; };
+    fit();
+    el.replaceChildren(input);
+    el.classList.remove("lyric-empty");
+    typing = { el, input };
+    input.addEventListener("input", fit);
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Tab") {
+        const row = wordPlaces(el.dataset.verse), next = row[row.indexOf(el) + (e.shiftKey ? -1 : 1)];
+        if (!next) return;
+        e.preventDefault();
+        openWord(next);
+      } else if (e.key === "Enter") { e.preventDefault(); closeWord(true); saveWords(); }
+      else if (e.key === "Escape") { closeWord(false); saveWords(); }
+    });
+    input.addEventListener("blur", () => { if (typing?.input === input) { closeWord(true); saveWords(); } });
+    input.focus();
+    if (value === undefined) input.select();
+  }
+  $("#words-btn").addEventListener("click", () => {
+    if (!state.revision) return;
+    state.wordRows = 1;
+    renderSheet(state.revision);
+    const last = Math.max(1, ...$$("#score-paper .lyric").filter((el) => !el.dataset.text).map((el) => Number(el.dataset.verse)));
+    const first = wordPlaces(last)[0];
+    if (!first) { toast("Add some notes first"); state.wordRows = 0; return; }
+    first.scrollIntoView({ block: "center" });
+    openWord(first);
+    toast("Type a word, then Tab for the next note. Enter saves.");
+  });
+
+  // Sheet clicks: notes select, empty beats take a new note, words open; bar tools act.
   $("#score-paper").addEventListener("click", async (e) => {
     if (dragJustEnded) return;
     const dot = e.target.closest(".issue-dot");
@@ -1034,10 +1314,24 @@
       selectMany(e.shiftKey || e.ctrlKey || e.metaKey ? [...selectedIds(), ...ids] : ids);
       return;
     }
-    const cell = e.target.closest(".ev");
+    if (e.target.closest(".lyric-input")) return;
+    const word = e.target.closest(".lyric");
+    if (word) { openWord(word); return; }
+    if (e.target.closest("[data-details]")) { openDetails(); return; }
+    const cell = e.target.closest(".ev:not(.ev-rest)");
     if (cell) {
       if (e.shiftKey || e.ctrlKey || e.metaKey) toggleInSelection(cell.dataset.event);
       else selectEvent(cell.dataset.event, { reveal: false });
+      return;
+    }
+    const beat = e.target.closest(".beat");
+    if (beat) {
+      const found = beatAt(beat, e.clientX);
+      if (!found.note) {
+        startAdd(found.measure, { partId: beat.dataset.part, onset: found.onset, length: found.length });
+        if (state.mode === "add") beat.classList.add("is-picked");
+      } else if (e.shiftKey || e.ctrlKey || e.metaKey) toggleInSelection(found.note);
+      else selectEvent(found.note, { reveal: false });
       return;
     }
     const btn = e.target.closest(".bar-tool");
@@ -1060,7 +1354,7 @@
   $("#score-paper").addEventListener("dblclick", (e) => {
     const row = e.target.closest("[data-part]");
     const bar = e.target.closest(".bar[data-measure-id]");
-    if (!row || !bar || row.classList.contains("voice-pick")) return;
+    if (!row || !bar || row.classList.contains("voice-pick") || !e.target.closest(".ev:not(.ev-rest)")) return;
     e.preventDefault();
     const ids = voiceEvents(row.dataset.part, [bar.dataset.measureId]);
     selectMany(e.shiftKey || e.ctrlKey || e.metaKey ? [...selectedIds(), ...ids] : ids);
@@ -1108,8 +1402,14 @@
   });
 
   $("#score-paper").addEventListener("keydown", (e) => {
-    const cell = e.target.closest(".ev");
-    if (cell && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); selectEvent(cell.dataset.event, { reveal: false }); }
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const cell = e.target.closest(".ev, .lyric");
+    if (!cell) return;
+    e.preventDefault();
+    // Enter on the note being changed, or the beat being filled, saves it.
+    const same = state.mode === "edit" ? cell.classList.contains("ev") && cell.dataset.event === state.selected : state.mode === "add" && cell.closest(".beat.is-picked");
+    if (e.key === "Enter" && same) $("#commit-correction-btn").click();
+    else cell.click();
   });
 
   // --- Playback ------------------------------------------------------------------------
@@ -1146,7 +1446,21 @@
     playScore(state.revision.score, part ? [part] : null);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest("input, select, textarea, button, [role=button], dialog")) return;
+    if (e.target.closest("input, select, textarea, dialog") || $("dialog[open]")) return;
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey, choosing = state.mode === "add" || state.mode === "edit";
+    const degree = plain ? SOLFA.indexOf(e.key.toLowerCase()) : -1;
+    if (degree >= 0 && choosing) {
+      e.preventDefault();
+      setKind("note");
+      $$("#solfa-keys button")[degree].click();
+      return;
+    }
+    if (e.key === "Enter" && choosing && (e.target === document.body || e.target.closest("#solfa-keys"))) {
+      e.preventDefault();
+      $("#commit-correction-btn").click();
+      return;
+    }
+    if (e.target.closest("button, [role=button]")) return;
     if (e.code === "Space") { e.preventDefault(); $("#play-btn").click(); }
     if (e.key === "Escape") clearSelection();
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && state.revision) {
@@ -1160,9 +1474,47 @@
   bindMenu($("#more-btn"), $("#more-menu"));
   $$(".export-fmt").forEach((btn) => btn.addEventListener("click", async () => {
     toast("Preparing your download…");
-    try { await downloadExport(projectId, btn.dataset.fmt, state.revision?.number, state.revision?.project_name); }
+    try { await downloadExport(projectId, btn.dataset.fmt, state.revision?.project_name); }
     catch (err) { toast(err.message, "error"); }
   }));
+
+  $("#share-btn").addEventListener("click", async () => {
+    if (!state.revision) return;
+    const before = state.revision.shared_id, done = await shareDialog(projectId, before);
+    if (!done) return;
+    toast(!done.id ? "Taken out of the library" : before ? "The library copy is up to date" : "Shared in the library", "success");
+    state.revision.shared_id = done.id;
+    renderHeader(state.revision);
+  });
+
+  const detailsDialog = $("#details-dialog"), rereadDialog = $("#reread-dialog");
+  for (const dialog of [detailsDialog, rereadDialog]) {
+    closeOnBackdrop(dialog);
+    $$("[data-close]", dialog).forEach((b) => b.addEventListener("click", () => dialog.close()));
+  }
+  function openDetails() {
+    const rev = state.revision;
+    if (!rev) return;
+    $("#dt-title").value = rev.project_name || "";
+    $("#dt-composer").value = rev.score?.composer || "";
+    $("#dt-subtitle").value = rev.score?.subtitle || "";
+    const read = (rev.score?.movement_title || "").trim();
+    $("#dt-read").classList.toggle("hidden", !read || read.toLowerCase() === (rev.project_name || "").toLowerCase());
+    $("#dt-read span").textContent = read;
+    detailsDialog.returnValue = "";
+    detailsDialog.showModal();
+  }
+  $("#dt-read button").addEventListener("click", () => { $("#dt-title").value = $("#dt-read span").textContent; $("#dt-read").classList.add("hidden"); });
+  $("#details-btn").addEventListener("click", openDetails);
+  detailsDialog.addEventListener("close", () => {
+    if (detailsDialog.returnValue !== "ok") return;
+    const rev = state.revision, op = { op: "set_details" };
+    const changed = (id, was) => $(id).value.trim() !== (was || "").trim();
+    if (changed("#dt-title", rev.project_name) && $("#dt-title").value.trim()) op.title = $("#dt-title").value.trim();
+    if (changed("#dt-composer", rev.score?.composer)) op.composer = $("#dt-composer").value;
+    if (changed("#dt-subtitle", rev.score?.subtitle)) op.subtitle = $("#dt-subtitle").value;
+    if (Object.keys(op).length > 1) sendEdits([op], null);
+  });
 
   $("#verify-btn").addEventListener("click", async () => {
     try {
@@ -1172,11 +1524,18 @@
     } catch (err) { toast(err.message, "error"); }
   });
 
-  $("#reread-btn").addEventListener("click", async () => {
+  $("#rr-types").addEventListener("change", () => { $("#rr-go").disabled = false; });
+  $("#reread-btn").addEventListener("click", () => {
+    if (!state.revision) return;
+    const was = state.revision.notation;
+    $("#rr-types").innerHTML = scoreTypeChoices("rr-type", was || "");
+    $("#rr-go").disabled = !was;
+    rereadDialog.returnValue = "";
+    rereadDialog.showModal();
+  });
+  rereadDialog.addEventListener("close", async () => {
     const rev = state.revision;
-    if (!rev) return;
-    const ok = window.confirm("Read the original file again with the latest reader? The result is saved as a new version. Your edits stay in the earlier versions.");
-    if (!ok) return;
+    if (rereadDialog.returnValue !== "ok") return;
     try {
       let fileId = rev.upload_id;
       if (!fileId) {
@@ -1184,7 +1543,7 @@
         fileId = uploads.items?.[0]?.id;
       }
       if (!fileId) { toast("The original file for this score is no longer stored.", "error"); return; }
-      const body = { file_id: fileId, source_notation: "auto", rerun: true, solfa_profile: rev.profile_id || "curwen_la_minor_v1" };
+      const body = { file_id: fileId, source_notation: $('input[name="rr-type"]:checked').value, rerun: true, solfa_profile: rev.profile_id || "curwen_la_minor_v1" };
       if (rev.time_signature) body.time_signature = rev.time_signature;
       const queued = await postJson(`/projects/${pid}/process`, body);
       window.location.href = `/processing.html?project=${pid}&job=${encodeURIComponent(queued.job_id)}`;
@@ -1248,7 +1607,7 @@
       $("#st-key-display").textContent = `Key ${result.tonic} ${result.mode}`;
       const findings = result.findings || [];
       $("#st-findings").innerHTML = findings.length
-        ? findings.map((f) => `<div class="flex gap-2"><span class="material-symbols-outlined icon-xs mt-0.5">info</span><span>${esc(f.message)}</span></div>`).join("")
+        ? findings.map((f) => `<div class="flex gap-2"><span class="material-symbols-outlined icon-xs mt-0.5">info</span><span>${esc(f.plain || f.message)}</span></div>`).join("")
         : "<div>No problems found.</div>";
       $("#st-result").classList.remove("hidden");
     } catch (err) {

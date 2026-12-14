@@ -24,16 +24,21 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import current_session, current_user, hash_password, issue_token, verify_password
+from app.compositions import router as compositions_router
 from app.config import settings
 from app.db import Base, engine, get_db
+from app.library import ShareRequest, share
+from app.library import router as library_router
 from app.limits import upload_rate_limit
-from app.models import FindingAck, Job, Project, Revision, Upload, User, UserSession, now_utc
+from app.models import Composition, FindingAck, Job, Project, Revision, SharedScore, Upload, User, UserSession, now_utc
+from app.plain import edit_message, finding_message, job_message, upload_message
 from app.queue import celery_app
 from app.schemas import (
     CorrectionRequest,
@@ -68,7 +73,7 @@ app.add_middleware(
         origin.strip() for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:3000").split(",") if origin.strip()
     ],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
 
@@ -83,6 +88,9 @@ async def request_id_middleware(request: Request, call_next: Any) -> Response:
     response: Any = await call_next(request)
     if response.headers.get("content-type", "").startswith("application/json"):
         body = b"".join([chunk async for chunk in response.body_iterator])
+        # The body is read now, so whatever happens below it has to be sent again.
+        plain_headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
+        response = Response(body, response.status_code, plain_headers, background=response.background)
         try:
             payload = json.loads(body)
             if isinstance(payload, dict):
@@ -104,6 +112,11 @@ async def request_id_middleware(request: Request, call_next: Any) -> Response:
         int((time.monotonic() - started) * 1000),
     )
     return cast(Response, response)
+
+
+# Added last so that it runs last: the step above reads each JSON reply and must
+# see it before it is compressed. Scores and drawings shrink about tenfold.
+app.add_middleware(GZipMiddleware, minimum_size=2000)
 
 
 def error_response(
@@ -152,14 +165,18 @@ async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
     return error_response(
-        request, 422, "validation_error", "Request validation failed", {"errors": jsonable_encoder(exc.errors())}
+        request, 422, "validation_error", "Something in that request wasn't filled in correctly",
+        {"errors": jsonable_encoder(exc.errors())},
     )
 
 
 @app.exception_handler(Exception)
 async def internal_error(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("request_id=%s unhandled API error", getattr(request.state, "request_id", "unknown"))
-    return error_response(request, 500, "internal_error", "An internal error occurred")
+    return error_response(request, 500, "internal_error", "Something went wrong on our side. Please try again.")
+
+app.include_router(compositions_router)
+app.include_router(library_router)
 
 
 def owned_project(db: Session, project_id: str, user: User) -> Project:
@@ -206,6 +223,7 @@ def merge_acks(db: Session, project_id: str, findings: list[dict[str, Any]]) -> 
     by_key = {row.finding_key: row for row in rows}
     for finding, key in zip(findings, keys, strict=False):
         finding["ack_key"] = key
+        finding["plain"] = finding_message(finding)
         row = by_key.get(key)
         if row is not None:
             finding["human_reviewed"] = True
@@ -331,6 +349,7 @@ def list_projects(
             {
                 "id": project.id,
                 "name": project.name,
+                "kind": project.kind,
                 "created_at": project.created_at,
                 "revision_count": revision_counts.get(project.id, 0),
             }
@@ -377,10 +396,10 @@ async def upload_file(
     suffix = Path(filename).suffix.lower()
     supported = {".xml", ".musicxml", ".mxl", ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
     if suffix not in supported:
-        raise HTTPException(415, "Supported inputs are MusicXML, PDF, PNG, JPEG, TIFF, and BMP")
+        raise HTTPException(415, "This kind of file can't be read. Use a PDF, a picture or MusicXML.")
     data = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
     if len(data) > settings.max_upload_mb * 1024 * 1024:
-        raise HTTPException(413, "Upload exceeds configured size limit")
+        raise HTTPException(413, f"This file is too large. The limit is {settings.max_upload_mb} MB.")
     try:
         from solfa_omr.source import SourceValidationError, validate_source
 
@@ -392,9 +411,11 @@ async def upload_file(
 
             musicxml_to_score(data, origin=filename)
     except SourceValidationError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        logger.info("upload refused: %s", exc)
+        raise HTTPException(422, upload_message(str(exc))) from exc
     except Exception as exc:
-        raise HTTPException(422, "File content is not valid supported MusicXML") from exc
+        logger.info("MusicXML refused: %s", exc)
+        raise HTTPException(422, "This MusicXML file couldn't be opened. Export it again and retry.") from exc
     sha = hashlib.sha256(data).hexdigest()
     key = storage.put(project.id, filename, data)
     record = Upload(
@@ -609,6 +630,8 @@ def revision_payload(db: Session, project: Project, revision: Revision) -> dict[
         "parent_revision": parent_number,
         "parent_revision_id": revision.parent_revision_id,
         "upload_id": revision.upload_id,
+        "notation": db.scalar(select(Upload.notation).where(Upload.id == revision.upload_id)),
+        "shared_id": db.scalar(select(SharedScore.id).where(SharedScore.project_id == project.id)),
         "tonic": revision.tonic,
         "mode": revision.mode,
         "profile_id": revision.profile_id,
@@ -659,7 +682,7 @@ def get_upload_preview(
             max_bytes=settings.max_upload_mb * 1024 * 1024,
         )
     except SourceValidationError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, upload_message(str(exc))) from exc
     return Response(
         content=preview,
         media_type="image/png",
@@ -679,8 +702,15 @@ def process_project(
     upload = db.scalar(select(Upload).where(Upload.id == body.file_id, Upload.project_id == project.id))
     if upload is None:
         raise HTTPException(404, "Upload not found")
+    notation = None
+    if Path(upload.filename).suffix.lower() not in (".xml", ".musicxml", ".mxl"):
+        notation = body.source_notation or upload.notation
+        if notation is None:
+            raise HTTPException(422, "Choose what the file shows: staff notation or tonic sol-fa")
+        upload.notation = notation
+    options = {**body.model_dump(), "source_notation": notation}
     key = hashlib.sha256(
-        f"{upload.sha256}|{body.tonic}|{body.mode}|{body.solfa_profile}|{body.time_signature}".encode()
+        f"{upload.sha256}|{notation}|{body.tonic}|{body.mode}|{body.solfa_profile}|{body.time_signature}".encode()
     ).hexdigest()
     if body.rerun:
         key = hashlib.sha256(f"{key}|rerun|{uuid.uuid4()}".encode()).hexdigest()
@@ -698,12 +728,12 @@ def process_project(
         try:
             from workers.tasks import process_musicxml
 
-            process_musicxml.apply_async(args=[job.id, body.model_dump()])
+            process_musicxml.apply_async(args=[job.id, options])
         except Exception:
             logger.exception("Failed to enqueue processing job %s", job.id)
             job.status, job.stage, job.error_code = "failed", "enqueue", "E_QUEUE_UNAVAILABLE"
             db.commit()
-            raise HTTPException(503, "Processing queue is unavailable") from None
+            raise HTTPException(503, job_message("E_QUEUE_UNAVAILABLE")) from None
     return {"job_id": job.id, "status": job.status}
 
 
@@ -718,7 +748,9 @@ def job_status(job_id: str, user: User = Depends(current_user), db: Session = De
         "stage": job.stage,
         "progress": job.progress,
         "error_code": job.error_code,
-        "error_detail": job.error_detail,
+        "message": job_message(job.error_code),
+        "upload_id": job.upload_id,
+        "notation": db.scalar(select(Upload.notation).where(Upload.id == job.upload_id)),
     }
 
 
@@ -747,7 +779,7 @@ def interpretation(
         select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
     )
     if previous is None:
-        raise HTTPException(409, "Process an upload before setting interpretation")
+        raise HTTPException(409, "This score has not been converted yet")
     job = Job(
         project_id=project.id,
         upload_id=previous.upload_id,
@@ -785,7 +817,7 @@ def verify_project(
         select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
     )
     if revision is None:
-        raise HTTPException(409, "Process an upload before verification")
+        raise HTTPException(409, "This score has not been converted yet")
     from music_engine.models.score import KeyContext, NormalizedScore
     from music_engine.solfa.convert import convert_score
     from music_engine.verification.recompute import recompute_check
@@ -821,7 +853,7 @@ def correct_project(
         select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
     )
     if parent is None:
-        raise HTTPException(409, "Process an upload before corrections")
+        raise HTTPException(409, "This score has not been converted yet")
     from music_engine.models.score import KeyContext, NormalizedScore, WrittenPitch
     from music_engine.solfa.convert import convert_score
     from music_engine.verification.recompute import recompute_check
@@ -830,7 +862,7 @@ def correct_project(
 
     corrections = {item.event_id: item for item in body.corrections}
     if len(corrections) != len(body.corrections):
-        raise HTTPException(422, "Each event_id may appear only once")
+        raise HTTPException(422, "Each note may be changed only once at a time")
     patch_json = json.dumps([item.model_dump() for item in body.corrections], sort_keys=True, separators=(",", ":"))
     duplicate = find_duplicate_patch(db, parent, patch_json)
     if duplicate:
@@ -843,7 +875,7 @@ def correct_project(
             if correction is None:
                 continue
             if event.kind != "note" or event.pitch is None:
-                raise HTTPException(422, f"Event {event.event_id} is not a pitched note")
+                raise HTTPException(422, "Only notes can be changed this way, not rests")
             event.pitch = WrittenPitch(
                 step=cast(Literal["C", "D", "E", "F", "G", "A", "B"], correction.step),
                 alter=correction.alter,
@@ -852,7 +884,7 @@ def correct_project(
             )
             found.add(event.event_id)
     if found != set(corrections):
-        raise HTTPException(422, "Correction references an unknown event_id")
+        raise HTTPException(422, edit_message("unknown event_id"))
     conversion = convert_score(
         score,
         KeyContext(tonic=parent.tonic, mode=cast(Literal["major", "minor"], parent.mode), source="user"),
@@ -907,10 +939,15 @@ def edit_project(
         select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
     )
     if parent is None:
-        raise HTTPException(409, "Process an upload before editing")
+        raise HTTPException(409, "This score has not been converted yet")
     patch_json = json.dumps(body.model_dump(), sort_keys=True, separators=(",", ":"))
+    # The score goes by one title: on the sheet, in the list and on the printed pages.
+    for title in (edit.title for edit in body.edits if edit.op == "set_details"):
+        if title and title.strip():
+            project.name = " ".join(title.split())
     duplicate = find_duplicate_patch(db, parent, patch_json)
     if duplicate:
+        db.commit()
         return {"number": duplicate.number, "parent_revision": parent.number, "duplicate": True}
     from music_engine.editing import apply_edits
     from music_engine.exceptions import EditError
@@ -924,7 +961,8 @@ def edit_project(
     try:
         score = apply_edits(score, list(body.edits))
     except EditError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        logger.info("edit refused: %s", exc)
+        raise HTTPException(422, edit_message(str(exc))) from exc
     conversion = convert_score(
         score,
         KeyContext(tonic=parent.tonic, mode=cast(Literal["major", "minor"], parent.mode), source="user"),
@@ -1006,6 +1044,40 @@ def remove_finding_ack(
     return None
 
 
+def song_as_revision(project: Project, song: Composition) -> Revision:
+    """A written song in the shape exports read; never stored."""
+    from solfa_omr.compose import Song, build_song
+
+    from music_engine.solfa.convert import convert_score
+
+    built = build_song(Song.model_validate_json(song.song_json), project.name)
+    conversion = convert_score(built.score, built.context)
+    return Revision(
+        number=song.version, tonic=built.context.tonic, mode=built.context.mode, profile_id=conversion.profile_id,
+        score_json=built.score.model_dump_json(), conversion_json=conversion.model_dump_json(), findings_json="[]",
+    )
+
+
+@app.post("/api/v1/projects/{project_id}/share")
+def share_project(
+    project_id: str, body: ShareRequest, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Put this score in the shared library, or bring its copy there up to date."""
+    project = owned_project(db, project_id, user)
+    if not body.has_permission:
+        raise HTTPException(422, "Share a score only if you wrote it or have permission to share it")
+    song = db.get(Composition, project.id)
+    revision = song_as_revision(project, song) if song is not None else db.scalar(
+        select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
+    )
+    if revision is None:
+        raise HTTPException(409, "This score has not been converted yet")
+    return share(
+        db, user, project.id, project.name, revision.score_json, revision.conversion_json, revision.profile_id,
+        solfa_key_label(revision.score_json, revision.conversion_json, revision.profile_id),
+    )
+
+
 @app.post("/api/v1/projects/{project_id}/exports")
 def export_project(
     project_id: str, body: ExportRequest, user: User = Depends(current_user), db: Session = Depends(get_db)
@@ -1014,31 +1086,25 @@ def export_project(
     revision = db.scalar(
         select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
     )
+    song = db.get(Composition, project.id)
+    if song is not None:
+        revision = song_as_revision(project, song)
     if revision is None:
-        raise HTTPException(409, "Process an upload before export")
-    layouts: dict[str, Literal["solfa", "staff", "both"]] = {
-        "solfa-pdf": "solfa", "pdf": "staff", "combined-pdf": "both",
-    }
-    if body.format in layouts:
-        from solfa_omr.sheet import render_sheet_pdf
+        raise HTTPException(409, "This score has not been converted yet")
+    if body.format in ("solfa-pdf", "pdf", "combined-pdf", "musicxml"):
+        from app.exports import export_file
 
-        from music_engine.models.score import NormalizedScore
-        from music_engine.models.solfa import ConversionResult
-        from music_engine.solfa.profiles import ProfileRegistry
-
-        layout = layouts[body.format]
         try:
-            pdf_bytes = render_sheet_pdf(
-                NormalizedScore.model_validate_json(revision.score_json),
-                ConversionResult.model_validate_json(revision.conversion_json),
-                ProfileRegistry().get(revision.profile_id),
-                layout,
-                title=project.name,
+            data, media_type, ending = export_file(
+                revision.score_json, revision.conversion_json, revision.profile_id, body.format, project.name
             )
         except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        headers = {"Content-Disposition": f'attachment; filename="solfasite-{project.id}-{layout}.pdf"'}
-        return Response(pdf_bytes, media_type="application/pdf", headers=headers)
+            logger.info("export refused: %s", exc)
+            raise HTTPException(422, "This score can't be printed yet. Check that it has notes in it.") from exc
+        name = f"solfasite-{project.id}" + (f"-{body.format.removesuffix('-pdf')}" if ending == "pdf" else "")
+        return Response(
+            data, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{name}.{ending}"'}
+        )
     conversion = json.loads(revision.conversion_json)
     headers = {"Content-Disposition": f'attachment; filename="solfasite-{project.id}.{body.format}"'}
     if body.format == "json":
@@ -1120,11 +1186,15 @@ def solfa_to_staff(
                 "musicxml": base64.b64encode(musicxml_bytes).decode("ascii"),
                 "staff_pdf": base64.b64encode(pdf_bytes).decode("ascii"),
                 "score": parsed.score.model_dump(mode="json"),
-                "findings": [f.model_dump(mode="json") for f in parsed.findings],
+                "findings": [
+                    {**found, "plain": finding_message(found)}
+                    for found in (f.model_dump(mode="json") for f in parsed.findings)
+                ],
             }
         )
     except ValueError as exc:  # SolfaPDFError and invalid score data: the text is at fault
-        raise HTTPException(400, f"Solfa-to-staff conversion failed: {exc}") from exc
+        logger.info("typed sol-fa refused: %s", exc)
+        raise HTTPException(400, f"The sol-fa couldn't be read. {exc}") from exc
 
 
 web_directory = Path(__file__).resolve().parents[3] / "apps" / "web"

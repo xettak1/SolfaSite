@@ -75,8 +75,8 @@ apps/web/                  build-free browser upload and review interface
   **must be reviewed by a knowledgeable human** before any accuracy statement
   (docs/OPEN_QUESTIONS.md Q10).
 - The API supports corrections, standalone verification, JSON/CSV/HTML exports,
-  printable PDF sheets (tonic sol-fa, staff, or both, with the words), and
-  automatic retention cleanup.
+  printable PDF sheets (tonic sol-fa, staff, or both, with the words).
+  Scores stay until their owner deletes them.
 - A sign-in that is not used for `SESSION_IDLE_MINUTES` (30 by default) ends, in
   the page and in the database.
 - The current browser UI covers authentication, projects, PDF/image upload,

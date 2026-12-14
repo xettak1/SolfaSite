@@ -32,9 +32,10 @@ class ProcessRequest(BaseModel):
     solfa_profile: str = "curwen_la_minor_v1"
     # Optional meter override: every bar is judged and laid out against it.
     time_signature: str | None = Field(default=None, pattern=_METER_PATTERN)
-    # What a PDF shows: "auto" reads a printed sol-fa table when there is one
-    # and otherwise runs staff recognition.
-    source_notation: Literal["auto", "staff", "solfa"] = "auto"
+    # What a PDF or picture shows. The user says it, and it alone decides which
+    # reader is used; nothing is guessed. May be left out when the file was read
+    # before (the earlier answer stands) and for MusicXML.
+    source_notation: Literal["staff", "solfa"] | None = None
     # Read the file again with the current reader even when it was read before;
     # the result is saved as a new version.
     rerun: bool = False
@@ -64,7 +65,7 @@ class FindingAckRequest(BaseModel):
 
 
 class ExportRequest(BaseModel):
-    format: str = Field(pattern="^(json|csv|html|solfa-pdf|pdf|combined-pdf)$")
+    format: str = Field(pattern="^(json|csv|html|musicxml|solfa-pdf|pdf|combined-pdf)$")
 
 
 class SolfaToStaffRequest(BaseModel):

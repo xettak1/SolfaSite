@@ -23,6 +23,7 @@ from solfa_omr.sheet.bars import (
     word_rows,
 )
 from solfa_omr.sheet.canvas import Canvas, text_width
+from solfa_omr.sheet.svg import SvgCanvas
 
 Layout = Literal["solfa", "staff", "both"]
 LAYOUTS: tuple[str, ...] = get_args(Layout)
@@ -79,7 +80,23 @@ def render_sheet_pdf(
     results = results_by_event(conversion) if conversion is not None else {}
     sheet = _Sheet(score, results, layout, show_octave, dohs)
     heading = re.sub(r"\.(pdf|musicxml|mxl|xml)$", "", score.movement_title or title or "", flags=re.IGNORECASE).strip()
-    return sheet.draw(heading or "Untitled", key_line)
+    return sheet.draw(heading or "Untitled", key_line, score.composer, score.subtitle)
+
+
+def render_staff_svg(score: NormalizedScore) -> str:
+    """The staff on one endless page, for the screen: no title, every bar clickable."""
+    if not score.parts or not score.measures:
+        raise ValueError("a score needs at least one part and one measure")
+    return _Sheet(score, {}, "staff", False, {}).draw_strip()
+
+
+def _fitted(text: str, font: str, size: float, width: float) -> str:
+    """``text``, cut with dots when it would not fit in ``width``."""
+    if text_width(text, font, size) <= width:
+        return text
+    while text and text_width(text + "...", font, size) > width:
+        text = text[:-1]
+    return text.rstrip() + "..."
 
 
 class _Sheet:
@@ -173,10 +190,12 @@ class _Sheet:
 
     # ------------------------------------------------------------------ pages
 
-    def draw(self, heading: str, key_line: str) -> bytes:
+    def draw(
+        self, heading: str, key_line: str, composer: str | None = None, subtitle: str | None = None
+    ) -> bytes:
         canvas = Canvas(PAGE_WIDTH, PAGE_HEIGHT)
         canvas.new_page()
-        y = self._draw_heading(canvas, heading, key_line)
+        y = self._draw_heading(canvas, heading, key_line, composer, subtitle)
         both = self.has_staff and self.has_solfa
         gap = SYSTEM_GAP_BOTH if both else SYSTEM_GAP
         pages: list[tuple[list[_System], float]] = [([], y - MARGIN_BOTTOM)]  # systems, room left
@@ -203,21 +222,52 @@ class _Sheet:
             canvas.label_pages(lambda page, count: (PAGE_WIDTH / 2, 18.0, f"{heading}  –  {page} / {count}"))
         return canvas.to_pdf()
 
-    def _draw_heading(self, canvas: Canvas, heading: str, key_line: str) -> float:
+    def draw_strip(self) -> str:
+        systems = self._systems()
+        gap = SYSTEM_GAP + 6
+        canvas = SvgCanvas(PAGE_WIDTH, sum(system.height + gap for system in systems) + gap)
+        canvas.new_page()
+        y = canvas.height - gap
+        for system in systems:
+            for bar, spots in zip(system.bars, system.places, strict=True):
+                canvas.bar_area(bar.index, spots.x, y + 3, spots.width, system.height + 6)
+            self._draw_system(canvas, system, y)
+            y -= system.height + gap
+        return canvas.to_svg()
+
+    def _draw_heading(
+        self, canvas: Canvas, heading: str, key_line: str, composer: str | None, subtitle: str | None
+    ) -> float:
+        """Title in the middle, what it is about under it, who wrote it at the right, as choir sheets do."""
         size = 18.0
         while size > 9 and text_width(heading, "Times-Bold", size) > self.right - self.left:
             size -= 0.5
         y = PAGE_HEIGHT - MARGIN_TOP - size * 0.7
         half = canvas.text(PAGE_WIDTH / 2, y, heading, "Times-Bold", size, "center") / 2
         canvas.line(PAGE_WIDTH / 2 - half, y - 4, PAGE_WIDTH / 2 + half, y - 4, 1.0)
-        if not self.has_solfa:  # the staff shows its own key and meter
-            return y - 20
-        y -= 30
-        x = MARGIN_X + canvas.text(MARGIN_X, y, key_line, "Times-Roman", 13) + 14
-        upper, lower = self.bars[0].meter
-        canvas.text(x, y + 4.5, str(upper), "Times-Bold", 11, "center")
-        canvas.text(x, y - 5, str(lower), "Times-Bold", 11, "center")
-        return y - 12
+        y -= 5
+        for text in (subtitle or "").splitlines()[:6]:
+            y -= 12
+            canvas.text(PAGE_WIDTH / 2, y, _fitted(text, "Times-Roman", 10, self.right - self.left),
+                        "Times-Roman", 10, "center")
+        names = (composer or "").splitlines()[:5]
+        if self.has_solfa:
+            y -= 25
+            x = MARGIN_X + canvas.text(MARGIN_X, y, key_line, "Times-Roman", 13) + 14
+            upper, lower = self.bars[0].meter
+            canvas.text(x, y + 4.5, str(upper), "Times-Bold", 11, "center")
+            canvas.text(x, y - 5, str(lower), "Times-Bold", 11, "center")
+            below = y
+            y += 12 * max(len(names) - 1, 0) if not subtitle else 0.0
+        else:  # the staff shows its own key and meter
+            y -= 3
+            below = y
+        for number, name in enumerate(names):
+            style = "Times-Bold" if number == 0 else "Times-Roman"
+            if number or not self.has_solfa:
+                y -= 12
+            canvas.text(self.right, y, _fitted(name, style, 10.5, 0.5 * (self.right - self.left)), style, 10.5, "right")
+        return min(below, y) - 12
 
     def _draw_system(self, canvas: Canvas, system: _System, top: float) -> None:
         if system.staves is not None:

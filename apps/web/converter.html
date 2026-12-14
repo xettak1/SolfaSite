@@ -27,7 +27,7 @@
     <span class="text-ink" id="crumb">Upload</span>
   </nav>
   <h1 class="text-[26px] font-semibold" id="page-title">Upload a score</h1>
-  <p class="text-muted mt-1 mb-7">SolfaSite reads the file and writes it out in tonic sol-fa and staff notation. Most files need no settings.</p>
+  <p class="text-muted mt-1 mb-7">Choose the file and say what kind of score it is. You get it back in staff notation and in tonic sol-fa.</p>
 
   <form id="upload-form" class="flex flex-col gap-5" novalidate>
     <!-- File -->
@@ -35,7 +35,7 @@
       <label for="file-input" id="dropzone" class="flex flex-col items-center justify-center text-center gap-2 rounded-xl border-2 border-dashed border-[#cfd5d5] px-6 py-10 cursor-pointer transition-colors hover:border-brand-400 hover:bg-[#fafbfb]">
         <span class="w-12 h-12 rounded-full bg-brand-50 text-brand-600 flex items-center justify-center"><span class="material-symbols-outlined">upload_file</span></span>
         <span class="text-[15px] font-medium">Drop a file here, or <span class="text-brand-600 underline underline-offset-2">browse</span></span>
-        <span class="text-[13px] text-muted">MusicXML (.musicxml, .xml, .mxl), PDF, or an image (PNG, JPG, TIFF, BMP). Up to 25 MB.</span>
+        <span class="text-[13px] text-muted">A PDF, a picture (PNG, JPG, TIFF, BMP) or a MusicXML file. Up to 25 MB.</span>
       </label>
       <input class="sr-only" id="file-input" type="file" accept=".xml,.musicxml,.mxl,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp"/>
 
@@ -47,6 +47,12 @@
         </div>
         <button type="button" class="btn btn-ghost btn-sm" id="change-file">Change</button>
       </div>
+
+      <fieldset class="mt-5" id="type-box">
+        <legend class="label">What kind of score is it?</legend>
+        <div class="grid sm:grid-cols-2 gap-3" id="type-group"></div>
+        <p class="hint hidden" id="type-hint">This is a picture. Tonic sol-fa can only be read from a typed PDF for now, but you can type it in with the picture beside you.</p>
+      </fieldset>
 
       <div class="mt-5" id="title-box">
         <label class="label" for="title-input">Title</label>
@@ -61,27 +67,17 @@
         <span class="material-symbols-outlined text-muted">tune</span>
         <span class="flex-1 min-w-0">
           <span class="block font-medium">Options</span>
-          <span class="block text-[13px] text-muted truncate" id="options-summary">Detect everything automatically · Curwen sol-fa</span>
+          <span class="block text-[13px] text-muted truncate" id="options-summary">Key and time from the score · Curwen sol-fa</span>
         </span>
         <span class="material-symbols-outlined chev text-muted transition-transform">expand_more</span>
       </summary>
       <div class="px-5 pb-5 pt-1 flex flex-col gap-5 border-t border-line">
-        <div class="pt-4">
-          <label class="label" for="source-notation">What does the file show?</label>
-          <select class="select" id="source-notation">
-            <option value="auto">Detect automatically</option>
-            <option value="staff">Staff notation</option>
-            <option value="solfa">A printed tonic sol-fa sheet</option>
-          </select>
-          <p class="hint">A printed sol-fa sheet is read directly. Its "Doh is …" line sets the key unless you set one below.</p>
-        </div>
-
-        <div class="grid sm:grid-cols-2 gap-4">
+        <div class="grid sm:grid-cols-2 gap-4 pt-4">
           <div>
             <label class="label" for="key-select">Key</label>
             <div class="flex gap-2">
               <select class="select" id="key-select">
-                <option value="">Detect from the score</option>
+                <option value="">As the score says</option>
                 <option>C</option><option>C#</option><option>Db</option><option>D</option><option>Eb</option><option>E</option>
                 <option>F</option><option>F#</option><option>Gb</option><option>G</option><option>Ab</option><option>A</option><option>Bb</option><option>B</option>
               </select>
@@ -94,7 +90,7 @@
           <div>
             <label class="label" for="ts-select">Time signature</label>
             <select class="select" id="ts-select">
-              <option value="">Use the score's meter</option>
+              <option value="">As the score says</option>
               <option>2/4</option><option>3/4</option><option>4/4</option><option>6/4</option><option>2/2</option>
               <option>3/8</option><option>6/8</option><option>9/8</option><option>12/8</option>
             </select>
@@ -138,6 +134,18 @@
       <span class="block text-[13px] text-muted mt-0.5">${esc(p.detail)}</span></span></label>`).join("");
   if (!$('input[name="solfa_profile"]:checked')) $('input[name="solfa_profile"]').checked = true;
 
+  $("#type-group").innerHTML = scoreTypeChoices("score_type");
+  const scoreType = () => $('input[name="score_type"]:checked')?.value || "";
+  // MusicXML already says what it holds; everything else is read by the reader chosen here.
+  const isData = () => /\.(xml|musicxml|mxl)$/i.test(file?.name || "");
+  const isPicture = () => /\.(png|jpe?g|tiff?|bmp)$/i.test(file?.name || "");
+  function refresh() {
+    $("#type-box").classList.toggle("hidden", isData());
+    $("#type-hint").classList.toggle("hidden", !(isPicture() && scoreType() === "solfa"));
+    convertBtn.disabled = !file || !(isData() || scoreType());
+  }
+  $("#type-group").addEventListener("change", () => { hideError(); refresh(); });
+
   if (projectId) {
     $("#title-box").classList.add("hidden");
     $("#page-title").textContent = "Add a file";
@@ -152,17 +160,14 @@
 
   function summary() {
     const parts = [];
-    const source = $("#source-notation").value;
-    if (source !== "auto") parts.push(source === "solfa" ? "Sol-fa sheet" : "Staff notation");
-    const key = $("#key-select").value;
-    parts.push(key ? `Key ${key} ${$("#mode-select").value}` : "Key detected");
-    const ts = $("#ts-select").value;
-    parts.push(ts ? `${ts} time` : "Meter from score");
+    const key = $("#key-select").value, ts = $("#ts-select").value;
+    if (!key && !ts) parts.push("Key and time from the score");
+    else parts.push(key ? `Key ${key} ${$("#mode-select").value}` : "Key from the score", ts ? `${ts} time` : "Time from the score");
     parts.push(profileName($('input[name="solfa_profile"]:checked')?.value) + " sol-fa");
-    $("#options-summary").textContent = (source === "auto" && !key && !ts ? ["Detect everything automatically", parts.at(-1)] : parts).join(" · ");
+    $("#options-summary").textContent = parts.join(" · ");
   }
   $("#key-select").addEventListener("change", () => { $("#mode-select").classList.toggle("hidden", !$("#key-select").value); summary(); });
-  ["#source-notation", "#mode-select", "#ts-select"].forEach((s) => $(s).addEventListener("change", summary));
+  ["#mode-select", "#ts-select"].forEach((s) => $(s).addEventListener("change", summary));
   $("#profile-group").addEventListener("change", summary);
   summary();
 
@@ -170,7 +175,7 @@
     hideError();
     if (!chosen) return;
     const ext = chosen.name.includes(".") ? chosen.name.slice(chosen.name.lastIndexOf(".")).toLowerCase() : "";
-    if (!ALLOWED.includes(ext)) { showError("That file type isn't supported. Use MusicXML, PDF or an image."); return; }
+    if (!ALLOWED.includes(ext)) { showError("That kind of file can't be read. Use a PDF, a picture or MusicXML."); return; }
     if (chosen.size > MAX_BYTES) { showError(`That file is ${fmtBytes(chosen.size)}. The limit is 25 MB.`); return; }
     file = chosen;
     const kind = [".xml", ".musicxml", ".mxl"].includes(ext) ? "MusicXML" : ext === ".pdf" ? "PDF" : "Image";
@@ -180,9 +185,9 @@
     dropzone.classList.add("hidden");
     $("#file-chip").classList.remove("hidden");
     if (!projectId && !$("#title-input").value.trim()) {
-      $("#title-input").value = chosen.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+      $("#title-input").value = chosen.name.replace(/\.[^.]+$/, "").replace(/\s*\((staff|tonic|sol-?fa)\)\s*$/i, "").replace(/[_-]+/g, " ").trim();
     }
-    convertBtn.disabled = false;
+    refresh();
   }
   fileInput.addEventListener("change", () => pick(fileInput.files[0]));
   $("#change-file").addEventListener("click", () => fileInput.click());
@@ -197,6 +202,7 @@
     e.preventDefault();
     hideError();
     if (!file) { showError("Choose a file first."); return; }
+    if (!isData() && !scoreType()) { showError("Choose what kind of score it is."); return; }
     const label = $("#convert-label");
     convertBtn.disabled = true;
     try {
@@ -218,8 +224,8 @@
       const body = {
         file_id: uploaded.id,
         solfa_profile: $('input[name="solfa_profile"]:checked')?.value || "curwen_la_minor_v1",
-        source_notation: $("#source-notation").value,
       };
+      if (!isData()) body.source_notation = scoreType();
       if ($("#key-select").value) { body.tonic = $("#key-select").value; body.mode = $("#mode-select").value; }
       if ($("#ts-select").value) body.time_signature = $("#ts-select").value;
       const queued = await postJson(`/projects/${encodeURIComponent(projectId)}/process`, body);

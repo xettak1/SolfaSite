@@ -711,7 +711,12 @@ def _split_two_staff_by_register(
             )
 
     role_by_event: dict[str, str] = {}
-    for (_measure_id, _onset, staff), events in pitch_groups.items():
+    lone: list[tuple[str, int, MusicEvent]] = []
+    roles_of_voice: dict[tuple[str, int, str], set[str]] = {}
+    for (measure_id, _onset, staff), events in pitch_groups.items():
+        if len(events) == 1:
+            lone.append((measure_id, staff, events[0]))
+            continue
         ordered = sorted(events, key=lambda event: event.pitch.sounding_midi if event.pitch else -1)
         for index, event in enumerate(ordered):
             assert event.pitch is not None
@@ -725,6 +730,22 @@ def _split_two_staff_by_register(
                     if event.pitch.sounding_midi >= thresholds[staff]
                     else lower_role[staff]
                 )
+        for event in (ordered[0], ordered[-1]):
+            roles_of_voice.setdefault((measure_id, staff, event.voice_id or ""), set()).add(
+                role_by_event[event.event_id]
+            )
+    # A note with nothing beside it (the other voice rests or holds) stays in the
+    # voice it is written in, whatever its height. Only where the bar doesn't say
+    # whose voice that is does the height decide.
+    for measure_id, staff, event in lone:
+        known = roles_of_voice.get((measure_id, staff, event.voice_id or ""), set())
+        if len(known) == 1:
+            role_by_event[event.event_id] = next(iter(known))
+        else:
+            assert event.pitch is not None
+            role_by_event[event.event_id] = (
+                upper_role[staff] if event.pitch.sounding_midi >= thresholds[staff] else lower_role[staff]
+            )
 
     # Keep rests with the nearer note in their original voice; absent a local
     # neighbor, use that voice's average register on the same staff.
@@ -1051,7 +1072,16 @@ def musicxml_to_score(
             if pid:
                 labels[pid] = _text(sp, "part-name") or f"Part {pid}"
 
-    title = _text(root, "movement-title") or None
+    title = _text(root, "movement-title") or _text(root, "work/work-title") or None
+    creators = {
+        (creator.get("type") or "composer"): (creator.text or "").strip()
+        for creator in root.findall("identification/creator")
+    }
+    composer = "\n".join(creators[kind] for kind in ("composer", "arranger") if creators.get(kind)) or None
+    subtitle = next(
+        (_text(credit, "credit-words") for credit in root.findall("credit")
+         if (_text(credit, "credit-type") or "") == "subtitle"), None,
+    ) or None
 
     walks: list[_PartWalk] = []
     findings: list[VerificationFinding] = []
@@ -1104,7 +1134,9 @@ def musicxml_to_score(
     measures, grid_findings = _merge_measures(walks)
     findings.extend(grid_findings)
 
-    score = NormalizedScore(movement_title=title, parts=[], measures=measures)
+    score = NormalizedScore(
+        movement_title=title, composer=composer, subtitle=subtitle, parts=[], measures=measures
+    )
     _separate_voices_and_roles(score, walks, findings)
     _keep_rests_off_held_notes(score)
 

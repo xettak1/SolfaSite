@@ -8,10 +8,18 @@ it takes to pull the two apart again, they are pulled apart.
 It also reads small marks beside a note (the end of an "sf", a repeat dot) as a
 rest of its own. A rest that two sounding voices of the same staff leave no
 room for is dropped.
+
+Where two voices of a staff meet on one note, the sheet prints a single head
+with a stem up and a stem down. The recogniser gives that note to one voice and
+leaves a hole in the other. The hole is filled with the note both voices sing.
+
+A flag that was missed makes a note too long, so that it still sounds when the
+next note of its voice starts. Such a note ends where the next one begins.
 """
 
 from __future__ import annotations
 
+import copy
 from collections import defaultdict
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
@@ -149,9 +157,106 @@ def _drop_stray_rests(measure: ET.Element) -> bool:
     return dropped
 
 
+def _end_before_next(measure: ET.Element) -> bool:
+    """Shorten notes that run into the next note of their own voice.
+
+    On a staff with two voices the stems say whose note it is: up for the
+    higher voice, down for the lower.
+    """
+    notes = [s for s in _symbols(measure) if not s.rest and s.duration > 0]
+    shortened = False
+    for staff in {s.staff for s in notes}:
+        here = [(s, (s.note.findtext("stem") or "").strip()) for s in notes if s.staff == staff]
+        if {"up", "down"} - {stem for _, stem in here}:
+            continue
+        for note, stem in here:
+            later = [s.onset for s, other in here if other == stem and s.onset > note.onset]
+            over = note.onset + note.duration - min(later, default=note.onset + note.duration)
+            if over <= 0 or stem not in ("up", "down"):
+                continue
+            place = list(measure).index(note.note)
+            chord = []
+            for element in list(measure)[place + 1:]:
+                if element.tag != "note" or element.find("chord") is None:
+                    break
+                chord.append(element)
+            for element in (note.note, *chord):
+                duration = element.find("duration")
+                if duration is not None:
+                    duration.text = str(note.duration - over)
+            gap = ET.Element("forward")
+            ET.SubElement(gap, "duration").text = str(over)
+            measure.insert(place + 1 + len(chord), gap)
+            shortened = True
+    return shortened
+
+
+def _share_unisons(measure: ET.Element, length: int) -> bool:
+    """Give a note that two voices share to the voice that was left without it."""
+    symbols = _symbols(measure)
+    notes = [s for s in symbols if not s.rest and s.duration > 0]
+    chords = {
+        id(element) for element, after in zip(list(measure), list(measure)[1:], strict=False)
+        if element.tag == "note" and after.tag == "note" and after.find("chord") is not None
+    }
+    added: list[tuple[_Symbol, str]] = []
+    for staff in {s.staff for s in notes}:
+        here = [s for s in notes if s.staff == staff]
+        voices = {s.voice for s in here}
+        # One voice is sometimes numbered as two that take turns: those never sound together.
+        together = any(
+            one.voice != other.voice and one.onset < other.onset + other.duration
+            and other.onset < one.onset + one.duration
+            for one in here for other in here
+        )
+        if len(voices) != 2 or not together:
+            continue
+        for voice in voices:
+            own = [s for s in symbols if s.voice == voice and s.staff == staff]
+            for note in (s for s in here if s.voice != voice):
+                end = note.onset + note.duration
+                if end > length or id(note.note) in chords:
+                    continue
+                if any(s.onset < end and s.onset + s.duration > note.onset for s in own):
+                    continue
+                # A printed rest there means the other voice really is silent.
+                if any(s.rest and s.staff == staff and s.onset < end and s.onset + s.duration > note.onset
+                       for s in symbols):
+                    continue
+                added.append((note, voice))
+    if not added:
+        return False
+    now = 0
+    for element in measure:
+        if element.tag == "backup":
+            now -= _number(element, "duration")
+        elif element.tag == "forward" or (element.tag == "note" and element.find("chord") is None):
+            now += _number(element, "duration")
+
+    def step(tag: str, ticks: int) -> None:
+        if ticks > 0:
+            ET.SubElement(ET.SubElement(measure, tag), "duration").text = str(ticks)
+
+    for note, voice in added:
+        twin = copy.deepcopy(note.note)
+        for child in list(twin):
+            if child.tag in ("lyric", "beam", "tie", "notations"):
+                twin.remove(child)
+            elif child.tag == "voice":
+                child.text = voice
+            elif child.tag == "stem":
+                child.text = {"up": "down", "down": "up"}.get((child.text or "").strip(), child.text)
+        step("backup" if now > note.onset else "forward", abs(now - note.onset))
+        measure.append(twin)
+        step("forward", now - note.onset - note.duration)
+        now = max(now, note.onset + note.duration)
+    return True
+
+
 def correct_timing(root: ET.Element) -> list[VerificationFinding]:
     """Correct a recognised ``score-partwise`` tree in place."""
     moved: list[str] = []
+    shared: list[str] = []
     for part in root.findall("part"):
         divisions, beats, beat_type = 1, 0, 4
         for index, measure in enumerate(part.findall("measure")):
@@ -164,12 +269,29 @@ def correct_timing(root: ET.Element) -> list[VerificationFinding]:
             # The stray rest goes last: pulling apart may show that it has a place.
             apart = length > 0 and _pull_apart(measure, length)
             dropped = _drop_stray_rests(measure)
-            if apart or dropped:
+            shortened = _end_before_next(measure)
+            if apart or dropped or shortened:
                 moved.append(measure.get("number") or str(index + 1))
+            if length > 0 and _share_unisons(measure, length):
+                shared.append(measure.get("number") or str(index + 1))
+    findings: list[VerificationFinding] = []
+    if shared:
+        bars = list(dict.fromkeys(shared))
+        findings.append(
+            VerificationFinding(
+                code="R_OMR_SHARED_NOTE",
+                severity="review",
+                message=(
+                    "Two voices meet on one printed note, so it was given to both. "
+                    f"Check bar{'s' if len(bars) > 1 else ''} {', '.join(bars)}."
+                ),
+                affected=bars,
+            )
+        )
     if not moved:
-        return []
+        return findings
     bars = list(dict.fromkeys(moved))
-    return [
+    findings.append(
         VerificationFinding(
             code="R_OMR_TIMING",
             severity="review",
@@ -179,4 +301,5 @@ def correct_timing(root: ET.Element) -> list[VerificationFinding]:
             ),
             affected=bars,
         )
-    ]
+    )
+    return findings

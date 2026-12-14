@@ -27,7 +27,6 @@ class Settings:
     token_ttl_seconds: int = int(os.getenv("TOKEN_TTL_SECONDS", "86400"))
     # A signed-in page left alone this long is signed out, by the page and by the API.
     session_idle_minutes: int = max(1, int(os.getenv("SESSION_IDLE_MINUTES", "30")))
-    retention_days: int = int(os.getenv("RETENTION_DAYS", "30"))
 
 
 settings = Settings()
