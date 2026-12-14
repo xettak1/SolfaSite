@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="referrer" content="no-referrer"/>
+  <script>
+    // Take the link's secret out of the address bar and the history at once.
+    const resetToken = new URLSearchParams(location.hash.slice(1)).get("token") || "";
+    history.replaceState(null, "", location.pathname);
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>New password · SolfaSite</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0" rel="stylesheet"/>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/tailwind.config.js"></script>
+  <link rel="stylesheet" href="/ui.css"/>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
+</head>
+<body>
+<main class="min-h-screen flex items-center justify-center p-6 bg-white">
+  <div class="w-full max-w-[380px]">
+    <a class="flex items-center gap-2.5 mb-10" href="/index.html">
+      <span class="w-9 h-9 rounded-lg bg-brand-600 text-white flex items-center justify-center font-mono text-[14px] font-bold">d·r</span>
+      <span class="font-semibold text-[17px]">SolfaSite</span></a>
+    <h1 class="text-[24px] font-semibold">Choose a new password</h1>
+    <p class="text-muted mt-1 mb-6" id="lead">You will be signed out everywhere, then sign in with the new one.</p>
+    <form class="flex flex-col gap-4" id="reset-form" novalidate>
+      <div><label class="label" for="password">New password</label>
+        <div class="relative"><input class="input pr-16" id="password" type="password" autocomplete="new-password" maxlength="256"/>
+          <button class="btn btn-ghost btn-sm absolute right-1 top-1/2 -translate-y-1/2" id="show" type="button" aria-label="Show password">Show</button></div>
+        <p class="hint">At least 12 characters. A few words in a row are easy to remember.</p></div>
+      <button class="btn btn-primary btn-lg w-full" id="save" type="submit">Save password</button>
+    </form>
+    <div class="notice notice-danger mt-4 hidden" id="problem" role="alert"><span class="material-symbols-outlined">error</span><span></span></div>
+    <a class="btn btn-secondary w-full mt-3 hidden" id="again" href="/index.html?forgot=1">Send me a new link</a>
+  </div>
+</main>
+<script src="/shell.js"></script>
+<script>
+(function () {
+  const problem = (text, dead) => {
+    $("#problem span:last-child").textContent = text;
+    $("#problem").classList.remove("hidden");
+    if (dead) { $("#reset-form").classList.add("hidden"); $("#lead").classList.add("hidden"); $("#again").classList.remove("hidden"); }
+  };
+  if (!resetToken) return problem("This link is not complete. Open it from the email again, or ask for a new one.", true);
+  const password = $("#password");
+  password.focus();
+  $("#show").addEventListener("click", (e) => {
+    const show = password.type === "password";
+    password.type = show ? "text" : "password";
+    e.currentTarget.textContent = show ? "Hide" : "Show";
+    e.currentTarget.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  });
+  $("#reset-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#problem").classList.add("hidden");
+    if (password.value.length < 12) return problem("The password must be at least 12 characters.");
+    $("#save").disabled = true;
+    try {
+      await postJson("/auth/reset", { token: resetToken, password: password.value });
+      setToken(null);
+      sessionStorage.removeItem("solfasite-user");
+      window.location.replace("/index.html?changed=1");
+    } catch (err) { problem(err.message, err.status === 410 || err.status === 422); $("#save").disabled = false; }
+  });
+})();
+</script>
+</body>
+</html>

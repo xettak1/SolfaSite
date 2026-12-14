@@ -28,5 +28,26 @@ class Settings:
     # A signed-in page left alone this long is signed out, by the page and by the API.
     session_idle_minutes: int = max(1, int(os.getenv("SESSION_IDLE_MINUTES", "30")))
 
+    app_env: str = os.getenv("APP_ENV", "development")
+    # Where people open the site; links in emails start with it.
+    public_url: str = os.getenv("PUBLIC_URL") or "http://localhost:8000"
+
+    # Email, through any SMTP service. Without a host no email is sent.
+    smtp_host: str = os.getenv("SMTP_HOST", "")
+    smtp_port: int = int(os.getenv("SMTP_PORT") or "587")
+    smtp_user: str = os.getenv("SMTP_USER", "")
+    smtp_password: str = os.getenv("SMTP_PASSWORD", "")
+    smtp_tls: bool = os.getenv("SMTP_TLS", "true").lower() != "false"
+    mail_from: str = os.getenv("MAIL_FROM", "")
+
+    # Failed sign-ins in 15 minutes: one account from one address, one account
+    # from anywhere, and one address on any account (a choir may share one).
+    signin_tries: int = int(os.getenv("SIGNIN_TRIES", "5"))
+    signin_tries_per_account: int = int(os.getenv("SIGNIN_TRIES_PER_ACCOUNT", "20"))
+    signin_tries_per_address: int = int(os.getenv("SIGNIN_TRIES_PER_ADDRESS", "50"))
+    accounts_per_address_per_hour: int = int(os.getenv("ACCOUNTS_PER_ADDRESS_PER_HOUR", "20"))
+    resets_per_account_per_hour: int = int(os.getenv("RESETS_PER_ACCOUNT_PER_HOUR", "3"))
+    resets_per_address_per_hour: int = int(os.getenv("RESETS_PER_ADDRESS_PER_HOUR", "20"))
+
 
 settings = Settings()

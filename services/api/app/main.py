@@ -30,6 +30,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.attempts import check_register, check_signin, client_ip, signin_succeeded
 from app.auth import current_session, current_user, hash_password, issue_token, verify_password
 from app.compositions import router as compositions_router
 from app.config import settings
@@ -38,6 +39,7 @@ from app.library import ShareRequest, share
 from app.library import router as library_router
 from app.limits import upload_rate_limit
 from app.models import Composition, FindingAck, Job, Project, Revision, SharedScore, Upload, User, UserSession, now_utc
+from app.passwords import router as passwords_router
 from app.plain import edit_message, finding_message, job_message, upload_message
 from app.queue import celery_app
 from app.schemas import (
@@ -177,6 +179,7 @@ async def internal_error(request: Request, exc: Exception) -> JSONResponse:
 
 app.include_router(compositions_router)
 app.include_router(library_router)
+app.include_router(passwords_router)
 
 
 def owned_project(db: Session, project_id: str, user: User) -> Project:
@@ -257,6 +260,9 @@ def ready(db: Session = Depends(get_db)) -> JSONResponse:
     )
 
 
+NO_PASSWORD = hash_password(uuid.uuid4().hex)
+
+
 def signed_in(db: Session, user: User) -> dict[str, Any]:
     return {
         "access_token": issue_token(db, user),
@@ -267,10 +273,11 @@ def signed_in(db: Session, user: User) -> dict[str, Any]:
 
 
 @app.post("/api/v1/auth/register", status_code=201)
-def register(body: Credentials, db: Session = Depends(get_db)) -> dict[str, Any]:
+def register(body: Credentials, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     email = body.email.lower()
+    check_register(db, email, client_ip(request))
     if db.scalar(select(User).where(User.email == email)):
-        raise HTTPException(409, "Email is already registered")
+        raise HTTPException(409, "This email already has an account. Sign in, or reset the password.")
     user = User(email=email, password_hash=hash_password(body.password))
     db.add(user)
     db.commit()
@@ -279,10 +286,15 @@ def register(body: Credentials, db: Session = Depends(get_db)) -> dict[str, Any]
 
 
 @app.post("/api/v1/auth/token")
-def login(body: Credentials, db: Session = Depends(get_db)) -> dict[str, Any]:
-    user = db.scalar(select(User).where(User.email == body.email.lower()))
-    if user is None or not verify_password(body.password, user.password_hash):
-        raise HTTPException(401, "Invalid email or password")
+def login(body: Credentials, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    email, ip = body.email.lower(), client_ip(request)
+    check_signin(db, email, ip)
+    user = db.scalar(select(User).where(User.email == email))
+    # An address without an account takes as long to refuse as a wrong password.
+    right = verify_password(body.password, user.password_hash if user else NO_PASSWORD)
+    if user is None or not right:
+        raise HTTPException(401, "That email and password don't match")
+    signin_succeeded(db, email, ip)
     return signed_in(db, user)
 
 

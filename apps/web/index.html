@@ -49,7 +49,7 @@
       <h2 class="text-[24px] font-semibold" id="form-title">Welcome back</h2>
       <p class="text-muted mt-1 mb-6" id="form-subtitle">Sign in to open your scores.</p>
 
-      <div class="seg w-full mb-6" role="tablist">
+      <div class="seg w-full mb-6" role="tablist" id="mode-tabs">
         <button type="button" class="flex-1" id="tab-signin" role="tab" aria-selected="true">Sign in</button>
         <button type="button" class="flex-1" id="tab-register" role="tab" aria-selected="false">Create account</button>
       </div>
@@ -57,12 +57,13 @@
       <div id="session-alert" class="notice notice-warning mb-5 hidden"><span class="material-symbols-outlined">schedule</span><span>Your session expired. Please sign in again.</span></div>
 
       <form id="auth-form" class="flex flex-col gap-4" novalidate>
-        <div>
+        <div id="email-box">
           <label class="label" for="email">Email</label>
           <input class="input" id="email" name="email" type="email" autocomplete="email" placeholder="name@example.com" required/>
         </div>
         <div>
-          <label class="label" for="password">Password</label>
+          <div class="flex items-baseline justify-between"><label class="label" for="password">Password</label>
+            <button class="text-[13px] text-brand-600 hover:underline" id="forgot-link" type="button">Forgot password?</button></div>
           <div class="relative">
             <input class="input pr-16" id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required/>
             <button type="button" class="btn btn-ghost btn-sm absolute right-1 top-1/2 -translate-y-1/2" id="toggle-password" aria-label="Show password">Show</button>
@@ -71,7 +72,9 @@
         </div>
         <div id="auth-error" class="notice notice-danger hidden" role="alert"><span class="material-symbols-outlined">error</span><span></span></div>
         <button class="btn btn-primary btn-lg w-full mt-1" id="auth-submit" type="submit">Sign in</button>
+        <button class="btn btn-ghost hidden" id="back-link" type="button">Back to sign in</button>
       </form>
+      <div class="notice notice-success mt-4 hidden" id="forgot-sent" role="status"><span class="material-symbols-outlined">mark_email_read</span><span></span></div>
       <p class="text-[12.5px] text-muted mt-8 text-center">Results are read by a machine. A musician should check them before use.</p>
     </div>
   </section>
@@ -89,18 +92,32 @@
 
   function setMode(next) {
     mode = next;
-    const signin = mode === "signin";
+    const signin = mode === "signin", forgot = mode === "forgot";
     $("#tab-signin").setAttribute("aria-selected", String(signin));
     $("#tab-register").setAttribute("aria-selected", String(!signin));
-    $("#form-title").textContent = signin ? "Welcome back" : "Create your account";
-    $("#form-subtitle").textContent = signin ? "Sign in to open your scores." : "It takes a few seconds. All you need is an email and a password.";
-    submit.textContent = signin ? "Sign in" : "Create account";
+    $("#mode-tabs").classList.toggle("hidden", forgot);
+    $("#forgot-link").classList.toggle("hidden", !signin);
+    $("#back-link").classList.toggle("hidden", !forgot);
+    $("#forgot-sent").classList.add("hidden");
+    password.closest(".relative").parentElement.classList.toggle("hidden", forgot);
+    $("#form-title").textContent = forgot ? "Reset your password" : signin ? "Welcome back" : "Create your account";
+    $("#form-subtitle").textContent = forgot ? "We'll email you a link to choose a new one." : signin ? "Sign in to open your scores." : "It takes a few seconds. All you need is an email and a password.";
+    submit.disabled = false;
+    submit.textContent = forgot ? "Send the link" : signin ? "Sign in" : "Create account";
     password.autocomplete = signin ? "current-password" : "new-password";
-    $("#password-hint").classList.toggle("hidden", signin);
+    $("#password-hint").classList.toggle("hidden", mode !== "register");
     errorBox.classList.add("hidden");
   }
   $("#tab-signin").addEventListener("click", () => setMode("signin"));
   $("#tab-register").addEventListener("click", () => setMode("register"));
+
+  $("#forgot-link").addEventListener("click", () => { setMode("forgot"); $("#email").focus(); });
+  $("#back-link").addEventListener("click", () => setMode("signin"));
+  if (query.get("forgot")) setMode("forgot");
+  if (query.get("changed")) {
+    $("#session-alert").className = "notice notice-success mb-5";
+    $("#session-alert").innerHTML = '<span class="material-symbols-outlined">check_circle</span><span>Your password is changed. Sign in with the new one.</span>';
+  }
 
   $("#toggle-password").addEventListener("click", (e) => {
     const show = password.type === "password";
@@ -116,11 +133,19 @@
     errorBox.classList.add("hidden");
     const email = $("#email").value.trim();
     if (!email || !$("#email").checkValidity()) return showError("Enter a valid email address.");
-    if (password.value.length < 12) return showError("The password must be at least 12 characters.");
+    if (mode !== "forgot" && password.value.length < 12) return showError("The password must be at least 12 characters.");
     submit.disabled = true;
     const label = submit.textContent;
     submit.innerHTML = '<span class="spinner"></span>';
     try {
+      if (mode === "forgot") {
+        const sent = await postJson("/auth/forgot", { email });
+        $("#forgot-sent span:last-child").textContent = sent.message;
+        $("#forgot-sent").classList.remove("hidden");
+        submit.textContent = "Send again";
+        submit.disabled = false;
+        return;
+      }
       const result = await postJson(mode === "signin" ? "/auth/token" : "/auth/register", { email, password: password.value });
       setToken(result.access_token);
       sessionStorage.setItem("solfasite-user", email);

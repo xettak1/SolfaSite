@@ -15,7 +15,15 @@
    DOMAIN=your-domain.com
    SECRET_KEY=<output of: openssl rand -hex 32>
    POSTGRES_PASSWORD=<output of: openssl rand -hex 24>
+   SMTP_HOST=<from your email service>
+   SMTP_PORT=587
+   SMTP_USER=<from your email service>
+   SMTP_PASSWORD=<from your email service>
+   MAIL_FROM=SolfaSite <no-reply@your-domain.com>
    ```
+
+   The email service sends the password reset links. Any service that gives SMTP
+   details works. Verify your domain with it, or the emails land in spam.
 
    Never commit this file. Keep a copy somewhere safe.
 2. Open only ports 22, 80 and 443 in the server's firewall.
@@ -45,8 +53,7 @@ docker run --rm -v solfasite-prod_uploads:/u -v "$PWD":/out ubuntu:24.04 tar czf
 
 | Must do | Why |
 |---|---|
-| Password reset and email confirmation | A paying customer who forgets a password is locked out today |
-| Limit repeated sign-in attempts | Stops password guessing |
+| Confirm the email address of new accounts | Someone who mistypes their email can't reset their password |
 | Serve the styles and fonts from our own server | Pages load `cdn.tailwindcss.com` and Google Fonts; on a weak connection they hang or look broken |
 | Legal advice on Audiveris | The staff reader is AGPL software, which has conditions for online services |
 | Terms, privacy notice, refund rule, and a way to report a shared score | Shared scores may belong to someone else; the sharer only ticks a box today |

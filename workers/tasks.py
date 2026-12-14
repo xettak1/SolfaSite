@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, cast
 
 from celery import Task
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "api"))
 
+from app.attempts import forget_old_attempts
 from app.auth import end_dead_sessions
 from app.config import settings
 from app.db import SessionLocal
-from app.models import Job, Revision, Upload
+from app.models import Job, PasswordReset, Revision, Upload
 from app.queue import celery_app
 from app.storage import storage
 from music_engine.exceptions import MusicEngineError
@@ -234,9 +236,15 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
 
 @celery_app.task(name="solfasite.cleanup_idle_sessions")
 def cleanup_idle_sessions() -> dict[str, int]:
-    """Remove sign-ins that were left idle, so the table holds only live ones."""
+    """Remove sign-ins that were left idle, so the table holds only live ones.
+
+    Old sign-in tries and reset links go with them.
+    """
     db = SessionLocal()
     try:
+        forget_old_attempts(db)
+        db.execute(delete(PasswordReset).where(PasswordReset.expires_at < datetime.now(UTC) - timedelta(days=1)))
+        db.commit()
         return {"ended_sessions": end_dead_sessions(db)}
     finally:
         db.close()

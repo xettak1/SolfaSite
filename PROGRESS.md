@@ -40,6 +40,11 @@
 - **M5 (completed 2026-10-14):** added immutable pitch corrections with parent revision links, deterministic verification, JSON/CSV/HTML exports (PDF returns 501), project last-access tracking, and daily 30-day retention cleanup. Added Alembic migration 0002. API tests pass on isolated SQLite/local storage; live integration applied migrations to disposable Postgres, verified readiness, MinIO byte round-trip, Celery processing and revision persistence, rate limiting, and Redis/Postgres outage detection and recovery. Test data and the temporary database were removed; the existing Compose database volume was preserved.
 - **Phase 3 (implementation complete):** added the `solfa-omr` workspace package and routed `solfa-cli convert` so MusicXML uses the pure engine while PDF/raster input uses pypdfium2/Pillow at 300 DPI and a timeout-bounded local Audiveris subprocess. Supports `--key TONIC:major|minor`, text/HTML output, profiles, ASCII marks, and `--output-dir`. Each page saves its source image, MusicXML, sol-fa, and JSON review manifest with findings, so reviewers can compare recognition directly with notation. Failed recognition/imports become per-page review findings. Audiveris 5.11.0 completed a real local CLI run on `W'ahwe Ahu-1(staff).pdf`; it generated MusicXML and sol-fa with voice-assignment/key review findings. Combined package and engine tests: 71 passed; Ruff, strict mypy (27 files), benchmark (31/31), and import boundary all pass. Piano-style voice splitting is engine-tested, and choral PDFs were exercised in Phase 2, but piano-only OMR quality and human note-level accuracy remain release gates because the sample PDFs have no reference MusicXML.
 
+- **2026-12-14 (password reset and sign-in limits):** "Forgot password?" emails a
+  link that works once for 30 minutes and signs the account out everywhere; wrong
+  passwords, new accounts and reset requests are limited (`docs/API.md`). Migration
+  0009. Checked in a browser against the Docker stack. Outstanding: a real email
+  service's SMTP details, and confirming the address of new accounts.
 - **2026-12-14 (score type, editing, library, composer):** the user says whether a sheet is
   staff or sol-fa; messages are plain and offer a next step. The sol-fa reader takes "KEY F"
   and other usual headings, older Akan fonts, and title, composer and description. Notes can be
