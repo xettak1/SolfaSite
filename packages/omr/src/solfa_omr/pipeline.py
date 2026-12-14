@@ -19,6 +19,7 @@ from music_engine.verification.recompute import recompute_check
 from music_engine.verification.roundtrip import roundtrip_check
 from music_engine.verification.rules import run_all_checks
 from solfa_omr.audiveris import AudiverisError, AudiverisUnavailableError, run_audiveris
+from solfa_omr.recognised import correct_recognised
 
 MAX_INPUT_BYTES = 50 * 1024 * 1024
 MAX_PDF_PAGES = 30
@@ -122,7 +123,9 @@ def convert_document(
                     )
                     continue
                 try:
-                    score, import_findings = musicxml_to_score(mxl.read_bytes(), origin=str(mxl))
+                    recognized, corrections = correct_recognised(mxl.read_bytes())
+                    score, import_findings = musicxml_to_score(recognized, origin=str(mxl))
+                    import_findings = corrections + import_findings
                     context, key_findings = infer_key_context(score)
                     if tonic or mode:
                         context = KeyContext(tonic=tonic or context.tonic, mode=mode or context.mode, source="user")

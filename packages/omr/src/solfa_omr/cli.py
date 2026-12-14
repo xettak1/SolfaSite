@@ -15,8 +15,8 @@ from music_engine.models.findings import VerificationFinding
 from music_engine.solfa.profiles import DEFAULT_PROFILE_ID
 from music_engine.theory.keys import parse_tonic
 from solfa_omr.pipeline import OMRPipelineError, PageResult, convert_document
+from solfa_omr.sheet import render_sheet_pdf
 from solfa_omr.solfa_pdf import SolfaPDFError, parse_solfa_pdf
-from solfa_omr.staff_pdf import render_staff_pdf
 
 RASTER_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
 
@@ -142,7 +142,7 @@ def _reverse_main(raw_args: list[str]) -> int:
             profile_id=args.profile,
         )
         musicxml = score_to_musicxml(parsed.score)
-        staff_pdf = render_staff_pdf(parsed.score)
+        staff_pdf = render_sheet_pdf(parsed.score, None, None, "staff", title=source.stem)
     except (OSError, ValueError, SolfaPDFError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

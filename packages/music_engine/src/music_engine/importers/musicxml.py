@@ -36,6 +36,8 @@ from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import (
     KeyContext,
     KeySignature,
+    LyricVerse,
+    Marking,
     Measure,
     MusicEvent,
     NormalizedScore,
@@ -310,11 +312,38 @@ def _tie_state(note_el: Element) -> str:
     return "none"
 
 
+def _numbered_lyrics(note_el: Element) -> list[tuple[int, Element]]:
+    """A note's <lyric> elements with their verse numbers (``number``, else their order)."""
+    numbered: list[tuple[int, Element]] = []
+    for index, lyric in enumerate(note_el.findall("lyric"), start=1):
+        number = lyric.get("number", "")
+        verse = int(number) if number.isdigit() and int(number) >= 1 else index
+        if all(verse != seen for seen, _ in numbered):
+            numbered.append((verse, lyric))
+    return sorted(numbered, key=lambda pair: pair[0])
+
+
 def _lyric(note_el: Element) -> tuple[str | None, str | None, bool]:
-    """(text, syllabic, extends) from a note's <lyric>; extends = melisma <extend/>."""
-    lyric = note_el.find("lyric")
-    if lyric is None:
-        return None, None, False
+    """(text, syllabic, extends) of verse 1 on a note; extends = melisma <extend/>."""
+    for verse, lyric in _numbered_lyrics(note_el):
+        if verse == 1:
+            return _lyric_parts(lyric)
+    return None, None, False
+
+
+def _more_lyrics(note_el: Element) -> list[LyricVerse]:
+    """Verses 2 and on."""
+    verses: list[LyricVerse] = []
+    for verse, lyric in _numbered_lyrics(note_el):
+        text, syllabic, extends = _lyric_parts(lyric)
+        if verse >= 2 and text:
+            verses.append(
+                LyricVerse(verse=verse, text=text, syllabic=syllabic, extend=extends)  # type: ignore[arg-type]
+            )
+    return verses
+
+
+def _lyric_parts(lyric: Element) -> tuple[str | None, str | None, bool]:
     text_el = lyric.find("text")
     text = (text_el.text or "").strip() if text_el is not None else ""
     syllabic_el = lyric.find("syllabic")
@@ -325,6 +354,64 @@ def _lyric(note_el: Element) -> tuple[str | None, str | None, bool]:
     return (text or None), syllabic, extends
 
 
+def jump_of_text(text: str) -> str | None:
+    """The playback instruction printed words stand for, if any."""
+    t = " ".join(text.lower().replace(".", ". ").split())
+    if t.startswith(("d. c.", "dc ", "da capo")) or t == "dc":
+        return "dacapo"
+    if t.startswith(("d. s.", "ds ", "dal segno")) or t == "ds":
+        return "dalsegno"
+    if t.startswith(("to coda", "al coda")):
+        return "tocoda"
+    if t in ("fine", "fine."):
+        return "fine"
+    return None
+
+
+def _direction_markings(direction: Element, offset: Fraction, part_id: str, divisions: Fraction) -> list[Marking]:
+    """Markings from one <direction>: dynamics, wedges, words, segno/coda, and
+    the <sound> jumps (dacapo, dalsegno, fine, tocoda) that steer playback."""
+    extra = direction.find("offset")
+    if extra is not None and (extra.text or "").strip().lstrip("-").isdigit():
+        offset = max(Fraction(0), offset + Fraction(int((extra.text or "0").strip())) / divisions)
+    at = format_fraction(offset)
+    found: list[Marking] = []
+    for kind_el in direction.findall("direction-type"):
+        for item in kind_el:
+            if item.tag == "dynamics":
+                for dyn in item:
+                    value = (dyn.text or "").strip() if dyn.tag == "other-dynamics" else dyn.tag
+                    if value:
+                        found.append(Marking(kind="dynamic", value=value, offset=at, part_id=part_id))
+            elif item.tag == "wedge":
+                wedge = (item.get("type") or "").strip()
+                if wedge in ("crescendo", "diminuendo", "stop"):
+                    found.append(Marking(kind="wedge", value=wedge, offset=at, part_id=part_id))
+            elif item.tag == "words":
+                text = " ".join((item.text or "").split())
+                if not text:
+                    continue
+                jump = jump_of_text(text)
+                if jump:
+                    found.append(Marking(kind="jump", value=jump, text=text, offset=at))
+                elif text.lower() == "coda":
+                    found.append(Marking(kind="coda", value="coda", text=text, offset=at))
+                else:
+                    found.append(Marking(kind="words", value=text[:120], text=text, offset=at, part_id=part_id))
+            elif item.tag in ("segno", "coda"):
+                found.append(Marking(kind=item.tag, value=item.tag, offset=at))  # type: ignore[arg-type]
+    sound = direction.find("sound")
+    if sound is not None:
+        have = {(m.kind, m.value) for m in found}
+        for attr in ("dacapo", "dalsegno", "fine", "tocoda"):
+            if sound.get(attr) and ("jump", attr) not in have:
+                found.append(Marking(kind="jump", value=attr, offset=at))
+        for attr in ("segno", "coda"):
+            if sound.get(attr) and (attr, attr) not in have:
+                found.append(Marking(kind=attr, value=attr, offset=at))  # type: ignore[arg-type]
+    return found
+
+
 @dataclass
 class _PartWalk:
     """Everything the walker produces for one MusicXML part."""
@@ -333,6 +420,7 @@ class _PartWalk:
     label: str
     records: list[_MeasureRecord] = field(default_factory=list)
     events_by_measure: dict[str, list[MusicEvent]] = field(default_factory=dict)
+    markings_by_measure: dict[str, list[Marking]] = field(default_factory=dict)
     clef_by_staff: dict[int, str] = field(default_factory=dict)
     octave_shift_by_staff: dict[int, int] = field(default_factory=dict)
     transpose_semitones: int = 0
@@ -356,7 +444,6 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
         _ = m_key
 
         bar_accidentals: dict[tuple[int, str, int], int] = {}
-        cursors: dict[tuple[str, int], Fraction] = {}
         last_onset: dict[tuple[str, int], Fraction] = {}
         cursor_max = Fraction(0, 1)
 
@@ -399,24 +486,14 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
             walk.transpose_semitones = max(walk.transpose_semitones, _transpose_total(attrs_in_measure[0]))
 
         events_here: list[MusicEvent] = []
-
-        def _get_cursor(
-            voice: str, staff: int, _cursors: dict[tuple[str, int], Fraction] = cursors
-        ) -> Fraction:
-            key = (voice, staff)
-            return _cursors.get(key, Fraction(0, 1))
+        markings_here: list[Marking] = []
+        stream = Fraction(0, 1)  # MusicXML's current position in the bar, one for all voices
 
         for child in measure_el:
             if child.tag == "backup":
-                step = Fraction(_int(child, "duration"), state.divisions)
-                for key in list(cursors):
-                    cursors[key] -= step
+                stream = max(Fraction(0, 1), stream - Fraction(_int(child, "duration"), state.divisions))
             elif child.tag == "forward":
-                step = Fraction(_int(child, "duration"), state.divisions)
-                voice = _text(child, "voice") or ""
-                staff = _int(child, "staff", default=1)
-                key = (voice, staff)
-                cursors[key] = cursors.get(key, Fraction(0, 1)) + step
+                stream += Fraction(_int(child, "duration"), state.divisions)
             elif child.tag == "note":
                 is_chord = child.find("chord") is not None
                 if child.find("grace") is not None:
@@ -433,9 +510,15 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
                 if is_chord:
                     onset_local = last_onset.get(key, Fraction(0, 1))
                 else:
-                    onset_local = _get_cursor(voice, staff)
+                    onset_local = stream
                     last_onset[key] = onset_local
-                    cursors[key] = onset_local + duration
+                    stream = onset_local + duration
+                if child.find("notations/fermata") is not None and not any(
+                    m.kind == "fermata" and m.offset_f == onset_local for m in markings_here
+                ):
+                    markings_here.append(
+                        Marking(kind="fermata", value="fermata", offset=format_fraction(onset_local), part_id=pid)
+                    )
                 cursor_max = max(cursor_max, onset_local + duration)
                 onset = measure_start + onset_local
                 event_id = f"{pid}-e{m_index}-{len(events_here) + 1}"
@@ -472,11 +555,14 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
                         lyric=lyric_text,
                         lyric_syllabic=None if lyric_syllabic is None else lyric_syllabic,  # type: ignore[arg-type]
                         lyric_extend=lyric_extends,
+                        more_lyrics=_more_lyrics(child),
                         voice_id=voice or None,
                         source_staff=staff,
                     )
                 )
-            elif child.tag == "harmony" or child.tag == "print" or child.tag == "direction":
+            elif child.tag == "direction":
+                markings_here.extend(_direction_markings(child, stream, pid, state.divisions))
+            elif child.tag == "harmony" or child.tag == "print":
                 continue
 
         clean_label = (
@@ -504,6 +590,7 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
             )
         )
         walk.events_by_measure[clean_label] = events_here
+        walk.markings_by_measure[clean_label] = markings_here
         measure_start += length
 
     # Clef state might be set after the first measure if attributes appear later;
@@ -904,6 +991,15 @@ def _merge_measures(
         for w in walks:
             events.extend(w.events_by_measure.get(label, []))
         events.sort(key=lambda e: (e.onset_f, e.part_id))
+        # Score-wide signs (segno, coda, jumps) are often written in every part: keep one.
+        markings: list[Marking] = []
+        seen: set[tuple[str, str, str, str | None]] = set()
+        for w in walks:
+            for marking in w.markings_by_measure.get(label, []):
+                key = (marking.kind, marking.value, marking.offset, marking.part_id)
+                if key not in seen:
+                    seen.add(key)
+                    markings.append(marking)
         measures.append(
             Measure(
                 measure_id=label,
@@ -917,6 +1013,7 @@ def _merge_measures(
                 repeat_ending=ending,
                 start_offset=format_fraction(start),
                 events=events,
+                markings=markings,
             )
         )
     return measures, findings

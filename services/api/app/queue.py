@@ -18,6 +18,10 @@ celery_app.conf.update(
         "daily-project-retention-cleanup": {
             "task": "solfasite.cleanup_expired_projects",
             "schedule": 86400.0,
-        }
+        },
+        "idle-session-cleanup": {
+            "task": "solfasite.cleanup_idle_sessions",
+            "schedule": 900.0,
+        },
     },
 )

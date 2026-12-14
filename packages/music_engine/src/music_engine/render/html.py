@@ -18,6 +18,7 @@ from music_engine.render.text import (
     render_measure_cells,
     render_score_text,
     results_by_event,
+    verse_count,
 )
 from music_engine.solfa.profiles import ConventionProfile
 
@@ -56,10 +57,9 @@ def render_score_html(
         for i in range(0, len(score.measures), _MEASURES_PER_SYSTEM)
     ]
 
-    all_lyrics = _lyric_cells_by_measure(score) if show_lyrics else {}
-    lyric_rows: dict[str, dict[str, list[str]]] = (
-        {p.part_id: all_lyrics.get(p.part_id, {}) for p in score.parts} if show_lyrics else {}
-    )
+    verse_rows = [
+        _lyric_cells_by_measure(score, verse) for verse in range(1, verse_count(score) + 1)
+    ] if show_lyrics else []
 
     esc = html.escape
     out: list[str] = ["<!DOCTYPE html>", '<html lang="en"><head><meta charset="utf-8">']
@@ -128,11 +128,14 @@ def render_score_html(
                 )
                 out.append(f"<td>{esc(' '.join(cells))}</td>")
             out.append("</tr>")
-            if lyric_rows:
+            for lyric_rows in verse_rows:
+                cells_by_measure = lyric_rows.get(part_id, {})
+                if not any(any(cells_by_measure.get(m.measure_id, [])) for m in system):
+                    continue
                 out.append("<tr>")
                 out.append("<td class='role lyric'></td>")
                 for measure in system:
-                    row = lyric_rows.get(part_id, {}).get(measure.measure_id, [])
+                    row = cells_by_measure.get(measure.measure_id, [])
                     out.append(f"<td class='lyric'>{esc(' '.join(row).strip())}</td>")
                 out.append("</tr>")
         out.append("</table>")

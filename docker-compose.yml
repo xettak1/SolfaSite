@@ -19,6 +19,7 @@ services:
       S3_SECRET_KEY: minioadmin
       AUDIVERIS_EXECUTABLE: /opt/audiveris/bin/Audiveris
       STORAGE_ROOT: /app/data/uploads
+      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-30}
     depends_on:
       postgres:
         condition: service_healthy

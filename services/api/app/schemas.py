@@ -35,6 +35,9 @@ class ProcessRequest(BaseModel):
     # What a PDF shows: "auto" reads a printed sol-fa table when there is one
     # and otherwise runs staff recognition.
     source_notation: Literal["auto", "staff", "solfa"] = "auto"
+    # Read the file again with the current reader even when it was read before;
+    # the result is saved as a new version.
+    rerun: bool = False
 
 
 class InterpretationRequest(BaseModel):
@@ -61,7 +64,7 @@ class FindingAckRequest(BaseModel):
 
 
 class ExportRequest(BaseModel):
-    format: str = Field(pattern="^(json|csv|html|pdf|combined-pdf)$")
+    format: str = Field(pattern="^(json|csv|html|solfa-pdf|pdf|combined-pdf)$")
 
 
 class SolfaToStaffRequest(BaseModel):

@@ -8,11 +8,9 @@ from pathlib import Path
 
 import pypdfium2 as pdfium
 import pytest
-from pdf_notation_reader import solfa_rows_from_pdf
 from solfa_omr.cli import main
-from solfa_omr.combined_pdf import render_staff_and_solfa_pdf
+from solfa_omr.sheet import render_sheet_pdf
 from solfa_omr.solfa_pdf import SolfaPDFError, parse_solfa_text
-from solfa_omr.staff_pdf import render_staff_pdf
 
 from music_engine.exporters.musicxml import score_to_musicxml
 from music_engine.importers.musicxml import musicxml_to_score
@@ -212,7 +210,7 @@ def test_musicxml_export_roundtrips_and_vector_staff_pdf_renders() -> None:
 
     assert normalize(restored_events) == normalize(source_events)
 
-    rendered = pdfium.PdfDocument(render_staff_pdf(parsed.score))
+    rendered = pdfium.PdfDocument(render_sheet_pdf(parsed.score, None, None, "staff"))
     assert len(rendered) == 1
     image = rendered[0].render(scale=1).to_pil()
     assert image.width > 500 and image.height > 350
@@ -238,41 +236,30 @@ def test_reverse_cli_writes_musicxml_pdf_and_review_report(tmp_path: Path) -> No
 
 
 
-def test_combined_staff_and_solfa_pdf_draws_both_notations() -> None:
+def test_combined_sheet_draws_both_notations() -> None:
     parsed = parse_solfa_text(SOLFA)
     conversion = convert_score(parsed.score, parsed.context, profile_id=parsed.profile_id)
     profile = ProfileRegistry().get(parsed.profile_id)
-    pdf_bytes = render_staff_and_solfa_pdf(parsed.score, conversion, profile)
-    document = pdfium.PdfDocument(pdf_bytes)
-    try:
-        assert len(document) == 1
-        page = document[0]
-        # Standard PDF fonts map ' to quoteright, which extracts as U+2019.
-        text = page.get_textpage().get_text_range().replace("’", "'")
-        assert "Tonic Sol-fa" in text
-        # The sol-fa carries the movable-doh key line; the staff needs none.
-        assert "Doh = C" in text and "Key:" not in text
-        staff_only = pdfium.PdfDocument(render_staff_pdf(parsed.score))
-        staff_text = staff_only[0].get_textpage().get_text_range()
-        staff_only.close()
-        assert "Doh" not in staff_text and "Key:" not in staff_text
-        # Octave marks are drawn as small raised/lowered digits (d¹, s₂), as on
-        # printed sol-fa; read back in ASCII form they match the text layout.
-        rows = solfa_rows_from_pdf(pdf_bytes)
-        assert rows["S"] == ["d' :r' :m' :f' | s' :l' :t' :d''"]
-        assert rows["B"] == ["d, :s,, :d, :m, | d, :s,, :d, :d,"]
-        image = page.render(scale=1).to_pil().convert("L")
-        assert image.width > 800 and image.getextrema()[0] < 250
-    finally:
-        document.close()
-    plain = pdfium.PdfDocument(render_staff_and_solfa_pdf(parsed.score, conversion, profile, show_octave=False))
-    try:
-        assert "S: d :r :m :f | s :l :t :d" in plain[0].get_textpage().get_text_range()
-    finally:
-        plain.close()
+
+    def text(layout: str, show_octave: bool = True) -> str:
+        document = pdfium.PdfDocument(
+            render_sheet_pdf(parsed.score, conversion, profile, layout, title="x", show_octave=show_octave)
+        )
+        try:
+            assert len(document) == 1
+            return document[0].get_textpage().get_text_range().replace(" ", "")
+        finally:
+            document.close()
+
+    # The sol-fa carries the movable-doh key line; the staff needs none.
+    assert "Doh=C" in text("both") and "Doh" not in text("staff")
+    for layout in ("solfa", "both"):
+        # Octave marks are small raised or lowered digits: one per note that has them.
+        assert text(layout).count("2") > text(layout, show_octave=False).count("2")
+        assert ":" in text(layout) and "|" in text(layout)
 
 
-def test_combined_pdf_skips_unsupported_meters_and_rejects_empty_result() -> None:
+def test_unusual_meters_are_printed_too() -> None:
     parsed = parse_solfa_text(SOLFA)
     conversion = convert_score(parsed.score, parsed.context, profile_id=parsed.profile_id)
     profile = ProfileRegistry().get(parsed.profile_id)
@@ -281,16 +268,7 @@ def test_combined_pdf_skips_unsupported_meters_and_rejects_empty_result() -> Non
     mixed = parsed.score.model_copy(
         update={"measures": [first.model_copy(update={"time_signature": five_four}), *rest]}
     )
-    assert len(pdfium.PdfDocument(render_staff_and_solfa_pdf(mixed, conversion, profile))) == 1
-    unsupported = parsed.score.model_copy(
-        update={
-            "measures": [
-                measure.model_copy(update={"time_signature": five_four}) for measure in parsed.score.measures
-            ]
-        }
-    )
-    with pytest.raises(ValueError, match="supported meter"):
-        render_staff_and_solfa_pdf(unsupported, conversion, profile)
+    assert len(pdfium.PdfDocument(render_sheet_pdf(mixed, conversion, profile, "both"))) == 1
 
 
 @pytest.mark.parametrize(

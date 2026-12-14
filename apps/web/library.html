@@ -2,193 +2,158 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
-  <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-  <title>SolfaSite - Scores Library</title>
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link href="https://fonts.googleapis.com" rel="preconnect"/>
-  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&amp;display=swap" rel="stylesheet"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Scores · SolfaSite</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0" rel="stylesheet"/>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/tailwind.config.js"></script>
+  <link rel="stylesheet" href="/ui.css"/>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
 </head>
-<body class="bg-surface font-body-md text-body-md text-on-surface antialiased">
-<!-- SHELL injected by JS -->
-<main class="relative pt-12 min-h-screen bg-surface w-full">
-  <div class="flex flex-col w-full">
-    <div class="px-margin-desktop py-space-xl flex flex-col gap-space-xl max-w-[1540px] mx-auto w-full">
-      <!-- Page Header -->
-      <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-space-lg">
-        <div class="flex flex-col gap-space-xs max-w-2xl">
-          <div class="flex items-center gap-space-xs text-outline font-label-sm text-label-sm tracking-wider uppercase">
-            <span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-            <span>Catalog &amp; Sol-fa Encoding Vault</span>
-          </div>
-          <h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight font-medium">Your Scores</h1>
-          <p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">Manage your MusicXML projects, inspect tonic sol-fa conversions, and review deterministic findings.</p>
-        </div>
-        <div class="flex items-center gap-space-sm self-start lg:self-auto shrink-0">
-          <button class="flex items-center gap-space-xs px-space-md py-2.5 rounded bg-primary-container text-on-primary font-label-md text-label-md hover:bg-primary transition-all shadow-sm" id="open-modal-btn" type="button">
-            <span class="material-symbols-outlined text-[18px]">add</span><span>+ New Project</span>
-          </button>
-        </div>
+<body>
+<main class="max-w-[1100px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
+  <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
+    <div>
+      <h1 class="text-[26px] font-semibold">Scores</h1>
+      <p class="text-muted mt-0.5"><span id="stat-total">0</span> <span id="stat-noun">scores</span> in your library</p>
+    </div>
+    <a href="/converter.html" class="btn btn-primary"><span class="material-symbols-outlined icon-sm">upload</span>Upload a score</a>
+  </div>
+
+  <div class="card">
+    <div class="flex flex-wrap items-center gap-3 p-3 border-b border-line">
+      <div class="relative flex-1 min-w-[200px] max-w-sm">
+        <span class="material-symbols-outlined icon-sm absolute left-3 top-1/2 -translate-y-1/2 text-[#8a9493]">search</span>
+        <input class="input input-sm pl-9" id="filter-input" type="search" placeholder="Search by title" aria-label="Search scores"/>
       </div>
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-space-md">
-        <div class="p-space-md rounded bg-surface-container-lowest shadow-sm flex flex-col justify-between">
-          <div class="flex items-center justify-between"><span class="font-label-sm text-label-sm text-outline uppercase tracking-wider">Total Scores</span><span class="material-symbols-outlined text-on-surface-variant text-[20px]">library_music</span></div>
-          <div class="mt-space-md flex items-baseline gap-space-xs"><span class="font-headline-lg text-headline-lg text-on-surface font-medium leading-none" id="stat-total">0</span><span class="font-label-sm text-label-sm text-outline">in workspace</span></div>
-        </div>
-        <div class="p-space-md rounded bg-surface-container-lowest shadow-sm flex flex-col justify-between">
-          <div class="flex items-center justify-between"><span class="font-label-sm text-label-sm text-outline uppercase tracking-wider">Pending Reviews</span><span class="material-symbols-outlined text-secondary text-[20px]">rule</span></div>
-          <div class="mt-space-md flex items-baseline gap-space-xs"><span class="font-headline-lg text-headline-lg text-error font-medium leading-none" id="stat-pending">0</span><span class="font-label-sm text-label-sm text-error">flags unverified</span></div>
-        </div>
-        <div class="p-space-md rounded bg-surface-container-lowest shadow-sm flex flex-col justify-between">
-          <div class="flex items-center justify-between"><span class="font-label-sm text-label-sm text-outline uppercase tracking-wider">Verified Deterministically</span><span class="material-symbols-outlined text-secondary text-[20px]">verified</span></div>
-          <div class="mt-space-md flex items-baseline gap-space-xs"><span class="font-headline-lg text-headline-lg text-on-surface font-medium leading-none" id="stat-verified">0</span><span class="font-label-sm text-label-sm text-outline">scores passed</span></div>
-        </div>
-        <div class="p-space-md rounded bg-surface-container-low flex flex-col justify-between">
-          <div class="flex items-center justify-between"><span class="font-label-sm text-label-sm text-outline uppercase tracking-wider">Engine Grammar</span><span class="font-label-sm text-label-sm px-1.5 py-0.5 rounded bg-surface-container text-on-surface font-medium">Curwen 2.4</span></div>
-          <div class="mt-space-sm flex flex-col gap-0.5"><span class="font-label-sm text-label-sm text-on-surface font-medium truncate">Movable Do &amp; La-Minor</span><span class="font-label-sm text-label-sm text-outline">Auto-solmization active</span></div>
-        </div>
+      <div class="flex items-center gap-2 ml-auto">
+        <label class="text-[13px] text-muted" for="sort-select">Sort</label>
+        <select class="select select-sm w-auto" id="sort-select">
+          <option value="created">Newest first</option>
+          <option value="name">Title A–Z</option>
+        </select>
       </div>
-      <div class="flex flex-col gap-space-md">
-        <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-space-sm bg-surface-container-low p-space-sm rounded">
-          <div class="relative flex-1 max-w-md">
-            <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-[18px]">search</span>
-            <input class="w-full pl-9 pr-3 py-2 rounded bg-surface-container-lowest font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary-container shadow-sm" id="filter-input" placeholder="Filter scores by title, part, key..." type="text"/>
-          </div>
-          <div class="flex items-center gap-space-xs flex-wrap sm:flex-nowrap">
-            <div class="flex items-center gap-space-xs px-space-sm py-1.5 rounded bg-surface-container-lowest shadow-sm">
-              <span class="font-label-sm text-label-sm text-outline">Sort:</span>
-              <select class="bg-transparent font-label-sm text-label-sm text-on-surface focus:outline-none cursor-pointer" id="sort-select">
-                <option value="created">Recently Modified</option>
-                <option value="name">Title (A-Z)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-      <div class="w-full bg-surface-container-lowest rounded shadow-sm overflow-hidden flex flex-col">
-          <div class="overflow-x-auto w-full">
-            <table class="w-full text-left font-body-sm text-body-sm border-collapse min-w-[900px]">
-              <thead>
-                <tr class="bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm tracking-wider uppercase select-none">
-                  <th class="py-3 px-space-md font-medium">Title &amp; Corpus</th>
-                  <th class="py-3 px-space-md font-medium">Dates</th>
-                  <th class="py-3 px-space-md font-medium">Key &amp; Profile</th>
-                  <th class="py-3 px-space-md font-medium">Revision</th>
-                  <th class="py-3 px-space-md font-medium">Status</th>
-                  <th class="py-3 px-space-md font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-surface-container" id="scores-tbody">
-                <tr><td colspan="6" class="py-space-md px-space-md text-center text-outline" id="loading-row">Loading your scores…</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <div id="empty-state" class="hidden py-space-xl flex flex-col items-center gap-space-sm text-center">
-            <span class="material-symbols-outlined text-outline text-[40px]">library_music</span>
-            <p class="font-headline-sm text-headline-sm text-on-surface">No scores yet</p>
-            <p class="font-body-sm text-body-sm text-on-surface-variant">Create your first project to start converting scores into tonic sol-fa.</p>
-            <button class="mt-space-sm px-space-md py-2 rounded bg-primary text-on-primary font-label-md text-label-md hover:bg-primary-container transition-colors" data-open-project-dialog type="button">+ New Project</button>
-          </div>
-          <div class="px-space-md py-space-sm bg-surface-container-low flex flex-col sm:flex-row items-center justify-between gap-space-sm text-on-surface-variant" id="pagination-bar">
-            <div class="font-label-sm text-label-sm" id="page-label">—</div>
-            <div class="flex items-center gap-1">
-              <button class="px-2.5 py-1 rounded bg-surface-container text-outline font-label-sm text-label-sm disabled:cursor-not-allowed" id="prev-btn" disabled type="button">Prev</button>
-              <button class="px-2.5 py-1 rounded bg-surface-container text-outline font-label-sm text-label-sm disabled:cursor-not-allowed" id="next-btn" disabled type="button">Next</button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="fixed inset-0 z-50 bg-on-surface/40 backdrop-blur-[2px] hidden items-center justify-center p-space-md" id="new-project-modal">
-        <div class="w-full max-w-lg bg-surface-container-lowest rounded shadow-xl flex flex-col overflow-hidden">
-          <div class="p-space-md bg-surface-container-low flex items-center justify-between">
-            <div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-primary text-[20px]">music_note</span><span class="font-headline-sm text-headline-sm text-on-surface font-medium">Create New Project</span></div>
-            <button class="p-1 rounded text-outline hover:text-on-surface transition-colors" id="close-modal-btn" type="button"><span class="material-symbols-outlined text-[20px]">close</span></button>
-          </div>
-          <form class="p-space-lg flex flex-col gap-space-md" id="new-score-form">
-            <div class="flex flex-col gap-1">
-              <label class="font-label-sm text-label-sm text-on-surface uppercase tracking-wider font-medium" for="modal-title">Score Title</label>
-              <input class="px-space-sm py-2 rounded bg-surface-container-low font-body-sm text-body-sm text-on-surface focus:outline-none focus:ring-1 focus:ring-primary-container" id="modal-title" placeholder="e.g., O Magnum Mysterium" required type="text"/>
-            </div>
-            <p id="modal-error" class="text-body-sm text-error font-label-sm hidden" role="alert"></p>
-            <div class="flex items-center justify-end gap-space-sm pt-space-xs">
-              <button class="px-space-md py-2 rounded bg-surface-container text-on-surface font-label-md text-label-md hover:bg-surface-container-high transition-colors" id="cancel-modal-btn" type="button">Cancel</button>
-              <button class="px-space-md py-2 rounded bg-primary-container text-on-primary font-label-md text-label-md hover:bg-primary transition-colors shadow-sm" id="submit-modal-btn" type="submit">Initialize Workspace</button>
-            </div>
-          </form>
-        </div>
+    </div>
+
+    <ul id="score-list" class="divide-y divide-line" aria-live="polite">
+      <li class="px-5 py-10 text-center text-muted">Loading your scores…</li>
+    </ul>
+
+    <div id="empty-state" class="hidden px-6 py-16 text-center">
+      <div class="w-12 h-12 mx-auto rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center"><span class="material-symbols-outlined">library_music</span></div>
+      <h2 class="mt-4 text-[17px] font-semibold" id="empty-title">No scores yet</h2>
+      <p class="mt-1 text-muted max-w-md mx-auto" id="empty-text">Upload a MusicXML file, a staff-notation PDF or a printed sol-fa sheet. You'll get both notations back, ready to check and export.</p>
+      <a href="/converter.html" class="btn btn-primary mt-5" id="empty-cta"><span class="material-symbols-outlined icon-sm">upload</span>Upload your first score</a>
+      <ol class="mt-10 grid sm:grid-cols-3 gap-4 text-left max-w-2xl mx-auto" id="empty-steps">
+        <li class="rounded-xl border border-line p-4"><div class="text-[12px] font-semibold text-brand-600">Step 1</div><div class="font-medium mt-1">Upload</div><p class="text-[13px] text-muted mt-1">MusicXML, PDF or an image of the score.</p></li>
+        <li class="rounded-xl border border-line p-4"><div class="text-[12px] font-semibold text-brand-600">Step 2</div><div class="font-medium mt-1">Check</div><p class="text-[13px] text-muted mt-1">Listen, look over flagged notes and fix them.</p></li>
+        <li class="rounded-xl border border-line p-4"><div class="text-[12px] font-semibold text-brand-600">Step 3</div><div class="font-medium mt-1">Export</div><p class="text-[13px] text-muted mt-1">Staff or sol-fa PDF, CSV, JSON or HTML.</p></li>
+      </ol>
+    </div>
+
+    <div id="pagination-bar" class="hidden flex items-center justify-between gap-3 px-4 py-3 border-t border-line text-[13px] text-muted">
+      <span id="page-label">—</span>
+      <div class="flex gap-2">
+        <button class="btn btn-secondary btn-sm" id="prev-btn" type="button" disabled><span class="material-symbols-outlined icon-xs">chevron_left</span>Previous</button>
+        <button class="btn btn-secondary btn-sm" id="next-btn" type="button" disabled>Next<span class="material-symbols-outlined icon-xs">chevron_right</span></button>
       </div>
     </div>
   </div>
 </main>
+
 <script src="/shell.js"></script>
 <script>
 (function () {
   if (!requireAuth()) return;
   buildShell("library");
-  const state = { offset: 0, pageSize: 10, query: "", sort: "created" };
-  const tbody = $("#scores-tbody"), modal = $("#new-project-modal");
-  function openModal() { modal.classList.remove("hidden"); modal.classList.add("flex"); }
-  function closeModal() { modal.classList.add("hidden"); modal.classList.remove("flex"); }
-  $("#open-modal-btn").addEventListener("click", openModal);
-  $("#close-modal-btn").addEventListener("click", closeModal);
-  $("#cancel-modal-btn").addEventListener("click", closeModal);
-  document.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
-  async function loadProjects() {
-    tbody.innerHTML = '<tr><td colspan="6" class="py-space-md px-space-md text-center text-outline">Loading…</td></tr>';
-    $("#empty-state").classList.add("hidden");
+  const state = { offset: 0, pageSize: 20, query: "", sort: "created" };
+  const list = $("#score-list");
+
+  function row(p) {
+    const converted = p.revision_count > 0;
+    const href = converted ? `/review.html?project=${encodeURIComponent(p.id)}` : `/converter.html?project=${encodeURIComponent(p.id)}`;
+    const status = converted
+      ? `<span class="badge badge-success"><span class="material-symbols-outlined">check_circle</span>Converted</span>`
+      : `<span class="badge badge-warning"><span class="material-symbols-outlined">upload_file</span>Needs a file</span>`;
+    const versions = converted ? `${p.revision_count} version${p.revision_count === 1 ? "" : "s"}` : "No versions yet";
+    return `<li class="group relative flex items-center gap-4 px-4 sm:px-5 py-3.5 hover:bg-[#fafbfb] transition-colors">
+      <div class="w-10 h-10 rounded-lg ${converted ? "bg-brand-50 text-brand-600" : "bg-[#f2f4f4] text-[#8a9493]"} flex items-center justify-center shrink-0"><span class="material-symbols-outlined">music_note</span></div>
+      <div class="min-w-0 flex-1">
+        <a href="${href}" class="font-medium text-[15px] text-ink truncate block after:absolute after:inset-0 focus:outline-none" title="${esc(p.name)}">${esc(p.name)}</a>
+        <div class="text-[13px] text-muted mt-0.5 flex flex-wrap gap-x-2"><span>Added ${esc(fmtDate(p.created_at))}</span><span aria-hidden="true">·</span><span>${versions}</span></div>
+      </div>
+      <div class="hidden sm:block">${status}</div>
+      <div class="relative z-10 flex items-center gap-1">
+        <a href="${href}" class="btn btn-secondary btn-sm">${converted ? "Open" : "Add file"}</a>
+        <button class="btn btn-ghost btn-icon btn-sm delete-btn" data-id="${esc(p.id)}" data-name="${esc(p.name)}" type="button" aria-label="Delete ${esc(p.name)}" title="Delete"><span class="material-symbols-outlined icon-sm">delete</span></button>
+      </div>
+    </li>`;
+  }
+
+  async function load() {
     const params = new URLSearchParams({ limit: String(state.pageSize + 1), offset: String(state.offset), sort: state.sort });
     if (state.query) params.set("q", state.query);
-    try { const result = await request(`/projects?${params}`); renderTable(result); }
-    catch (err) { tbody.innerHTML = `<tr><td colspan="6" class="py-space-md px-space-md text-center text-error">${err.message}</td></tr>`; }
+    try {
+      const result = await request(`/projects?${params}`);
+      render(result);
+    } catch (err) {
+      list.innerHTML = `<li class="px-5 py-10 text-center"><div class="notice notice-danger inline-flex"><span class="material-symbols-outlined">error</span><span>${esc(err.message)}</span></div></li>`;
+    }
   }
-  function renderTable(result) {
+
+  function render(result) {
     const items = result.items;
     const hasNext = items.length > state.pageSize;
     if (hasNext) items.pop();
-    const empty = items.length === 0 && state.offset === 0;
+    $("#stat-total").textContent = result.total;
+    $("#stat-noun").textContent = result.total === 1 ? "score" : "scores";
+    const empty = items.length === 0;
+    const searching = !!state.query;
     $("#empty-state").classList.toggle("hidden", !empty);
-    $("#pagination-bar").classList.toggle("hidden", empty);
-    if (empty) { tbody.innerHTML = ""; return; }
-    tbody.innerHTML = "";
-    $("#page-label").textContent = items.length ? `Showing ${state.offset + 1}–${state.offset + items.length} of ${result.total} scores` : "No scores on this page";
+    $("#empty-steps").classList.toggle("hidden", searching);
+    $("#empty-cta").classList.toggle("hidden", searching);
+    $("#empty-title").textContent = searching ? "No matching scores" : "No scores yet";
+    $("#empty-text").textContent = searching
+      ? `Nothing in your library matches "${state.query}".`
+      : "Upload a MusicXML file, a staff-notation PDF or a printed sol-fa sheet. You'll get both notations back, ready to check and export.";
+    list.classList.toggle("hidden", empty);
+    const paged = !empty && (state.offset > 0 || hasNext);
+    $("#pagination-bar").classList.toggle("hidden", !paged);
+    $("#page-label").textContent = `${state.offset + 1}–${state.offset + items.length} of ${result.total}`;
     $("#prev-btn").disabled = state.offset === 0;
     $("#next-btn").disabled = !hasNext;
-    $("#stat-total").textContent = result.total;
-    for (const p of items) {
-      const rev = p.revision_count ? `${p.revision_count} rev` : "No revision";
-      const statusCell = p.revision_count
-        ? '<span class="px-2 py-0.5 rounded bg-secondary-container/40 text-on-secondary-container font-label-sm text-label-sm font-medium flex items-center gap-1 w-fit"><span class="material-symbols-outlined text-[14px]">check_circle</span>Converted</span>'
-        : '<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-label-sm text-label-sm font-medium flex items-center gap-1 w-fit"><span class="material-symbols-outlined text-[14px]">pending</span>Pending</span>';
-      const tr = document.createElement("tr");
-      tr.className = "hover:bg-surface-container-low/70 transition-colors group";
-      tr.innerHTML = `<td class="py-space-md px-space-md align-top max-w-[280px]"><div class="flex flex-col gap-0.5"><span class="font-headline-sm text-headline-sm text-primary font-medium tracking-tight truncate block">${p.name}</span><span class="font-label-sm text-label-sm text-outline mt-1 flex items-center gap-1"><span class="material-symbols-outlined text-[13px]">folder</span>User Repository</span></div></td><td class="py-space-md px-space-md align-top whitespace-nowrap"><div class="flex flex-col gap-0.5"><span class="font-label-sm text-label-sm text-on-surface font-medium">${fmtDate(p.created_at)}</span><span class="font-label-sm text-label-sm text-outline">${fmtTime(p.created_at)}</span></div></td><td class="py-space-md px-space-md align-top"><span class="px-2 py-0.5 rounded bg-surface-container text-on-surface font-label-sm text-label-sm">—</span></td><td class="py-space-md px-space-md align-top whitespace-nowrap"><span class="font-label-sm text-label-sm px-2 py-0.5 rounded bg-surface-container text-on-surface font-medium">${rev}</span></td><td class="py-space-md px-space-md align-top">${statusCell}</td><td class="py-space-md px-space-md align-top text-right whitespace-nowrap"><div class="flex items-center justify-end gap-space-xs"><a class="px-space-sm py-1.5 rounded bg-surface-container-highest text-on-surface hover:bg-surface-container-high transition-colors font-label-sm text-label-sm flex items-center gap-1" href="/review.html?project=${p.id}"><span class="material-symbols-outlined text-[14px]">tune</span><span>Solfa Review</span></a><a class="px-space-sm py-1.5 rounded bg-surface-container-high hover:bg-primary-container hover:text-on-primary text-primary font-label-sm text-label-sm transition-colors flex items-center gap-1" href="/converter.html?project=${p.id}"><span>Open</span><span class="material-symbols-outlined text-[14px]">arrow_forward</span></a><button class="p-1.5 rounded hover:bg-error-container hover:text-error text-outline transition-colors delete-btn" data-id="${p.id}" data-name="${p.name}" title="Delete Score" type="button"><span class="material-symbols-outlined text-[18px]">delete</span></button></div></td>`;
-      tbody.append(tr);
-    }
-    $$(".delete-btn").forEach(btn => btn.addEventListener("click", async () => {
-      if (!confirm(`Delete "${btn.dataset.name}"?`)) return;
-      try { await request(`/projects/${btn.dataset.id}`, { method: "DELETE" }); loadProjects(); } catch (err) { alert(err.message); }
-    }));
+    list.innerHTML = items.map(row).join("");
   }
-  $("#new-score-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const title = $("#modal-title").value.trim() || "Untitled Score";
-    const errEl = $("#modal-error"); errEl.classList.add("hidden");
+
+  list.addEventListener("click", async (e) => {
+    const btn = e.target.closest(".delete-btn");
+    if (!btn) return;
+    const ok = await confirmDialog({
+      title: "Delete this score?",
+      message: `"${btn.dataset.name}" and all its versions and uploaded files will be removed. This can't be undone.`,
+      confirmLabel: "Delete score", danger: true,
+    });
+    if (!ok) return;
     try {
-      const created = await request("/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: title }) });
-      closeModal(); $("#new-score-form").reset();
-      window.location.href = `/converter.html?project=${created.id}`;
-    } catch (err) { errEl.textContent = err.message; errEl.classList.remove("hidden"); }
+      await request(`/projects/${encodeURIComponent(btn.dataset.id)}`, { method: "DELETE" });
+      toast("Score deleted", "success");
+      if (state.offset > 0 && list.children.length === 1) state.offset = Math.max(0, state.offset - state.pageSize);
+      load();
+    } catch (err) { toast(err.message, "error"); }
   });
-  let searchTimer;
+
+  let timer;
   $("#filter-input").addEventListener("input", (e) => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => { state.query = e.target.value.trim(); state.offset = 0; loadProjects(); }, 300);
+    clearTimeout(timer);
+    timer = setTimeout(() => { state.query = e.target.value.trim(); state.offset = 0; load(); }, 250);
   });
-  $("#sort-select").addEventListener("change", (e) => { state.sort = e.target.value; state.offset = 0; loadProjects(); });
-  $("#prev-btn").addEventListener("click", () => { state.offset = Math.max(0, state.offset - state.pageSize); loadProjects(); });
-  $("#next-btn").addEventListener("click", () => { state.offset += state.pageSize; loadProjects(); });
-  loadProjects();
+  $("#sort-select").addEventListener("change", (e) => { state.sort = e.target.value; state.offset = 0; load(); });
+  $("#prev-btn").addEventListener("click", () => { state.offset = Math.max(0, state.offset - state.pageSize); load(); });
+  $("#next-btn").addEventListener("click", () => { state.offset += state.pageSize; load(); });
+  load();
 })();
 </script>
 </body>

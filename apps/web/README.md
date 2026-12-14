@@ -1,50 +1,83 @@
 # SolfaSite web UI
 
-Build-free, multi-page browser client served by the FastAPI application at `/`.
-Uses Tailwind CSS (CDN) with a shared `tailwind.config.js` theme and
-Material Symbols icons.
+A multi-page browser client with no build step, served by the FastAPI application at `/`.
+It uses Tailwind CSS (CDN) for layout, a shared `ui.css` for components, the Inter and
+JetBrains Mono fonts, and Material Symbols icons.
 
 ## Pages
 
 | File | Purpose |
 |------|---------|
-| `index.html` | Sign in / Create account (auth entry point) |
-| `library.html` | Score Library — project list, stats, create/delete |
-| `converter.html` | Upload & Conversion Setup — MusicXML dropzone, key/profile config, convert |
-| `processing.html` | Processing Job — live progress, stage checklist, diagnostic console |
-| `review.html` | Solfa Review — score paper canvas, findings inspector, pitch corrections, export |
-| `settings.html` | Settings — notation, pipeline, verification, export tabs |
+| `index.html` | Sign in / create account |
+| `library.html` | Scores: search, sort, open and delete |
+| `converter.html` | Upload a score (MusicXML, PDF or image), with optional key, meter, source and sol-fa style |
+| `processing.html` | Conversion progress; explains failures and offers a retry |
+| `review.html` | The sol-fa sheet, playback, checks, note editing, export, key changes and typed sol-fa → staff |
+| `settings.html` | Default sol-fa style, default tempo, account |
 
 ## Shared assets
 
 | File | Purpose |
 |------|---------|
-| `shell.js` | Auth guard, API client, sidebar/header injection, format helpers |
-| `tailwind.config.js` | Shared Tailwind theme (colors, spacing, typography) |
+| `shell.js` | Auth guard, API client, top bar, menus, toasts, confirm dialog, preferences, format helpers |
+| `ui.css` | Buttons, cards, form fields, badges, notices, menus, dialogs, tabs and the sol-fa sheet |
+| `tailwind.config.js` | Tailwind theme: brand colours and fonts |
+| `player.js` | Score playback with the Web Audio API |
 
 ## Navigation flow
 
 ```
 index.html (sign in)
-  → library.html (score list)
-    → converter.html?project=ID (upload + configure)
-      → processing.html?project=ID&job=JOB_ID (poll until done)
-        → review.html?project=ID (review + correct + export)
-settings.html (preferences, accessible from sidebar)
+  → library.html (scores)
+    → converter.html            (new score: the project is created on Convert)
+    → converter.html?project=ID (add a file to an existing score)
+      → processing.html?project=ID&job=JOB_ID (polls until done)
+        → review.html?project=ID (check, correct, play, export)
+settings.html (top bar)
 ```
 
 ## Running
 
-Run the full stack with `docker compose up --build -d` as described in
-`docs/OPERATIONS.md`. Open `http://localhost:8000/`. The API serves these
-static files directly via `StaticFiles(directory="apps/web", html=True)`.
+Run the full stack with `docker compose up --build -d`, as described in
+`docs/OPERATIONS.md`, then open `http://localhost:8000/`. The API serves these
+files directly through `StaticFiles(directory="apps/web", html=True)`.
 
 ## Notes
 
-- Web upload accepts MusicXML only (.xml, .musicxml, .mxl). PDF/OMR conversion
-  exists exclusively in the companion local CLI pipeline.
-- Profile and display preferences are stored in `localStorage`.
-- The review page renders an authentic tonic sol-fa sheet layout with compound
-  meter support (6/8 uses `d : r : m / f : s : l` format) and chromatic
-  inflection colouring (de, ta, fe, se).
+- Preferences (`solfasite-prefs`: default sol-fa style and tempo) are kept in `localStorage`.
+  The sign-in token is kept in `sessionStorage`.
+- On the review page, click a note to edit it. Drag a box across the sheet (mouse or pen)
+  to pick several notes, Shift- or Ctrl-click to add or take away one, Ctrl+A to pick every
+  note and Esc to clear. Click a voice letter (S, A, T, B) at the start of a line to pick
+  that voice across the line, or double-click a voice inside a bar to pick it in that bar
+  (Shift adds to the selection). Several notes can be moved a scale step or an octave, given one
+  length, turned into rests or removed together. Point at a bar to add a note, insert a bar
+  or delete one. Every change is saved as a new version. Space plays or stops the score.
+- Checks: each check that points at notes or bars has a Fix button, and bars with open
+  checks carry a coloured dot by their number (red error, amber warning, blue review).
+  Fix selects the notes in the editor and shows the check above it, with Previous / Next
+  and Mark as checked; after a save the strip says when the check has cleared.
+- The review sheet draws every bar as a fixed template of beat slots for its time
+  signature: 2/4 has 2 slots, 3/4 has 3 and 4/4 has 4; 6/8 has 3 + 3 eighth slots split by `/`.
+  Notes fill the slots in printed Curwen style: `:` starts a beat, `.` marks the half beat,
+  `,` a quarter step and `.,` the three-quarter point. `-` holds a note and a rest is left blank.
+  All voices and the words row share the slot columns. A pickup (off-beat start) fills the
+  end of bar 1, and bars are numbered on the page from 1. As many bars go on a line as fit
+  (4, 3 or 2).
+- Words (lyrics) appear between the upper and lower voices, one row per verse in printed
+  order (verse 1 is `lyric` on an event, later verses are `more_lyrics`). In four-part scores
+  those rows merge the soprano, alto and tenor words (soprano first), and the bass gets rows
+  of its own under it only when it sings different words. Printed sol-fa PDFs have every
+  words line read too (see `packages/omr/src/solfa_omr/tonic_layout.py`).
+- Chromatic notes (de, fe, ta …) are shown by their full name in bold teal.
+- Repeats: the sheet shows ‖: and :‖ and "1st time" / "2nd time" over the endings, and
+  playback follows them (`player.js` plays the bars in repeat order; a 1st-time ending with
+  no repeat sign, as printed sol-fa sheets have, repeats at its last bar).
 
+## Sign-in and idle pages
+
+`shell.js` signs a page out when nobody has used it for the time the API gives
+(30 minutes by default; `SESSION_IDLE_MINUTES`). Pointer, keyboard, touch and
+scroll count as use in any tab, and so does playing a score. A minute before the
+end it asks "Are you still there?". After signing in again the user is back on
+the page they left.

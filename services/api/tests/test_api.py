@@ -153,6 +153,29 @@ def test_musicxml_process_is_idempotent_and_creates_one_revision(
     assert client.get(f"/api/v1/projects/{project['id']}", headers=auth).json()["revisions"] == 1
 
 
+def test_rerun_reads_the_file_again_as_a_new_version(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from workers.tasks import process_musicxml
+
+    monkeypatch.setattr(process_musicxml, "apply_async", lambda *args, **kwargs: None)
+    token, _ = register(client, "rerun@example.com")
+    auth = {"Authorization": f"Bearer {token}"}
+    project = client.post("/api/v1/projects", json={"name": "Again"}, headers=auth).json()
+    fixture = Path(__file__).resolve().parents[3] / "golden" / "musicxml" / "g01_c_major_scale_satb.musicxml"
+    with fixture.open("rb") as stream:
+        uploaded = client.post(
+            f"/api/v1/projects/{project['id']}/uploads",
+            headers=auth,
+            files={"file": (fixture.name, stream, "application/xml")},
+        )
+    request = {"file_id": uploaded.json()["id"]}
+    first = client.post(f"/api/v1/projects/{project['id']}/process", json=request, headers=auth).json()
+    process_musicxml.apply(args=[first["job_id"], request], throw=True)
+    again = client.post(f"/api/v1/projects/{project['id']}/process", json={**request, "rerun": True}, headers=auth)
+    assert again.status_code == 202 and again.json()["job_id"] != first["job_id"]
+    process_musicxml.apply(args=[again.json()["job_id"], {**request, "rerun": True}], throw=True)
+    assert client.get(f"/api/v1/projects/{project['id']}", headers=auth).json()["revisions"] == 2
+
+
 def test_solfa_route_and_revision_route_share_one_response_contract(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -466,6 +489,7 @@ def test_correction_verification_and_exports(client: TestClient, monkeypatch: py
         ("html", "text/html"),
         ("pdf", "application/pdf"),
         ("combined-pdf", "application/pdf"),
+        ("solfa-pdf", "application/pdf"),
     ):
         response = client.post(
             f"/api/v1/projects/{project['id']}/exports", headers=auth, json={"format": export_format}
@@ -853,3 +877,60 @@ def test_solfa_to_staff_returns_musicxml_and_pdf_and_rejects_bad_text(client: Te
     denied = client.post(url, json={"text": text, "tonic": "C", "mode": "major"},
                          headers={"Authorization": f"Bearer {other}"})
     assert denied.status_code == 404
+
+
+def _age_sessions(minutes: int) -> None:
+    from datetime import timedelta
+
+    from app.db import SessionLocal
+    from app.models import UserSession
+
+    with SessionLocal() as db:
+        for session in db.query(UserSession).all():
+            session.last_seen_at = session.last_seen_at - timedelta(minutes=minutes)
+        db.commit()
+
+
+def test_idle_session_is_refused_and_removed(client: TestClient) -> None:
+    from app.config import settings
+
+    token, _ = register(client, "idle@example.com")
+    auth = {"Authorization": f"Bearer {token}"}
+    idle = settings.session_idle_minutes
+    _age_sessions(idle - 1)
+    assert client.get("/api/v1/projects", headers=auth).status_code == 200  # in time: the clock restarts
+    _age_sessions(idle - 1)
+    # A page polling by itself is answered, but that does not count as use.
+    assert client.get("/api/v1/projects", headers={**auth, "X-Background": "1"}).status_code == 200
+    _age_sessions(2)
+    refused = client.get("/api/v1/projects", headers=auth)
+    assert refused.status_code == 401 and "not in use" in refused.text
+    assert "bearer token required" in client.get("/api/v1/projects", headers=auth).text
+
+
+def test_sign_out_ends_only_that_session(client: TestClient) -> None:
+    first, _ = register(client, "leaver@example.com")
+    body = client.post(
+        "/api/v1/auth/token", json={"email": "leaver@example.com", "password": "correct-horse-battery"}
+    ).json()
+    assert body["idle_timeout_seconds"] > 0
+    one, two = ({"Authorization": f"Bearer {token}"} for token in (first, body["access_token"]))
+    assert client.post("/api/v1/auth/logout", headers=one).status_code == 204
+    assert client.post("/api/v1/auth/active", headers=one).status_code == 401
+    assert client.post("/api/v1/auth/active", headers=two).status_code == 200
+
+
+def test_idle_sessions_are_cleaned_up_on_schedule(client: TestClient) -> None:
+    from workers.tasks import cleanup_idle_sessions
+
+    from app.config import settings
+    from app.db import SessionLocal
+    from app.models import UserSession
+
+    register(client, "dormant@example.com")
+    _age_sessions(settings.session_idle_minutes + 1)
+    token, _ = register(client, "awake@example.com")
+    assert cleanup_idle_sessions()["ended_sessions"] >= 1
+    with SessionLocal() as db:
+        assert db.query(UserSession).count() == 1
+    assert client.get("/api/v1/projects", headers={"Authorization": f"Bearer {token}"}).status_code == 200

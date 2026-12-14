@@ -251,3 +251,69 @@ def test_html_renderer_full_layout():
     assert html_text.startswith("<!DOCTYPE html>")
     assert "HTML &amp; sol-fa" in html_text  # escaping
     assert "<td>d - - -</td>" in html_text  # soprano C4 rendered as held do
+
+def test_every_verse_is_imported_rendered_and_exported():
+    def verses_note(step, octv, dur, *lyrics):
+        body = "".join(f'<lyric number="{n}"><text>{t}</text></lyric>' for n, t in lyrics)
+        return note(step, octv, dur).replace("<note>", f"<note>{body}")
+
+    xml = score_xml(
+        "Verses",
+        [{"name": "Soprano", "measures": [
+            measure([
+                verses_note("C", 4, 2, (1, "Praise"), (2, "Sing")),
+                verses_note("D", 4, 2, (2, "now")),  # only the second verse has words here
+            ]),
+        ]}],
+    )
+    score, _f = _import(xml)
+    first, second = sorted(score.measures[0].events, key=lambda e: e.onset_f)
+    assert first.lyric == "Praise" and first.lyric_for(2) == ("Sing", None, False)
+    assert second.lyric is None and second.lyric_for(2) == ("now", None, False)
+
+    conversion = convert_score(score, KeyContext(tonic="C", mode="major", source="explicit"))
+    from music_engine.exporters.musicxml import score_to_musicxml
+    from music_engine.render.text import render_score_text
+
+    text, _rf = render_score_text(score, conversion, ProfileRegistry().get(LA))
+    assert "Sl: Praise" in text and "Sl2: Sing" in text
+    again, _f = _import(score_to_musicxml(score).decode())
+    assert [e.lyric_for(2) for e in sorted(again.measures[0].events, key=lambda e: e.onset_f)] == [
+        ("Sing", None, False), ("now", None, False)
+    ]
+
+
+def test_markings_and_repeats_are_kept_and_written_back():
+    def direction(inner, sound=""):
+        return f"<direction><direction-type>{inner}</direction-type>{sound}</direction>"
+
+    fermata_note = note("G", 4, 2).replace("<voice>", "<notations><fermata/></notations><voice>")
+    bar1 = [direction("<dynamics><mf/></dynamics>"), note("C", 4, 1), direction('<wedge type="crescendo"/>'),
+            note("D", 4, 1), note("E", 4, 1), direction('<wedge type="stop"/>'), note("F", 4, 1)]
+    bar2 = ['<barline location="left"><ending number="1" type="start"/></barline>',
+            note("E", 4, 2), fermata_note,
+            '<barline location="right"><ending number="1" type="stop"/><repeat direction="backward"/></barline>']
+    bar3 = ['<barline location="left"><ending number="2" type="start"/></barline>',
+            direction("<words>Fine</words>", '<sound fine="yes"/>'), note("C", 4, 4)]
+    bar4 = [direction("<words>D.C. al Fine</words>", '<sound dacapo="yes"/>'), note("C", 4, 4)]
+    xml = score_xml("Marks", [{"name": "Soprano", "measures": [
+        {"notes": bar1}, {"notes": bar2}, {"notes": bar3}, {"notes": bar4},
+    ]}])
+    score, _f = _import(xml)
+
+    def marks(s):
+        return [[(m.kind, m.value, m.offset) for m in measure.markings] for measure in s.measures]
+
+    repeats = [(False, None), (True, 1), (False, 2), (False, None)]
+    got = marks(score)
+    assert got[0] == [("dynamic", "mf", "0"), ("wedge", "crescendo", "1"), ("wedge", "stop", "3")]
+    assert got[1] == [("fermata", "fermata", "2")]
+    assert ("jump", "fine", "0") in got[2]
+    assert ("jump", "dacapo", "0") in got[3]
+    assert [(m.repeat_end, m.repeat_ending) for m in score.measures] == repeats
+
+    from music_engine.exporters.musicxml import score_to_musicxml
+
+    again, _f = _import(score_to_musicxml(score).decode())
+    assert marks(again) == got
+    assert [(m.repeat_end, m.repeat_ending) for m in again.measures] == repeats

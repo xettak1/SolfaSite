@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "api"))
 
+from app.auth import end_dead_sessions
 from app.config import settings
 from app.db import SessionLocal
 from app.models import Job, Project, Revision, Upload
@@ -102,6 +103,7 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
             elif is_omr_input:
                 job.stage, job.progress = "recognize", 15
                 db.commit()
+                from solfa_omr.recognised import correct_recognised
                 from solfa_omr.source import OMRDocumentError, recognize_source
 
                 try:
@@ -117,6 +119,9 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
                     return {"status": job.status}
                 job.stage, job.progress = "import", 45
                 db.commit()
+                pdf = raw if Path(upload.filename).suffix.lower() == ".pdf" else None
+                musicxml_bytes, corrections = correct_recognised(musicxml_bytes, pdf)
+                omr_findings.extend(corrections)
                 score, import_findings = musicxml_to_score(musicxml_bytes, origin=upload.filename)
                 omr_findings.append(
                     VerificationFinding(
@@ -169,7 +174,7 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
         ts_condition: Any = (
             Revision.time_signature == ts_text if ts_text is not None else Revision.time_signature.is_(None)
         )
-        existing = db.scalar(
+        existing = None if options.get("rerun") else db.scalar(
             select(Revision).where(
                 Revision.project_id == job.project_id,
                 Revision.upload_id == upload.id,
@@ -240,5 +245,15 @@ def cleanup_expired_projects() -> dict[str, int]:
     except Exception:
         db.rollback()
         raise
+    finally:
+        db.close()
+
+
+@celery_app.task(name="solfasite.cleanup_idle_sessions")
+def cleanup_idle_sessions() -> dict[str, int]:
+    """Remove sign-ins that were left idle, so the table holds only live ones."""
+    db = SessionLocal()
+    try:
+        return {"ended_sessions": end_dead_sessions(db)}
     finally:
         db.close()

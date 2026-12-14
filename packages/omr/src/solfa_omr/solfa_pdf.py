@@ -453,7 +453,7 @@ def parse_solfa_text(
     )
     context = KeyContext(tonic=tonic.name(), mode=mode, source="user")
     findings: list[VerificationFinding] = []
-    if re.search(r"(?m)^\s*[SATB]l\s*:", text, re.I):
+    if re.search(r"(?m)^\s*[SATB]l\d*\s*:", text, re.I):
         findings.append(
             VerificationFinding(
                 code="R_REVERSE_LYRICS_REVIEW",
