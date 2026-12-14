@@ -45,13 +45,26 @@ class Project(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(200))
+    # "conversion" (an uploaded score) or "composition" (a song written here).
+    kind: Mapped[str] = mapped_column(String(16), default="conversion", server_default="conversion")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     last_accessed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)
     owner: Mapped[User] = relationship(back_populates="projects")
+    composition: Mapped[Composition | None] = relationship(cascade="all, delete-orphan")
     uploads: Mapped[list[Upload]] = relationship(cascade="all, delete-orphan")
     jobs: Mapped[list[Job]] = relationship(cascade="all, delete-orphan")
     revisions: Mapped[list[Revision]] = relationship(cascade="all, delete-orphan")
     finding_acks: Mapped[list[FindingAck]] = relationship(cascade="all, delete-orphan")
+
+
+class Composition(Base):
+    """The song behind a composition project, exactly as its writer typed it."""
+
+    __tablename__ = "compositions"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)  # goes up with every save
+    song_json: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
 
 class Upload(Base):
@@ -64,6 +77,8 @@ class Upload(Base):
     content_type: Mapped[str] = mapped_column(String(128))
     size_bytes: Mapped[int] = mapped_column(Integer)
     page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # What its owner said it shows: "staff" or "solfa". Not set for MusicXML.
+    notation: Mapped[str | None] = mapped_column(String(8), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
 
@@ -120,3 +135,26 @@ class FindingAck(Base):
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     __table_args__ = (UniqueConstraint("project_id", "finding_key", name="uq_ack_project_key"),)
+
+
+class SharedScore(Base):
+    """A finished score its owner put in the library for others to download: a copy, not a link."""
+
+    __tablename__ = "shared_scores"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, unique=True
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    composer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subtitle: Mapped[str | None] = mapped_column(Text, nullable=True)
+    doh: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    meter: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    bars: Mapped[int] = mapped_column(Integer)
+    profile_id: Mapped[str] = mapped_column(String(80))
+    score_json: Mapped[str] = mapped_column(Text)
+    conversion_json: Mapped[str] = mapped_column(Text)
+    downloads: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)

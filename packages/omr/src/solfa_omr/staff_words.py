@@ -27,6 +27,7 @@ from solfa_omr.tonic_layout import (
     _place_line,
     _syllables,
     _text_lines,
+    header_credits,
 )
 
 _STAFF_HEIGHT = 40.0  # tenths, by definition in MusicXML
@@ -419,3 +420,51 @@ def place_printed_words(root: ET.Element, pdf: bytes) -> list[VerificationFindin
             code="R_OMR_LYRICS", severity="review", message=message, affected=["lyrics"], origin="deterministic"
         )
     ]
+
+
+def place_printed_credits(root: ET.Element, pdf: bytes) -> bool:
+    """Put the title, composer and description printed above the first staff into the score."""
+    import pypdfium2 as pdfium
+
+    page_width = _float(root, "defaults/page-layout/page-width")
+    margins = root.find("defaults/page-layout/page-margins")
+    width = page_width - _float(margins, "left-margin") - _float(margins, "right-margin")
+    systems = _systems(root)
+    if width <= 0 or not systems or systems[0].page != 0:
+        return False
+    try:
+        document = pdfium.PdfDocument(pdf)
+    except pdfium.PdfiumError:
+        return False
+    try:
+        page = document[0]
+        top = page.get_height() - systems[0].staves[0].top * page.get_width() / width
+        lines = [line for line in _text_lines(_page_text(page)) if line.baseline > top + 12]
+        title, composer, subtitle = header_credits(lines, page.get_width())
+    finally:
+        document.close()
+    if not (title or composer or subtitle):
+        return False
+    if title:
+        for old in (*root.findall("movement-title"), *root.findall("work")):
+            root.remove(old)
+        heading = ET.Element("movement-title")
+        heading.text = title
+        root.insert(0, heading)
+    if composer:
+        identification = root.find("identification")
+        if identification is None:
+            identification = ET.Element("identification")
+            root.insert(1 if title else 0, identification)
+        for creator in identification.findall("creator"):
+            identification.remove(creator)
+        named = ET.Element("creator", type="composer")
+        named.text = composer
+        identification.insert(0, named)
+    if subtitle:
+        credit = ET.Element("credit")
+        ET.SubElement(credit, "credit-type").text = "subtitle"
+        ET.SubElement(credit, "credit-words").text = subtitle
+        before = next((i for i, child in enumerate(root) if child.tag == "part-list"), len(root))
+        root.insert(before, credit)
+    return True

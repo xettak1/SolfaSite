@@ -15,10 +15,7 @@ celery_app.conf.update(
     task_track_started=True,
     broker_connection_retry_on_startup=True,
     beat_schedule={
-        "daily-project-retention-cleanup": {
-            "task": "solfasite.cleanup_expired_projects",
-            "schedule": 86400.0,
-        },
+        # Nothing here removes scores: they stay until their owner deletes them.
         "idle-session-cleanup": {
             "task": "solfasite.cleanup_idle_sessions",
             "schedule": 900.0,

@@ -5,11 +5,32 @@ from __future__ import annotations
 from fractions import Fraction
 
 from music_engine.models.findings import VerificationFinding
-from music_engine.models.score import NormalizedScore
+from music_engine.models.score import Measure, NormalizedScore
+
+
+def _silence(measure: Measure, part_id: str, length: Fraction) -> Fraction:
+    """How much of the bar neither sounds nor rests in this part.
+
+    A part may be written as several voices taking turns, and two voices on one
+    staff often share a single printed rest. Neither is a fault.
+    """
+    staff, split, _ = part_id.rpartition("-")
+    shares = split and "-staff" in staff
+    spans = sorted(
+        (event.onset_f - measure.start_offset_f, event.onset_f - measure.start_offset_f + event.duration_f)
+        for event in measure.events
+        if event.part_id == part_id
+        or (shares and event.kind == "rest" and event.part_id.rpartition("-")[0] == staff)
+    )
+    silent = now = Fraction(0)
+    for start, end in spans:
+        silent += max(Fraction(0), min(start, length) - now)
+        now = max(now, min(end, length))
+    return silent + length - now
 
 
 def check_measure_sums(score: NormalizedScore) -> list[VerificationFinding]:
-    """Every part/voice in every measure must sum to the time signature.
+    """No voice may exceed the time signature, and no part may leave a gap in a bar.
 
     Pickup and final incomplete bars are allowed to be shorter (warning at
     most); exceeding the time signature is an error. Chord members sharing an
@@ -30,7 +51,7 @@ def check_measure_sums(score: NormalizedScore) -> list[VerificationFinding]:
                 continue
             seen_pairs.add(key)
             by_stream[stream] = by_stream.get(stream, Fraction(0)) + event.duration_f
-        for stream, total in sorted(by_stream.items()):
+        for stream, total in sorted(by_stream.items(), key=lambda item: (item[0][0], item[0][1] or "")):
             part_id, voice = stream
             label = f"{part_id}(voice {voice})" if voice else part_id
             if total > length:
@@ -46,9 +67,11 @@ def check_measure_sums(score: NormalizedScore) -> list[VerificationFinding]:
                         origin="deterministic",
                     )
                 )
-            elif total < length:
-                if measure.is_pickup:
-                    continue  # anacrusis is expected to be short
+        if measure.is_pickup:
+            continue  # anacrusis is expected to be short
+        for part_id in sorted({event.part_id for event in measure.events}):
+            total = length - _silence(measure, part_id, length)
+            if total < length:
                 is_last = measure is score.measures[-1]
                 if is_last:
                     findings.append(
@@ -56,7 +79,7 @@ def check_measure_sums(score: NormalizedScore) -> list[VerificationFinding]:
                             code="W_FINAL_BAR_SHORT",
                             severity="warning",
                             message=(
-                                f"final measure {measure.measure_id!r}: {label} sums to "
+                                f"final measure {measure.measure_id!r}: {part_id} sums to "
                                 f"{total} of {length} quarters"
                             ),
                             affected=[measure.measure_id, part_id],
@@ -69,7 +92,7 @@ def check_measure_sums(score: NormalizedScore) -> list[VerificationFinding]:
                             code="W_MEASURE_UNDERFULL",
                             severity="warning",
                             message=(
-                                f"measure {measure.measure_id!r}: {label} sums to "
+                                f"measure {measure.measure_id!r}: {part_id} sums to "
                                 f"{total} of {length} quarters"
                             ),
                             affected=[measure.measure_id, part_id],

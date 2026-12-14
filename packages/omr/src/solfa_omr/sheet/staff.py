@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import lru_cache
 
 from music_engine.models.score import MusicEvent, Part, WrittenPitch
 from music_engine.theory.keys import signature_alter
@@ -82,6 +83,7 @@ _VALUES = sorted(
 )
 
 
+@lru_cache(maxsize=512)
 def split_value(length: Fraction) -> list[Value]:
     """A length -> the printed values (tied together) that make it up."""
     exact = [value for value in _VALUES if value.length == length]

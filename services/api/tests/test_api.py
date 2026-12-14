@@ -116,7 +116,7 @@ def test_score_library_controls_are_served(client: TestClient) -> None:
     for control_id in ("filter-input", "sort-select", "pagination-bar", "stat-total"):
         assert f'id="{control_id}"' in page.text
     assert 'value="created"' in page.text and 'value="name"' in page.text
-    assert "revision" in script.text and "downloadExport" in script.text
+    assert "downloadExport" in script.text
 
 
 def test_musicxml_process_is_idempotent_and_creates_one_revision(
@@ -366,7 +366,7 @@ def test_pdf_job_processes_whole_book_and_interpretation_reuses_score(
         files={"file": ("choir.pdf", pdf, "application/pdf")},
     )
     assert upload.status_code == 201 and upload.json()["page_count"] == 2
-    request = {"file_id": upload.json()["id"], "tonic": "C", "mode": "major"}
+    request = {"file_id": upload.json()["id"], "source_notation": "staff", "tonic": "C", "mode": "major"}
     queued.clear()
     process = client.post(f"/api/v1/projects/{project['id']}/process", json=request, headers=auth)
     assert process.status_code == 202 and len(queued) == 1
@@ -421,13 +421,14 @@ def test_multiple_scores_return_actionable_job_error(client: TestClient, monkeyp
     job = client.post(
         f"/api/v1/projects/{project['id']}/process",
         headers=auth,
-        json={"file_id": uploaded.json()["id"]},
+        json={"file_id": uploaded.json()["id"], "source_notation": "staff"},
     ).json()
     process_musicxml.apply(args=queued.pop(), throw=True)
     status = client.get(f"/api/v1/jobs/{job['job_id']}", headers=auth).json()
     assert status["status"] == "failed"
     assert status["error_code"] == "E_OMR_MULTIPLE_SCORES"
-    assert "split the document" in status["error_detail"]
+    assert "more than one piece" in status["message"]
+    assert "error_detail" not in status and "Audiveris" not in status["message"]
 
 
 def test_correction_verification_and_exports(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -497,43 +498,14 @@ def test_correction_verification_and_exports(client: TestClient, monkeypatch: py
         assert response.status_code == 200 and response.headers["content-type"].startswith(content_type)
 
 
-def test_retention_cleanup_removes_old_project_and_storage(client: TestClient) -> None:
-    from datetime import UTC, datetime, timedelta
+def test_no_scheduled_job_deletes_scores() -> None:
+    """Scores stay until their owner deletes them, however long they go unopened."""
+    import workers.tasks  # noqa: F401
 
-    from workers.tasks import cleanup_expired_projects
+    from app.queue import celery_app
 
-    from app.config import settings
-    from app.db import SessionLocal
-    from app.models import Project, Upload, User
-    from app.storage import storage
-
-    token, _ = register(client, "retention@example.com")
-    auth = {"Authorization": f"Bearer {token}"}
-    project_response = client.post("/api/v1/projects", json={"name": "Old"}, headers=auth).json()
-    with SessionLocal() as db:
-        project = db.get(Project, project_response["id"])
-        assert project is not None
-        project.last_accessed_at = datetime.now(UTC) - timedelta(days=31)
-        user_id = project.owner_id
-        db.commit()
-        key = storage.put(project.id, "old.xml", b"test")
-        db.add(
-            Upload(
-                project_id=project.id,
-                filename="old.xml",
-                storage_key=key,
-                sha256="0" * 64,
-                content_type="application/xml",
-                size_bytes=4,
-            )
-        )
-        db.commit()
-    result = cleanup_expired_projects.apply().get()
-    assert result["deleted_projects"] == 1
-    with SessionLocal() as db:
-        assert db.get(Project, project_response["id"]) is None
-        assert db.get(User, user_id) is not None
-    assert not (Path(settings.storage_root).resolve() / key).exists()
+    assert {entry["task"] for entry in celery_app.conf.beat_schedule.values()} == {"solfasite.cleanup_idle_sessions"}
+    assert "solfasite.cleanup_expired_projects" not in celery_app.tasks
 
 
 def _upload_g01(client: TestClient, auth: dict[str, str], project_id: str) -> str:
@@ -709,13 +681,22 @@ def test_structural_edits_create_child_revisions(
     )
     assert removed.status_code == 201 and removed.json()["number"] == 5
 
-    # Unknown references are rejected with context.
+    # The title belongs to the sheet, the list and the printed pages alike.
+    named = client.post(
+        f"/api/v1/projects/{project['id']}/edits",
+        json={"edits": [{"op": "set_details", "title": "Mida Akpe", "composer": "Kenneth Kafui"}]}, headers=auth,
+    )
+    assert named.status_code == 201
+    shown = client.get(f"/api/v1/projects/{project['id']}/solfa", headers=auth).json()
+    assert shown["project_name"] == "Mida Akpe" and shown["score"]["composer"] == "Kenneth Kafui"
+
+    # Unknown references are refused in plain words, without ids.
     bad = client.post(
         f"/api/v1/projects/{project['id']}/edits",
         headers=auth,
         json={"edits": [{"op": "delete_note", "event_id": "nope"}]},
     )
-    assert bad.status_code == 422 and "nope" in bad.json()["error"]["message"]
+    assert bad.status_code == 422 and "nope" not in bad.json()["error"]["message"]
 
     # Owner scoping: another account cannot edit this project.
     other_token, _ = register(client, "edits-other@example.com")

@@ -262,5 +262,7 @@ class KeyContext(BaseModel):
 class NormalizedScore(BaseModel):
     schema_version: str = SCHEMA_VERSION
     movement_title: str | None = None
+    composer: str | None = None  # who wrote it, as printed; may hold several lines
+    subtitle: str | None = None  # description or dedication under the title
     parts: list[Part] = Field(default_factory=list)
     measures: list[Measure] = Field(default_factory=list)

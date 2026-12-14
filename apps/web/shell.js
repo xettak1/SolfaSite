@@ -8,17 +8,24 @@ function getToken() { return sessionStorage.getItem("solfasite-token"); }
 function setToken(t) { t ? sessionStorage.setItem("solfasite-token", t) : sessionStorage.removeItem("solfasite-token"); }
 function authHeaders(extra = {}) { return { ...extra, Authorization: `Bearer ${getToken()}` }; }
 
+// What to say when the server gave no words of its own.
+const OFFLINE = "Can't reach SolfaSite. Check your connection and try again.";
+const NOT_DONE = "That didn't work. Please try again in a moment.";
+async function send(path, options = {}) {
+  let res;
+  try { res = await fetch(`${api}${path}`, { ...options, headers: authHeaders(options.headers || {}) }); }
+  catch { throw new Error(OFFLINE); }
+  if (res.ok) return res;
+  let msg = "";
+  try { const b = await res.json(); msg = b.error?.message || b.detail; } catch {}
+  // On the sign-in page a 401 is a wrong password, not an ended session.
+  if (res.status === 401 && getToken()) leaveSession("expired");
+  throw Object.assign(new Error(typeof msg === "string" && msg ? msg : NOT_DONE), { status: res.status });
+}
 async function request(path, options = {}) {
-  const res = await fetch(`${api}${path}`, { ...options, headers: authHeaders(options.headers || {}) });
-  if (!res.ok) {
-    let msg = `Request failed (${res.status})`;
-    try { const b = await res.json(); msg = b.error?.message || b.detail || msg; } catch {}
-    // On the sign-in page a 401 is a wrong password, not an ended session.
-    if (res.status === 401 && getToken()) leaveSession("expired");
-    throw new Error(typeof msg === "string" ? msg : `Request failed (${res.status})`);
-  }
+  const res = await send(path, options);
   if (res.status === 204) return null;
-  return res.json();
+  try { return await res.json(); } catch { throw new Error(NOT_DONE); }
 }
 const postJson = (path, body) => request(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
@@ -43,7 +50,7 @@ function leaveSession(reason) {
 // Only the app's own pages may follow a sign-in.
 function pageAfterSignIn() {
   const next = new URLSearchParams(window.location.search).get("next") || "";
-  return /^\/(library|review|converter|processing|settings)\.html(\?[^#\\]*)?$/.test(next) ? next : "/library.html";
+  return /^\/(library|review|converter|composer|processing|shared|settings)\.html(\?[^#\\]*)?$/.test(next) ? next : "/library.html";
 }
 
 // Escape text before putting it into HTML.
@@ -70,22 +77,24 @@ const profileName = (id) => PROFILES[id]?.name || id || "—";
 // --- Top bar ----------------------------------------------------------------
 const NAV_ITEMS = [
   { id: "library", label: "Scores", href: "/library.html" },
+  { id: "composer", label: "Compose", href: "/composer.html" },
+  { id: "shared", label: "Library", href: "/shared.html" },
   { id: "settings", label: "Settings", href: "/settings.html" },
 ];
 
 function buildShell(activeId) {
   const user = sessionStorage.getItem("solfasite-user") || "";
   const initial = esc((user[0] || "?").toUpperCase());
-  const nav = NAV_ITEMS.map((n) => `<a href="${n.href}" class="px-3 h-9 inline-flex items-center rounded-lg text-[14px] font-medium transition-colors ${
+  const nav = NAV_ITEMS.map((n) => `<a href="${n.href}" class="${n.id === "settings" ? "hidden sm:inline-flex" : "inline-flex"} px-2 sm:px-3 h-9 items-center rounded-lg text-[14px] font-medium transition-colors ${
     n.id === activeId ? "text-ink bg-[#eef1f1]" : "text-muted hover:text-ink hover:bg-[#f2f4f4]"}"${n.id === activeId ? ' aria-current="page"' : ""}>${n.label}</a>`).join("");
   const header = `
 <header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-line">
-  <div class="max-w-[1400px] mx-auto h-14 px-4 sm:px-6 flex items-center gap-4">
+  <div class="max-w-[1400px] mx-auto h-14 px-3 sm:px-6 flex items-center gap-1.5 sm:gap-4">
     <a href="/library.html" class="flex items-center gap-2.5 shrink-0" aria-label="SolfaSite home">
       <span class="w-8 h-8 rounded-lg bg-brand-600 text-white flex items-center justify-center font-mono text-[13px] font-bold tracking-tight">d·r</span>
       <span class="font-semibold text-[15px] text-ink hidden sm:inline">SolfaSite</span>
     </a>
-    <nav class="flex items-center gap-1" aria-label="Main">${nav}</nav>
+    <nav class="flex items-center sm:gap-1" aria-label="Main">${nav}</nav>
     <div class="ml-auto flex items-center gap-2">
       <a href="/converter.html" class="btn btn-primary btn-sm"><span class="material-symbols-outlined icon-xs">add</span><span class="hidden sm:inline">New score</span></a>
       <div class="relative">
@@ -230,13 +239,56 @@ function fmtRelative(iso) {
 }
 function pitchName(pitch) { if (!pitch) return "—"; const acc = pitch.alter > 0 ? "#".repeat(pitch.alter) : pitch.alter < 0 ? "b".repeat(-pitch.alter) : ""; return `${pitch.step}${acc}${pitch.octave}`; }
 
-// Download an export of the latest revision.
-async function downloadExport(projectId, format, revision, name) {
-  const res = await fetch(`${api}/projects/${projectId}/exports`, { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ format }) });
-  if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.error?.message || b.detail || `Export failed (${res.status})`); }
-  const blob = await res.blob(); const url = URL.createObjectURL(blob); const a = document.createElement("a");
-  const ext = { "solfa-pdf": "tonic-solfa.pdf", pdf: "staff.pdf", "combined-pdf": "staff-and-solfa.pdf" }[format] || format;
-  const base = (name || "").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") || "solfasite";
-  a.href = url; a.download = `${base}-revision-${revision || "latest"}.${ext}`; a.click();
+// Save a file the API made. `path` answers with the file itself.
+const FILE_ENDINGS = { "solfa-pdf": "tonic-solfa.pdf", pdf: "staff.pdf", "combined-pdf": "staff-and-solfa.pdf" };
+async function saveFile(path, format, name) {
+  const res = await send(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ format }) });
+  const url = URL.createObjectURL(await res.blob()), a = document.createElement("a");
+  const base = (name || "").replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "-") || "solfasite";
+  a.href = url; a.download = `${base}-${FILE_ENDINGS[format] || `score.${format}`}`; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+// Download an export of the latest version.
+const downloadExport = (projectId, format, name) => saveFile(`/projects/${encodeURIComponent(projectId)}/exports`, format, name);
+
+// The two kinds of sheet. Each has its own reader; nothing is guessed.
+const SCORE_TYPES = {
+  staff: { name: "Staff notation", icon: "music_note", detail: "Notes on five-line staves. PDF, scan or photo." },
+  solfa: { name: "Tonic sol-fa", icon: "table_rows", detail: "Letters like d :r :m. A typed PDF, not a photo." },
+};
+const scoreTypeChoices = (name, checked = "") => Object.entries(SCORE_TYPES).map(([id, s]) => `
+  <label class="choice"><input type="radio" name="${name}" value="${id}" ${id === checked ? "checked" : ""}/>
+    <span><span class="flex items-center gap-1.5 font-medium"><span class="material-symbols-outlined icon-sm text-brand-600">${s.icon}</span>${s.name}</span>
+    <span class="block text-[13px] text-muted mt-0.5">${s.detail}</span></span></label>`).join("");
+
+// Put a score in the shared library, bring its copy up to date, or take it out.
+function shareDialog(projectId, sharedId) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "modal";
+    dialog.innerHTML = `<form method="dialog">
+      <div class="modal-header"><h2>${sharedId ? "Shared in the library" : "Share in the library"}</h2></div>
+      <div class="modal-body flex flex-col gap-4">
+        <p class="text-muted">${sharedId ? "Others see the copy you shared. Update it to include your latest changes."
+          : "Anyone with an account can then find this score and download it, so they don't have to correct it again. They get a copy; only you can change yours."}</p>
+        <label class="choice"><input type="checkbox" data-permission/><span>I wrote this piece, or I have permission to share it.</span></label>
+        <div class="notice notice-danger hidden" role="alert"><span class="material-symbols-outlined">error</span><span></span></div>
+      </div>
+      <div class="modal-footer">${sharedId ? '<button class="btn btn-danger-ghost mr-auto" type="button" data-stop>Stop sharing</button>' : ""}
+        <button class="btn btn-secondary" value="cancel">Cancel</button>
+        <button class="btn btn-primary" type="button" data-share disabled>${sharedId ? "Update" : "Share"}</button></div></form>`;
+    document.body.append(dialog);
+    const go = $("[data-share]", dialog), agreed = $("[data-permission]", dialog);
+    let result = null;
+    const run = async (button, work) => {
+      button.disabled = true;
+      try { result = await work(); dialog.close(); }
+      catch (err) { const box = $(".notice-danger", dialog); box.lastElementChild.textContent = err.message; box.classList.remove("hidden"); button.disabled = false; }
+    };
+    agreed.addEventListener("change", () => { go.disabled = !agreed.checked; });
+    go.addEventListener("click", () => run(go, async () => ({ id: (await postJson(`/projects/${encodeURIComponent(projectId)}/share`, { has_permission: true })).id })));
+    $("[data-stop]", dialog)?.addEventListener("click", (e) => run(e.currentTarget, async () => { await request(`/library/${encodeURIComponent(sharedId)}`, { method: "DELETE" }); return { id: null }; }));
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(result); });
+    dialog.showModal();
+  });
 }

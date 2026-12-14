@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Compose · SolfaSite</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0" rel="stylesheet"/>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/tailwind.config.js"></script>
+  <link rel="stylesheet" href="/ui.css"/>
+  <link rel="stylesheet" href="/composer.css"/>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
+</head>
+<body>
+
+<!-- Start a song -->
+<main id="start" class="hidden max-w-[620px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
+  <h1 class="text-[26px] font-semibold">Write a song</h1>
+  <p class="text-muted mt-1">Type it in tonic sol-fa. The staff notation is written for you as you go.</p>
+  <form id="start-form" class="card mt-6">
+    <div class="card-body grid gap-4">
+      <div><label class="label" for="new-title">Title</label>
+        <input class="input" id="new-title" maxlength="200" required autocomplete="off" placeholder="e.g. Yesu Ye"/></div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
+        <div><label class="label" for="new-doh">Doh</label><select class="select" id="new-doh"></select></div>
+        <div><label class="label" for="new-time">Time</label><select class="select" id="new-time"></select></div>
+        <div><label class="label" for="new-voices">Voices</label>
+          <select class="select" id="new-voices">
+            <option value="SATB">Soprano, alto, tenor, bass</option><option value="SAB">Soprano, alto, bass</option>
+            <option value="SA">Soprano, alto</option><option value="TB">Tenor, bass</option><option value="S">One voice</option>
+          </select></div>
+        <div><label class="label" for="new-pickup">Pulses before bar 1</label><select class="select" id="new-pickup"></select></div>
+        <div><label class="label" for="new-bars">Bars to start with</label><input class="input" id="new-bars" type="number" min="1" max="64" value="8"/></div>
+      </div>
+      <p class="hint !mt-0">You can change all of this later. Changing doh moves the whole song to the new key.</p>
+    </div>
+    <div class="px-5 pb-5 flex justify-end gap-2"><a class="btn btn-secondary" href="/library.html">Cancel</a><button class="btn btn-primary" id="start-btn">Start writing</button></div>
+  </form>
+</main>
+
+<!-- The song -->
+<div id="editor" class="hidden">
+  <div class="bg-white border-b border-line">
+    <div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3">
+      <input class="title-input" id="title" maxlength="200" aria-label="Title" autocomplete="off"/>
+      <span class="text-[13px] text-muted min-w-[92px]" id="save-state" role="status"></span>
+      <div class="ml-auto flex flex-wrap items-center gap-2">
+        <button class="btn btn-ghost btn-icon btn-sm" id="undo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo"><span class="material-symbols-outlined icon-sm">undo</span></button>
+        <button class="btn btn-ghost btn-icon btn-sm" id="redo" type="button" title="Redo (Ctrl+Y)" aria-label="Redo"><span class="material-symbols-outlined icon-sm">redo</span></button>
+        <select class="select select-sm !w-auto" id="listen" aria-label="Voices to play"></select>
+        <button class="btn btn-secondary btn-sm" id="play" type="button"><span class="material-symbols-outlined icon-xs">play_arrow</span><span data-label>Play</span></button>
+        <button class="btn btn-secondary btn-sm" id="play-here" type="button">From bar <span data-bar-name>1</span></button>
+        <button class="btn btn-secondary btn-sm" id="share-btn" type="button"><span class="material-symbols-outlined icon-xs">group_add</span><span data-label>Share</span></button>
+        <div class="relative">
+          <button class="btn btn-primary btn-sm" id="export-btn" type="button" aria-haspopup="menu" aria-expanded="false"><span class="material-symbols-outlined icon-xs">download</span>Export</button>
+          <div class="menu hidden right-0 mt-2" id="export-menu" role="menu">
+            <button class="menu-item" type="button" data-fmt="solfa-pdf">Tonic sol-fa (PDF)</button>
+            <button class="menu-item" type="button" data-fmt="pdf">Staff notation (PDF)</button>
+            <button class="menu-item" type="button" data-fmt="combined-pdf">Both together (PDF)</button>
+            <div class="menu-sep"></div>
+            <button class="menu-item" type="button" data-fmt="musicxml"><span>MusicXML<small>For MuseScore, Sibelius or Finale</small></span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="max-w-[1400px] mx-auto px-4 sm:px-6 pb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
+      <label class="set">Doh <select class="select select-sm" id="doh"></select></label>
+      <label class="set">Time <select class="select select-sm" id="time"></select></label>
+      <label class="set">Pulses before bar 1 <select class="select select-sm" id="pickup"></select></label>
+      <label class="set">Beats a minute <input class="input input-sm !w-[72px]" id="tempo" type="number" min="30" max="240"/></label>
+      <div class="set" role="group" aria-label="Voices">Voices <span class="seg" id="voices"></span></div>
+      <button class="btn btn-ghost btn-sm" id="add-verse" type="button"><span class="material-symbols-outlined icon-xs">add</span>Verse</button>
+    </div>
+  </div>
+
+  <main class="max-w-[1400px] mx-auto px-4 sm:px-6 py-5" id="grid-area">
+    <section class="card hidden" id="picture" aria-label="The sheet you are typing in">
+      <div class="flex items-center gap-1 px-3 py-2 border-b border-line">
+        <span class="text-[13px] font-medium mr-auto" id="picture-label">Your sheet</span>
+        <button class="btn btn-ghost btn-icon btn-sm" id="picture-prev" type="button" aria-label="Previous page"><span class="material-symbols-outlined icon-sm">chevron_left</span></button>
+        <button class="btn btn-ghost btn-icon btn-sm" id="picture-next" type="button" aria-label="Next page"><span class="material-symbols-outlined icon-sm">chevron_right</span></button>
+        <button class="btn btn-ghost btn-icon btn-sm" id="picture-out" type="button" aria-label="Smaller"><span class="material-symbols-outlined icon-sm">zoom_out</span></button>
+        <button class="btn btn-ghost btn-icon btn-sm" id="picture-in" type="button" aria-label="Larger"><span class="material-symbols-outlined icon-sm">zoom_in</span></button>
+      </div>
+      <div id="picture-view"><img alt="The sheet you are typing in"/></div>
+    </section>
+    <div class="min-w-0">
+    <div id="grid" aria-label="Tonic sol-fa"></div>
+    <button class="btn btn-secondary btn-sm mt-1" id="add-bar" type="button"><span class="material-symbols-outlined icon-xs">add</span>Add bar</button>
+    </div>
+  </main>
+
+  <section id="dock" aria-label="Staff notation">
+    <div class="dock-bar">
+      <div id="keys" class="flex flex-wrap items-center gap-1" role="group" aria-label="Sol-fa keys"></div>
+      <div id="problem" class="text-[13px] truncate" role="status"></div>
+      <button class="btn btn-ghost btn-sm ml-auto shrink-0" id="dock-toggle" type="button" aria-expanded="true"><span class="material-symbols-outlined icon-xs">expand_more</span>Staff</button>
+    </div>
+    <div id="staff"></div>
+  </section>
+</div>
+
+<div class="menu hidden" id="bar-menu" role="menu"></div>
+
+<script src="/shell.js"></script>
+<script src="/player.js"></script>
+<script src="/composer.js"></script>
+</body>
+</html>

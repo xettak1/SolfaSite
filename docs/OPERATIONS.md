@@ -71,7 +71,7 @@ docker compose ps
 ```
 
 Compose builds one application image containing the API, Celery worker,
-retention scheduler, dependencies, and Audiveris 5.11.0. It applies database
+scheduler (ends idle sign-ins), dependencies, and Audiveris 5.11.0. It applies database
 migrations before starting the API and worker. Open `http://localhost:8000/`.
 The S3 backend creates its configured MinIO bucket when readiness checks find
 it missing. The Compose defaults and published ports are intended for local
@@ -99,8 +99,8 @@ exposing the service.
 ## Safety status (honest)
 
 - The M5 API has bearer authentication, owner-scoped projects, persistence,
-  private storage, background jobs, corrections, verification, exports, and
-  30-day retention cleanup. Postgres/Redis/MinIO integration and production
+  private storage, background jobs, corrections, verification, and exports.
+  Scores are never deleted automatically. Postgres/Redis/MinIO integration and production
   security review remain outstanding. Treat the service as local/private.
 - Security tests in place: DTD/entity rejection, zip-bomb rejection, root-element
   validation, division sanitation, mid-measure attribute change rejection.

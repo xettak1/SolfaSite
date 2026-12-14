@@ -1,0 +1,103 @@
+"""Songs typed into the composer grid."""
+
+from __future__ import annotations
+
+from xml.etree import ElementTree as ET
+
+import pytest
+from pydantic import ValidationError
+from solfa_omr.compose import Song, SongBar, build_song
+from solfa_omr.sheet import render_sheet_pdf, render_staff_svg
+from solfa_omr.tonic_layout import parse_tonic_pdf
+
+from music_engine.models.score import MusicEvent
+from music_engine.solfa.convert import convert_score
+from music_engine.solfa.profiles import ProfileRegistry
+
+
+def _song(*bars: dict[str, str], **options: object) -> Song:
+    """Bars as {"S": "d :r :m :-", "words": "..."}."""
+    made = []
+    for bar in bars:
+        cells = {voice: text.split(":") for voice, text in bar.items() if voice in "SATB"}
+        made.append(SongBar(cells=cells, words=[bar["words"]] if "words" in bar else []))  # type: ignore[arg-type]
+    voices = [voice for voice in "SATB" if any(voice in bar for bar in bars)]
+    return Song(bars=made, voices=voices, **options)  # type: ignore[arg-type]
+
+
+def _line(events: list[MusicEvent], voice: str = "S") -> list[str]:
+    return [
+        f"{e.pitch.step}{ {0: '', 1: '#', -1: 'b'}[e.pitch.alter]}{e.pitch.octave}/{e.duration}" if e.pitch
+        else f"r/{e.duration}" for e in events if e.part_id == voice
+    ]
+
+
+def test_typed_notes_holds_and_rests_become_a_bar() -> None:
+    built = build_song(_song({"S": "d :- :r .m :", "B": "d, :- :- :-"}, doh="F"), "Song")
+    assert not built.problems
+    events = built.score.measures[0].events
+    assert _line(events) == ["F4/2", "G4/1/2", "A4/1/2", "r/1"]
+    assert _line(events, "B") == ["F2/4"]
+    assert built.score.measures[0].key_signature.fifths == -1  # type: ignore[union-attr]
+
+
+def test_a_hold_over_the_barline_is_a_tie_and_takes_no_syllable() -> None:
+    song = _song({"S": "d :r :m :m", "words": "Praise the Lord, O"}, {"S": "- :- :r :d", "words": "my soul"})
+    built = build_song(song, "x")
+    assert not built.problems
+    first, second = (measure.events for measure in built.score.measures)
+    assert (first[-1].tie, second[0].tie) == ("start", "stop")
+    assert [e.lyric for e in first + second] == ["Praise", "the", "Lord,", "O", None, "my", "soul"]
+
+
+def test_hyphens_join_syllables_also_over_a_barline() -> None:
+    song = _song({"S": "d :r :m :f", "words": "Hal-le-lu-jah"}, {"S": "d :r :m :f", "words": "A- _ men"})
+    built = build_song(song, "x")
+    words = [(e.lyric, e.lyric_syllabic) for m in built.score.measures for e in m.events]
+    assert words[:4] == [("Hal", "begin"), ("le", "middle"), ("lu", "middle"), ("jah", "end")]
+    assert words[4:7] == [("A", "begin"), (None, None), ("men", "end")]
+
+
+def test_what_cannot_be_read_is_reported_and_the_rest_still_sounds() -> None:
+    built = build_song(_song({"S": "- :x :d :d''''''", "words": "one two three"}), "x")
+    assert [(p.bar, p.voice, p.pulse) for p in built.problems[:3]] == [(0, "S", 0), (0, "S", 1), (0, "S", 3)]
+    assert built.problems[3].verse == 1 and "3 syllables but 1 note " in built.problems[3].message
+    assert _line(built.score.measures[0].events) == ["r/1", "r/1", "C4/1", "r/1"]
+
+
+def test_pickup_compound_time_and_triplets() -> None:
+    built = build_song(_song({"S": "s,"}, {"S": "d :- :r :m :- :-"}, beats=6, beat_type=8, pickup=1), "x")
+    assert not built.problems
+    pickup, bar = built.score.measures
+    assert pickup.is_pickup and pickup.number == 0 and bar.start_offset == "1/2"
+    assert _line(bar.events) == ["C4/1", "D4/1/2", "E4/3/2"]
+    thirds = build_song(_song({"S": "d.r.m :d :d :d"}), "x").score.measures[0].events
+    assert [e.duration for e in thirds[:3]] == ["1/3"] * 3
+
+
+def test_bad_settings_are_refused() -> None:
+    for options in ({"doh": "H"}, {"doh": "G#"}, {"pickup": 4}, {"tempo": 5}, {"voices": ["S", "S"]}):
+        with pytest.raises(ValidationError):
+            Song(**{"bars": [SongBar()], **options})  # type: ignore[arg-type]
+
+
+def test_the_printed_sol_fa_says_what_was_typed() -> None:
+    song = _song(
+        {"S": "d :r .m :f :s", "A": "d :d :d :t,", "T": "m :s :l :s", "B": "d :m, :f, :s,"},
+        {"S": "s :fe :s :-", "A": "d :d :t, :-", "T": "m :r :r :-", "B": "d :l, :s, :-"}, doh="Bb",
+    )
+    built = build_song(song, "Round trip")
+    conversion = convert_score(built.score, built.context)
+    pdf = render_sheet_pdf(built.score, conversion, ProfileRegistry().get("curwen_la_minor_v1"), "solfa")
+    read, context, _ = parse_tonic_pdf(pdf, source_name="x")
+    assert context.tonic == "Bb"
+    for voice in "SATB":
+        assert [_line(m.events, voice) for m in read.measures] == [_line(m.events, voice) for m in built.score.measures]
+
+
+def test_the_live_staff_is_one_svg_with_an_area_per_bar() -> None:
+    built = build_song(_song({"S": "d :r :m :f", "words": "ɔbɛ & <ba> dɔ"}, *[{"S": "d :- :- :-"}] * 9), "x")
+    root = ET.fromstring(render_staff_svg(built.score))
+    areas = [e.get("data-bar") for e in root.iter() if e.get("class") == "bar-area"]
+    assert areas == [str(n) for n in range(10)]
+    assert "ɔbɛ" in "".join(root.itertext()) and "<ba>" in "".join(root.itertext())

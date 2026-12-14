@@ -11,7 +11,7 @@ until the owner answers.
 | 4 | Octave reference: unmarked octave = doh nearest middle C; ties resolve upward - correct for tenor/bass reading? | yes (nearest_middle_c, upward) | solfa/octave.py |
 | 5 | Want `!` secondary-accent marks inside bars? which bar/beat symbols match your printed sheets? | symbols defined in profiles; `!` supported but OFF | renderer |
 | 6 | Authentication required before first public beta? | not built in M1/M2; OPERATIONS.md states local MVP is NOT safe for public deployment | services/api (M5+) |
-| 7 | Upload retention period | planned 30 days post last access, user-deletable anytime | M5 storage layer |
+| 7 | Upload retention period | answered 2026-12-14: never deleted automatically; the owner deletes them | M5 storage layer |
 | 8 | OMR licensing posture (private/open/commercial)? | Audiveris deferred to M8; no OMR code shipped | packages/omr, DEPENDENCIES.md |
 | 9 | Export formats needed for the MVP? JSON/CSV/HTML only, PDF later? | none yet (M6 exports) | M6 |
 | 10 | Who provides/reviews the human-checked golden sol-fa files (choirmaster/teacher)? | **CURRENT SET IS AGENT-AUTHORED**: 10 synthetic pieces verified against the convention tables, manifest records `agent-authored-pending-human-review`. Do not cite accuracy numbers until a human reviews them. | golden/ |

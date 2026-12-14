@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -15,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "api")
 from app.auth import end_dead_sessions
 from app.config import settings
 from app.db import SessionLocal
-from app.models import Job, Project, Revision, Upload
+from app.models import Job, Revision, Upload
 from app.queue import celery_app
 from app.storage import storage
 from music_engine.exceptions import MusicEngineError
@@ -66,14 +65,18 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
             is_omr_input = Path(upload.filename).suffix.lower() in {
                 ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"
             }
-            notation = options.get("source_notation") or "auto"
+            # The user said what the file shows, and each answer has one reader.
+            # A sheet that its reader cannot read is never tried with the other.
+            notation = options.get("source_notation") or upload.notation or "staff"
             solfa_score: NormalizedScore | None = None
-            if Path(upload.filename).suffix.lower() == ".pdf" and notation != "staff":
+            if is_omr_input and notation == "solfa":
                 job.stage, job.progress = "read_solfa", 15
                 db.commit()
-                from solfa_omr.tonic_layout import TonicLayoutError, parse_tonic_pdf
+                from solfa_omr.tonic_layout import TonicKeyError, TonicLayoutError, TonicScanError, parse_tonic_pdf
 
                 try:
+                    if Path(upload.filename).suffix.lower() != ".pdf":
+                        raise TonicScanError("The upload is a picture")
                     solfa_score, solfa_context, solfa_findings = parse_tonic_pdf(
                         raw,
                         source_name=Path(upload.filename).stem,
@@ -82,11 +85,13 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
                         profile_id=str(options.get("solfa_profile") or "curwen_la_minor_v1"),
                     )
                 except TonicLayoutError as exc:
-                    if notation == "solfa":
-                        job.status, job.stage, job.error_code = "failed", "read_solfa", "E_SOLFA_UNREADABLE"
-                        job.error_detail = str(exc)[:1000]
-                        db.commit()
-                        return {"status": job.status}
+                    code = {TonicScanError: "E_SOLFA_PICTURE", TonicKeyError: "E_SOLFA_KEY"}.get(
+                        type(exc), "E_SOLFA_NOT_FOUND"
+                    )
+                    job.status, job.stage, job.error_code = "failed", "read_solfa", code
+                    job.error_detail = str(exc)[:1000]
+                    db.commit()
+                    return {"status": job.status}
             if solfa_score is not None:
                 score = solfa_score
                 import_findings = solfa_findings + [
@@ -223,28 +228,6 @@ def process_musicxml(self: Task, job_id: str, options: dict[str, str | None]) ->
         if self.request.retries >= self.max_retries:
             raise
         raise self.retry(exc=exc) from exc
-    finally:
-        db.close()
-
-
-@celery_app.task(name="solfasite.cleanup_expired_projects")
-def cleanup_expired_projects() -> dict[str, int]:
-    """Delete projects not accessed within configured retention; remove private blobs first."""
-    db = SessionLocal()
-    deleted = 0
-    cutoff = datetime.now(UTC) - timedelta(days=settings.retention_days)
-    try:
-        projects = db.scalars(select(Project).where(Project.last_accessed_at < cutoff)).all()
-        for project in projects:
-            for key in db.scalars(select(Upload.storage_key).where(Upload.project_id == project.id)).all():
-                storage.delete(key)
-            db.delete(project)
-            deleted += 1
-        db.commit()
-        return {"deleted_projects": deleted}
-    except Exception:
-        db.rollback()
-        raise
     finally:
         db.close()
 

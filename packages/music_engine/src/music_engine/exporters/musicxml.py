@@ -149,6 +149,13 @@ def score_to_musicxml(score: NormalizedScore) -> bytes:
     if score.movement_title:
         work = _element(root, "work")
         _element(work, "work-title", score.movement_title)
+    if score.composer:
+        identification = _element(root, "identification")
+        _element(identification, "creator", score.composer).set("type", "composer")
+    if score.subtitle:
+        credit = _element(root, "credit")
+        _element(credit, "credit-type", "subtitle")
+        _element(credit, "credit-words", score.subtitle)
     part_list = _element(root, "part-list")
     for part in score.parts:
         score_part = _element(part_list, "score-part", None)
