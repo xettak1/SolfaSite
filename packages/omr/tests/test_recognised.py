@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+import pypdfium2 as pdfium
+import pytest
 from solfa_omr.recognised import correct_recognised
 from solfa_omr.sheet.canvas import Canvas
 
@@ -163,6 +165,18 @@ def test_printed_words_replace_recognised_ones() -> None:
     bar = _MELODY.replace("</note>", wrong, 1)
     fixed, _ = correct_recognised(_score(bar, beats=3, beat_type=4), _sheet([(270, [(118, "Ye")])]))
     assert [e.lyric for e in _events(fixed) if e.lyric] == ["Ye"]
+
+
+def test_control_codes_of_a_text_font_are_not_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    sheet = _sheet([(270, [(115, "QYe"), (180, "sue")])])
+    read = pdfium.PdfTextPage.get_text_range
+    # A font that keeps a sign on control code 19, as Sibelius's do; "Q" stands for it.
+    monkeypatch.setattr(
+        pdfium.PdfTextPage, "get_text_range", lambda page, *at: read(page, *at).replace("Q", "\x13")
+    )
+    fixed, _ = correct_recognised(_score(_MELODY, beats=3, beat_type=4), sheet)
+    assert b"\x13" not in fixed
+    assert [e.lyric for e in _events(fixed) if e.lyric] == ["Ye", "sue"]
 
 
 def test_recognised_words_stay_without_text_in_the_pdf() -> None:

@@ -242,3 +242,14 @@ def test_printed_sample_sheets_survive_a_round_trip(name: str) -> None:
     read, again, _ = parse_tonic_pdf(render_sheet_pdf(score, conversion, profile, "solfa"), source_name=name)
     assert again.tonic == context.tonic
     assert _sung(read) == _sung(score)
+
+
+@pytest.mark.parametrize("font", ["Times-Roman", "Times-Bold", "Times-BoldItalic", "Helvetica"])
+def test_every_letter_offered_for_typing_is_printed_as_itself(font: str) -> None:
+    # The letters of apps/web/shell.js (LETTERS_GH), small and capital.
+    letters = "ɛɔŋɖƒɣʋƐƆŊƉƑƔƲ"
+    canvas = Canvas(400, 100)
+    canvas.new_page()
+    canvas.text(20, 50, "a".join(letters), font, 12)
+    read = pdfium.PdfDocument(canvas.to_pdf())[0].get_textpage().get_text_range()
+    assert "".join(read.split()) == "a".join(letters)

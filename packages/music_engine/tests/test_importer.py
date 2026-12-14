@@ -284,3 +284,67 @@ def test_invalid_divisions_rejected(imports):
     broken = xml_parts.replace("<divisions>1</divisions>", "<divisions>banana</divisions>")
     with pytest.raises(IErr):
         imports(broken)
+
+
+def _four_four(*steps: tuple[str, int]) -> list[str]:
+    return [q2(step, octave) for step, octave in steps]
+
+
+def test_control_characters_do_not_make_a_file_unreadable(imports):
+    # Sibelius writes the control codes of its text fonts straight into the file.
+    xml = score_xml("Codes", [{"name": "Part", "measures": [measure([q2("C", 5)])]}])
+    raw = xml.encode()
+    spoiled = raw.replace(b"Codes", b"Co\x13d&#19;e&#x1F;s&#65;")
+    score, _ = musicxml_to_score(spoiled)
+    assert score.movement_title == "CodesA"
+    assert [e.pitch.step for e in score.measures[0].events] == ["C"]
+
+
+def test_a_file_broken_in_another_way_is_still_refused():
+    with pytest.raises(ImportError_):
+        musicxml_to_score(b"<score-partwise>\x13<part></score-partwise>")
+
+
+def test_bars_that_share_a_number_keep_their_own_notes(imports):
+    bars = [measure(_four_four((step, 4), (step, 4), (step, 4), (step, 4))) for step in "CDEF"]
+    xml = score_xml("Twice", [{"name": "Part", "measures": bars}])
+    raw = xml.encode()
+    for old, new in ((b'number="2"', b'number="X"'), (b'number="4"', b'number="X"')):
+        assert raw.count(b"<measure " + old) == 1
+        raw = raw.replace(b"<measure " + old, b"<measure " + new)
+    score, _ = musicxml_to_score(raw)
+    assert [{e.pitch.step for e in m.events} for m in score.measures] == [{"C"}, {"D"}, {"E"}, {"F"}]
+    assert [m.label for m in score.measures] == ["1", "X", "3", "X"]
+    assert len({m.measure_id for m in score.measures}) == 4
+
+
+def test_a_short_bar_in_one_part_does_not_move_its_later_bars(imports):
+    full = _four_four(("C", 5), ("D", 5), ("E", 5), ("F", 5))
+    xml = score_xml(
+        "Short",
+        [
+            {"name": "Soprano", "measures": [measure(full), measure(full), measure(full)]},
+            {"name": "Bass", "measures": [measure(full), measure(full[:3]), measure(full)]},
+        ],
+    )
+    score, findings = imports(xml)
+    assert [m.start_offset for m in score.measures] == ["0", "4", "8"]
+    last = score.measures[2]
+    for part in score.parts:
+        assert [e.onset for e in last.events if e.part_id == part.part_id] == ["8", "9", "10", "11"]
+    # The fault is reported once, for the bar it is in.
+    assert [f.affected[0] for f in findings if f.code == "E_MEASURE_GRID_MISMATCH"] == ["2"]
+
+
+def test_a_first_bar_one_part_fills_is_no_pickup(imports):
+    full = _four_four(("C", 5), ("D", 5), ("E", 5), ("F", 5))
+    xml = score_xml(
+        "First",
+        [
+            {"name": "Soprano", "measures": [measure(full), measure(full)]},
+            {"name": "Bass", "measures": [measure(full[:3]), measure(full)]},
+        ],
+    )
+    score, _ = imports(xml)
+    assert not score.measures[0].is_pickup
+    assert score.measures[1].start_offset == "4"

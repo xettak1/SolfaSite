@@ -77,7 +77,7 @@ def _page_text(page: Any) -> list[Glyph]:
         if not text.strip():
             spaced = spaced or text == " "
             continue
-        if text in "￾￿":
+        if text in "￾￿" or text < " ":  # no letter, and not allowed in MusicXML
             continue
         left, bottom, right, top = textpage.get_charbox(index)
         if right <= left and top <= bottom:

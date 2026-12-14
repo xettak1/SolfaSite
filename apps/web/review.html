@@ -225,7 +225,7 @@
         </div>
         <div id="words-box">
           <label class="label" for="edit-words">Words</label>
-          <input class="input" id="edit-words" type="text" maxlength="120" autocomplete="off" placeholder="Sung on this note"/>
+          <input class="input" id="edit-words" data-letters type="text" maxlength="120" autocomplete="off" placeholder="Sung on this note"/>
           <p class="hint">End with a hyphen (Nya-) when the word carries on to the next note.</p>
         </div>
         <div class="sheet-foot flex items-center justify-between gap-2 pt-2 border-t border-line">
@@ -243,10 +243,10 @@
   <form method="dialog">
     <div class="modal-header"><h2>Top of the score</h2><button class="btn btn-ghost btn-icon btn-sm" type="button" data-close aria-label="Close"><span class="material-symbols-outlined icon-sm">close</span></button></div>
     <div class="modal-body flex flex-col gap-4">
-      <div><label class="label" for="dt-title">Title</label><input class="input" id="dt-title" maxlength="200" autocomplete="off"/>
+      <div><label class="label" for="dt-title">Title</label><input class="input" id="dt-title" data-letters maxlength="200" autocomplete="off"/>
         <p class="hint hidden" id="dt-read">The sheet says "<span></span>". <button class="underline text-brand-600" type="button">Use it</button></p></div>
-      <div><label class="label" for="dt-composer">Composer, arranger, date</label><textarea class="textarea" id="dt-composer" rows="3" maxlength="500" placeholder="One per line"></textarea></div>
-      <div><label class="label" for="dt-subtitle">Description</label><textarea class="textarea" id="dt-subtitle" rows="3" maxlength="1000" placeholder="Occasion, dedication, source of the words"></textarea></div>
+      <div><label class="label" for="dt-composer">Composer, arranger, date</label><textarea class="textarea" id="dt-composer" data-letters rows="3" maxlength="500" placeholder="One per line"></textarea></div>
+      <div><label class="label" for="dt-subtitle">Description</label><textarea class="textarea" id="dt-subtitle" data-letters rows="3" maxlength="1000" placeholder="Occasion, dedication, source of the words"></textarea></div>
     </div>
     <div class="modal-footer"><button class="btn btn-secondary" type="button" data-close>Cancel</button><button class="btn btn-primary" value="ok">Save</button></div>
   </form>
@@ -1309,6 +1309,7 @@
     closeWord(true);
     const input = document.createElement("input");
     input.className = "lyric-input";
+    input.dataset.letters = "";
     input.value = value ?? el.dataset.text;
     input.maxLength = 400;
     input.setAttribute("aria-label", "Words on this note");

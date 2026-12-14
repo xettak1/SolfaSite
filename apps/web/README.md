@@ -25,6 +25,7 @@ JetBrains Mono fonts, and Material Symbols icons.
 | `shell.js` | Auth guard, API client, top bar, menus, toasts, confirm dialog, preferences, format helpers |
 | `ui.css` | Buttons, cards, form fields, badges, notices, menus, dialogs, tabs and the sol-fa sheet |
 | `tailwind.config.js` | Tailwind theme: brand colours and fonts |
+| `harmony.js` | Chord hints for the composer: notes that make a good chord with the other voices (tests: `node --test apps/tests/harmony.test.js`) |
 | `player.js` | Score playback with the Web Audio API |
 
 ## Navigation flow
@@ -56,6 +57,8 @@ files directly through `StaticFiles(directory="apps/web", html=True)`.
   (Shift adds to the selection). Several notes can be moved a scale step or an octave, given one
   length, turned into rests or removed together. Point at a bar to add a note, insert a bar
   or delete one. Every change is saved as a new version. Space plays or stops the score.
+- A field marked `data-letters` shows the letters ɛ ɔ ŋ ɖ ƒ ɣ ʋ while it is being typed in
+  (`watchLetters` in `shell.js`); Alt+E, O, N, D, F, G, V type them too, with Shift for capitals.
 - Checks: each check that points at notes or bars has a Fix button, and bars with open
   checks carry a coloured dot by their number (red error, amber warning, blue review).
   Fix selects the notes in the editor and shows the check above it, with Previous / Next

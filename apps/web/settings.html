@@ -74,7 +74,7 @@
 
   $("#settings-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const saved = setPrefs({ profile: $('input[name="profile"]:checked')?.value || PREF_DEFAULTS.profile, bpm: clampBpm($("#bpm").value) });
+    const saved = setPrefs({ ...getPrefs(), profile: $('input[name="profile"]:checked')?.value || PREF_DEFAULTS.profile, bpm: clampBpm($("#bpm").value) });
     toast(saved ? "Settings saved" : "This browser won't let SolfaSite save settings", saved ? "success" : "error");
   });
   $("#reset-settings").addEventListener("click", () => {

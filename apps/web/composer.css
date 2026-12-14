@@ -44,6 +44,18 @@
   font: 600 14px "JetBrains Mono", ui-monospace, monospace; color: var(--ink); }
 .key:hover { background: var(--surface-2); }
 .key-word { font: 500 12.5px Inter, sans-serif; }
+/* Chord hints: one line that scrolls sideways where it doesn't fit. */
+#hints:not(.hidden) { display: flex; }
+#hints { max-width: 1400px; margin: 0 auto; padding: 6px 24px; align-items: center; gap: 6px; overflow-x: auto; white-space: nowrap; scrollbar-width: none;
+  border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+#hints > * { flex: none; }
+.hint-for { margin-right: 4px; }
+.hint-for b { font: 600 13px "JetBrains Mono", ui-monospace, monospace; color: var(--ink); }
+.hint-note { display: inline-flex; align-items: center; gap: 7px; }
+.hint-note small { font: 500 11.5px Inter, sans-serif; color: var(--muted); }
+.hint-note[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); }
+.hint-state { margin-left: 8px; }
+.hint-state.is-clash { color: #8a5a00; }
 .staff-svg .bar-area { cursor: pointer; }
 .staff-svg .bar-area:hover { fill: rgba(31, 95, 100, .05); }
 .staff-svg .bar-area.is-active { fill: rgba(31, 95, 100, .09); }
@@ -58,6 +70,7 @@
 @media (max-width: 640px) {
   .dock-bar { padding: 6px 12px; flex-wrap: wrap; gap: 5px; }
   #keys { display: contents; }
+  #hints { padding: 6px 12px; }
   #problem { order: 1; flex-basis: 100%; }
   #problem:empty { display: none; }
   /* Settings fold away behind a button; the music gets the room. */
