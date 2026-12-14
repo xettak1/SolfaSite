@@ -15,6 +15,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+from solfa_omr.recognised import correct_recognised
 from solfa_omr.source import recognize_source
 
 from music_engine.importers.musicxml import musicxml_to_score
@@ -88,7 +89,8 @@ def align(reference: list[Note], observed: list[Note]) -> tuple[int, int, int, i
 
 def evaluate_pair(name: str, source: Path, reference_path: Path) -> dict[str, Any]:
     reference_score, _ = musicxml_to_score(reference_path.read_bytes(), origin=reference_path.name)
-    recognized_xml = recognize_source(source.read_bytes(), source.name)
+    pdf = source.read_bytes() if source.suffix.lower() == ".pdf" else None
+    recognized_xml, _ = correct_recognised(recognize_source(source.read_bytes(), source.name), pdf)
     recognized_score, _ = musicxml_to_score(recognized_xml, origin=f"Audiveris:{source.name}")
     reference = notes_by_role(reference_score)
     observed = notes_by_role(recognized_score)

@@ -18,6 +18,8 @@ Pass an `Authorization: Bearer <token>` header to all project/job routes.
 | GET | `/ready` | Database, queue, and storage readiness |
 | POST | `/api/v1/auth/register` | Create account and return bearer token (password minimum 12 characters) |
 | POST | `/api/v1/auth/token` | Sign in and receive bearer token |
+| POST | `/api/v1/auth/active` | Tell the API the page is in use (keeps the session alive) |
+| POST | `/api/v1/auth/logout` | End this sign-in; its token stops working |
 | POST | `/api/v1/projects` | Create owned project |
 | GET | `/api/v1/projects?limit=50&offset=0&q=&has_revision=&sort=created` | Paginated owned projects with revision counts and total; optional name search, conversion-state filter, and `created`/`name` sort |
 | GET | `/api/v1/projects/{project_id}` | Project details |
@@ -33,7 +35,7 @@ Pass an `Authorization: Bearer <token>` header to all project/job routes.
 | POST | `/api/v1/projects/{project_id}/interpretation` | Queue reconversion with confirmed key/profile from stored source |
 | POST | `/api/v1/projects/{project_id}/corrections` | Apply pitch edits as a new revision linked to its parent |
 | POST | `/api/v1/projects/{project_id}/verify` | Independently recompute conversion, round-trip, and structure checks |
-| POST | `/api/v1/projects/{project_id}/exports` | Download JSON, CSV, or HTML (`{"format":"json"}`); PDF returns 501 |
+| POST | `/api/v1/projects/{project_id}/exports` | Download `json`, `csv`, `html`, or a printable sheet: `solfa-pdf` (tonic sol-fa), `pdf` (staff), `combined-pdf` (both) |
 
 Repeated identical process/interpretation requests share an idempotency key.
 Corrections create immutable child revisions and retain the original upload.
@@ -57,6 +59,18 @@ Interpreting a recognized PDF/image reuses its stored normalized score; it does
 not invoke Audiveris again. Run Audiveris on the worker host and configure
 `AUDIVERIS_EXECUTABLE` if it is not discoverable automatically.
 Projects untouched for `RETENTION_DAYS` (30 by default) are deleted with their
-stored files. PDF export is not implemented. Postgres/Redis/MinIO integration
+stored files. Postgres/Redis/MinIO integration
 and production deployment still require operational review, secret management,
 and backups.
+
+## Sessions
+
+Each sign-in is a row in `user_sessions`, named by its token. A session that is
+not used for `SESSION_IDLE_MINUTES` (30 by default) is refused with 401 and
+removed; `solfasite.cleanup_idle_sessions` clears the rest every 15 minutes.
+`TOKEN_TTL_SECONDS` (a day) is the longest any sign-in lasts. Requests a page
+makes by itself, such as progress polling, carry `X-Background: 1` and do not
+count as use.
+
+`POST /projects/{id}/process` takes `"rerun": true` to read an upload again with
+the current reader; the result is saved as a new version.

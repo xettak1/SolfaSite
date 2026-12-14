@@ -2,581 +2,821 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
-  <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-  <title>SolfaSite - Solfa Review</title>
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link href="https://fonts.googleapis.com" rel="preconnect"/>
-  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&amp;display=swap" rel="stylesheet"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Review · SolfaSite</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0" rel="stylesheet"/>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/tailwind.config.js"></script>
+  <link rel="stylesheet" href="/ui.css"/>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
+  <style>
+    .bar.is-flash { animation: flash 1.4s ease-out; }
+    @keyframes flash { 0%, 40% { background: #fdecc0; } 100% { background: transparent; } }
+    .finding-card[data-target] { cursor: pointer; }
+  </style>
 </head>
-<body class="bg-surface font-body-md text-body-md text-on-surface antialiased">
-<main class="relative pt-12 min-h-screen bg-surface w-full">
-  <div class="flex flex-col w-full">
-    <!-- Top Command & Review Header -->
-    <div class="w-full bg-surface-container-low rounded-lg p-space-md shadow-sm mb-space-lg flex flex-col gap-space-md">
-      <div class="flex flex-wrap items-center justify-between gap-space-md">
-        <div class="flex flex-col gap-space-xs">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="font-label-sm text-label-sm text-outline uppercase tracking-wider">Project Folio</span>
-            <span class="text-outline-variant font-solfa-cell text-xs">/</span>
-            <span class="font-headline-sm text-headline-sm text-primary font-bold tracking-tight" id="rev-title">Loading…</span>
-          </div>
-          <div class="flex flex-wrap items-center gap-space-sm">
-            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-surface-container-highest text-on-surface font-label-sm text-label-sm" id="rev-label">Revision —</span>
-            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-teal-100/70 text-[#0f766e] font-label-sm text-label-sm font-semibold border border-[#0D9488]/20" id="rev-key">Key —</span>
-            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm" id="rev-profile">Profile —</span>
+<body>
+<!-- Page header -->
+<div class="bg-white border-b border-line">
+  <div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-5">
+    <nav class="text-[13px] text-muted mb-2 flex items-center gap-1.5" aria-label="Breadcrumb">
+      <a href="/library.html" class="hover:text-ink">Scores</a>
+      <span class="material-symbols-outlined icon-xs">chevron_right</span>
+      <span class="text-ink truncate" id="crumb">Score</span>
+    </nav>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div class="min-w-0">
+        <h1 class="text-[24px] font-semibold truncate" id="rev-title">Loading…</h1>
+        <div class="flex flex-wrap items-center gap-2 mt-2" id="chips">
+          <span class="badge badge-brand" id="rev-key">Key —</span>
+          <span class="badge" id="meta-meter">—</span>
+          <span class="badge" id="meta-measures">— bars</span>
+          <span class="badge" id="rev-label" title="Every change is saved as a new version">Version —</span>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Playback -->
+        <div class="flex items-center gap-1 rounded-[10px] border border-[#cfd5d5] bg-white p-1 shadow-[0_1px_2px_rgba(16,24,24,.05)]">
+          <button class="btn btn-primary btn-sm" id="play-btn" type="button" title="Play the score (space)"><span class="material-symbols-outlined icon-sm" id="play-icon">play_arrow</span><span id="play-label">Play</span></button>
+          <select class="select select-sm w-auto border-0 shadow-none" id="play-parts" aria-label="Voices to play"><option value="">All voices</option></select>
+          <label class="flex items-center gap-1 pr-2 text-[12.5px] text-muted" title="Tempo in beats per minute">
+            <input class="input input-sm w-[62px] px-2" id="play-bpm" type="number" min="30" max="240" step="5" value="90" aria-label="Tempo"/>bpm
+          </label>
+        </div>
+        <!-- Export -->
+        <div class="relative">
+          <button class="btn btn-secondary" id="export-btn" type="button" aria-haspopup="menu" aria-expanded="false"><span class="material-symbols-outlined icon-sm">download</span>Export<span class="material-symbols-outlined icon-xs text-muted">expand_more</span></button>
+          <div class="menu hidden right-0 mt-2 w-[290px]" id="export-menu" role="menu">
+            <div class="menu-heading">Sheets to print (PDF, with the words)</div>
+            <button class="menu-item export-fmt" data-fmt="solfa-pdf" role="menuitem" type="button"><span class="material-symbols-outlined">table_rows</span><span>Tonic sol-fa<small>Boxed sol-fa sheet, words between the voices</small></span></button>
+            <button class="menu-item export-fmt" data-fmt="pdf" role="menuitem" type="button"><span class="material-symbols-outlined">music_note</span><span>Staff notation<small>Treble and bass staves, words between them</small></span></button>
+            <button class="menu-item export-fmt" data-fmt="combined-pdf" role="menuitem" type="button"><span class="material-symbols-outlined">picture_as_pdf</span><span>Both<small>Each line of staff music with its sol-fa under it</small></span></button>
+            <div class="menu-sep"></div>
+            <div class="menu-heading">Other files</div>
+            <button class="menu-item export-fmt" data-fmt="html" role="menuitem" type="button"><span class="material-symbols-outlined">article</span><span>Sol-fa web page<small>HTML file you can open or print</small></span></button>
+            <button class="menu-item export-fmt" data-fmt="csv" role="menuitem" type="button"><span class="material-symbols-outlined">table_chart</span><span>Spreadsheet (CSV)<small>One row per note</small></span></button>
+            <button class="menu-item export-fmt" data-fmt="json" role="menuitem" type="button"><span class="material-symbols-outlined">data_object</span><span>Data (JSON)<small>Full score and sol-fa</small></span></button>
           </div>
         </div>
-        <!-- Header Action Cluster -->
-        <div class="flex flex-wrap items-center gap-space-sm relative">
-          <button class="flex items-center gap-1.5 bg-[#003638] text-white px-3 py-1.5 rounded font-body-sm text-body-sm font-medium hover:bg-[#1b4d4f] transition-colors shadow-sm" id="verify-btn" type="button"><span class="material-symbols-outlined text-[17px]">verified_user</span><span>Verify Checks</span></button>
-          <button class="flex items-center gap-1.5 bg-surface-container-highest text-on-surface px-3 py-1.5 rounded font-body-sm text-body-sm hover:bg-surface-dim transition-colors" id="interp-btn" type="button"><span class="material-symbols-outlined text-[17px]">sync_alt</span><span>Change Interpretation</span></button>
-          <button class="flex items-center gap-1.5 bg-surface-container-highest text-on-surface px-3 py-1.5 rounded font-body-sm text-body-sm hover:bg-surface-dim transition-colors" id="correct-btn" type="button"><span class="material-symbols-outlined text-[17px]">music_note</span><span>Correct Pitches</span></button>
-          <!-- Playback -->
-          <div class="flex items-center gap-1 bg-surface-container-lowest rounded px-1 py-0.5 shadow-sm border border-outline-variant/30">
-            <button class="flex items-center gap-1 text-on-surface px-2 py-1 rounded font-body-sm text-body-sm hover:bg-surface-container-high transition-colors" id="play-btn" type="button" title="Play the score"><span class="material-symbols-outlined text-[18px]" id="play-icon">play_arrow</span><span id="play-label">Play</span></button>
-            <select id="play-parts" class="bg-transparent border-0 text-body-sm text-on-surface py-1 pl-1 pr-6 focus:ring-0" title="Voices to play"><option value="">All voices</option></select>
-            <label class="flex items-center gap-1 text-xs text-outline pr-1" title="Tempo (quarter notes per minute)"><input id="play-bpm" type="number" min="30" max="240" step="5" value="90" class="w-14 bg-transparent border border-outline-variant/40 rounded px-1 py-0.5 text-body-sm text-on-surface">bpm</label>
-          </div>
-          <!-- Export Dropdown -->
-          <div class="relative inline-block text-left">
-            <button class="flex items-center gap-1 bg-surface-container-lowest text-on-surface px-3 py-1.5 rounded font-body-sm text-body-sm hover:bg-surface-container-high transition-colors shadow-sm" id="export-btn" type="button"><span class="material-symbols-outlined text-[17px]">file_download</span><span>Export</span><span class="material-symbols-outlined text-[16px] text-outline">expand_more</span></button>
-            <div class="hidden absolute right-0 mt-1 w-64 rounded-lg bg-surface-container-lowest shadow-xl p-1 z-30 flex flex-col gap-0.5 border border-outline-variant/30" id="export-menu">
-              <div class="px-3 py-1 text-label-sm font-label-sm text-outline uppercase tracking-wider">Score Exports</div>
-              <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="json" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-primary font-bold">JSON</span> Structured Sol-fa Schema</span></button>
-              <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="csv" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-secondary font-bold">CSV</span> Pitch &amp; Measure Grid</span></button>
-              <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="html" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-tertiary font-bold">HTML</span> Clean Archival Standalone</span></button>
-              <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="pdf" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-tertiary font-bold">PDF</span> Staff Notation Vector</span></button>
-              <button class="flex items-center justify-between px-3 py-1.5 rounded text-body-sm font-body-sm text-on-surface hover:bg-surface-container transition-colors export-fmt" data-fmt="combined-pdf" type="button"><span class="flex items-center gap-2"><span class="font-solfa-cell text-xs text-tertiary font-bold">PDF</span> Staff + Sol-fa Combined</span></button>
-            </div>
+        <!-- More -->
+        <div class="relative">
+          <button class="btn btn-secondary btn-icon" id="more-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions"><span class="material-symbols-outlined icon-sm">more_horiz</span></button>
+          <div class="menu hidden right-0 mt-2 w-[270px]" id="more-menu" role="menu">
+            <button class="menu-item" id="interp-btn" role="menuitem" type="button"><span class="material-symbols-outlined">key</span>Change key, meter or style…</button>
+            <button class="menu-item" id="reread-btn" role="menuitem" type="button"><span class="material-symbols-outlined">restart_alt</span>Read the original file again</button>
+            <button class="menu-item" id="verify-btn" role="menuitem" type="button"><span class="material-symbols-outlined">fact_check</span>Run the checks again</button>
+            <button class="menu-item" id="typed-btn" role="menuitem" type="button"><span class="material-symbols-outlined">keyboard</span>Type sol-fa, get staff notation…</button>
+            <div class="menu-sep"></div>
+            <a class="menu-item" id="new-file-link" role="menuitem" href="/converter.html"><span class="material-symbols-outlined">upload_file</span>Upload a new file for this score</a>
           </div>
         </div>
       </div>
-    </div>
-    <!-- Primary Workspace: 70% Score Canvas | 30% Inspector -->
-    <div class="grid grid-cols-12 gap-space-lg items-start px-margin-mobile pb-space-lg">
-      <!-- LEFT: Score Canvas -->
-      <section class="col-span-12 lg:col-span-8 flex flex-col gap-space-md">
-        <!-- Canvas Toolbar -->
-        <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-wrap items-center justify-between gap-space-md">
-          <div class="flex items-center p-0.5 bg-surface-container-high rounded text-body-sm font-body-sm">
-            <button class="px-3 py-1 rounded bg-[#003638] text-white font-medium shadow-sm transition-all flex items-center gap-1.5" id="view-sheet-btn" type="button"><span class="font-solfa-cell text-xs font-bold">d&#183;r&#183;m</span><span>Sheet Sol-fa Canvas</span></button>
-            <button class="px-3 py-1 rounded text-on-surface-variant hover:text-on-surface transition-all flex items-center gap-1.5" id="view-matrix-btn" type="button"><span class="material-symbols-outlined text-[16px]">grid_on</span><span>Structured Matrix</span></button>
-          </div>
-          <div class="flex items-center gap-space-sm text-on-surface-variant font-label-sm text-label-sm" id="score-meta">
-            <span class="px-2 py-0.5 rounded bg-surface-container font-solfa-cell font-bold text-primary" id="meta-meter">—</span>
-            <span class="text-outline-variant">•</span>
-            <span id="meta-measures">Measures —</span>
-          </div>
-        </div>
-        <!-- Score Paper Surface -->
-        <div class="bg-[#fffffc] border border-[#d6d3c9] rounded-lg shadow-md p-6 sm:p-8 relative font-serif text-black select-text overflow-x-auto">
-          <div id="score-paper">
-            <div class="text-center py-space-xl text-outline font-body-sm">Loading score…</div>
-          </div>
-        </div>
-        <!-- Verification Status Bar -->
-        <div class="bg-surface-container-low rounded-lg p-space-md shadow-sm flex items-start gap-space-sm">
-          <span class="material-symbols-outlined text-primary text-[22px] shrink-0 mt-0.5" style="font-variation-settings:'FILL' 1;">verified</span>
-          <div class="flex flex-col gap-0.5">
-            <div class="flex items-center gap-2"><span class="font-body-sm text-body-sm font-semibold text-on-surface">Deterministic Verification Engine</span><span class="px-1.5 py-0.2 bg-secondary-container text-on-secondary-container font-label-sm text-label-sm text-[10px] rounded font-bold" id="verify-badge">—</span></div>
-            <p class="font-body-sm text-body-sm text-on-surface-variant" id="verify-msg">Checks run against the converted score.</p>
-          </div>
-        </div>
-      </section>
-      <!-- RIGHT: Audit Findings & Pitch Correction -->
-      <aside class="col-span-12 lg:col-span-4 flex flex-col gap-space-md">
-        <!-- Findings Panel -->
-        <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-md">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2"><span class="material-symbols-outlined text-[20px] text-primary">rule</span><span class="font-headline-sm text-headline-sm text-on-surface font-semibold">Audit Findings</span></div>
-            <span class="bg-surface-container-high text-on-surface font-solfa-cell text-xs font-bold px-2 py-0.5 rounded" id="findings-count">0 Total</span>
-          </div>
-          <div class="flex items-center p-0.5 bg-surface-container-high rounded text-label-sm font-label-sm">
-            <button class="flex-1 py-1 rounded bg-surface-container-lowest text-on-surface font-semibold shadow-xs text-center transition-all finding-tab active" data-filter="all" id="tab-all" type="button">All</button>
-            <button class="flex-1 py-1 rounded text-outline hover:text-on-surface text-center transition-all finding-tab" data-filter="error" id="tab-error" type="button">Error</button>
-            <button class="flex-1 py-1 rounded text-outline hover:text-on-surface text-center transition-all finding-tab" data-filter="warning" id="tab-warning" type="button">Warning</button>
-            <button class="flex-1 py-1 rounded text-outline hover:text-on-surface text-center transition-all finding-tab" data-filter="review" id="tab-review" type="button">Review</button>
-          </div>
-          <div class="flex flex-col gap-space-sm" id="findings-container">
-            <div class="text-center text-outline font-body-sm py-space-sm" id="findings-empty">Loading findings…</div>
-          </div>
-        </div>
-        <!-- Pitch Correction Staging Drawer -->
-        <div class="bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-md" id="correction-drawer">
-          <div class="flex items-center justify-between pb-space-xs">
-            <div class="flex items-center gap-2"><span class="material-symbols-outlined text-[18px] text-primary">edit_note</span><span class="font-label-md text-label-md font-semibold text-on-surface">Stage Pitch Corrections</span></div>
-          </div>
-          <div class="p-3 rounded-lg bg-surface-container-low flex flex-col gap-space-sm" id="correction-form-box">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-1.5"><span class="font-label-sm text-label-sm font-bold text-primary">Target:</span><span class="font-solfa-cell text-label-sm text-on-surface" id="correction-target">Select a note</span></div>
-            </div>
-            <div class="grid grid-cols-4 gap-2">
-              <div class="flex flex-col gap-1">
-                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-step">Step</label>
-                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-step"><option value="C">C</option><option value="D">D</option><option value="E">E</option><option value="F">F</option><option value="G">G</option><option value="A">A</option><option value="B">B</option></select>
-              </div>
-              <div class="flex flex-col gap-1">
-                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-alter">Accid.</label>
-                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-alter"><option value="0">&#9838; Nat</option><option value="1">&#9839; Sharp</option><option value="-1">&#9837; Flat</option></select>
-              </div>
-              <div class="flex flex-col gap-1">
-                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-octave">Octave</label>
-                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-octave"><option value="2">2</option><option value="3">3</option><option value="4" selected>4</option><option value="5">5</option><option value="6">6</option></select>
-              </div>
-              <div class="flex flex-col gap-1">
-                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-event">Event</label>
-                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-event"></select>
-              </div>
-            </div>
-            <div class="grid grid-cols-4 gap-2">
-              <div class="flex flex-col gap-1">
-                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-duration">Duration</label>
-                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-duration">
-                  <option value="">— unchanged —</option>
-                  <option value="4">Whole</option>
-                  <option value="2">Half</option>
-                  <option value="3">Dotted half</option>
-                  <option value="1">Quarter</option>
-                  <option value="3/2">Dotted quarter</option>
-                  <option value="1/2">Eighth</option>
-                  <option value="3/4">Dotted eighth</option>
-                  <option value="1/4">Sixteenth</option>
-                </select>
-              </div>
-              <div class="flex flex-col gap-1">
-                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-kind">Kind</label>
-                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-kind">
-                  <option value="note">Note</option>
-                  <option value="rest">Rest</option>
-                </select>
-              </div>
-              <div class="flex flex-col gap-1" id="onset-box">
-                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-onset">Onset (quarters)</label>
-                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-onset"></select>
-              </div>
-              <div class="flex flex-col gap-1 hidden" id="part-box">
-                <label class="font-label-sm text-label-sm text-outline text-[10px] uppercase" for="edit-part">Part</label>
-                <select class="bg-surface-container-lowest text-on-surface text-label-md font-solfa-cell py-1 px-1.5 rounded focus:outline-none focus:ring-1 focus:ring-primary" id="edit-part"></select>
-              </div>
-            </div>
-            <div class="flex items-center justify-between pt-1">
-              <button class="px-space-sm py-1.5 rounded border border-error/40 text-error bg-surface-container-lowest hover:bg-error-container/40 font-label-sm text-label-sm transition-colors shadow-sm hidden" id="delete-event-btn" type="button">Delete note</button>
-              <button class="px-space-sm py-1.5 rounded bg-primary text-on-primary font-label-sm text-label-sm hover:bg-primary-container transition-colors shadow-sm" id="commit-correction-btn" type="button">Apply changes</button>
-            </div>
-          </div>
-        </div>
-      </aside>
     </div>
   </div>
-      <!-- Solfa-to-Staff Conversion Panel -->
-      <div class="mt-space-lg p-space-md rounded-lg border border-outline-variant/30 bg-surface-container-low shadow-sm">
-        <div class="flex items-center justify-between mb-space-md">
-          <h3 class="font-headline-sm text-headline-sm text-primary font-semibold">Convert Sol-fa to Staff Notation</h3>
-          <span class="font-label-xs text-outline-variant uppercase tracking-wider">Reverse Conversion</span>
-        </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-space-md">
-          <div class="flex flex-col gap-space-sm">
-            <label class="font-label-sm text-label-sm text-on-surface">Sol-fa Text (SATB grid)</label>
-            <textarea id="solfa-input" rows="6" class="w-full bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm font-mono text-on-surface resize-y focus:border-primary focus:ring-1 focus:ring-primary/50" placeholder="d:m:s:l: | s:f:m:r: | ..."></textarea>
-            <div class="flex gap-space-sm text-xs">
-              <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="st-key-mode" value="auto" checked class="rounded text-primary focus:ring-primary"> Auto-detect</label>
-              <label class="flex items-center gap-1 cursor-pointer"><input type="radio" name="st-key-mode" value="manual" class="rounded text-outline focus:ring-outline"> Manual</label>
-            </div>
-            <div class="flex gap-space-sm" id="st-manual-key" style="display:none;">
-              <select id="st-tonic" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50">
-                <option value="C">C</option><option value="D">D</option><option value="E">E</option><option value="F">F</option><option value="G">G</option><option value="A">A</option><option value="B">B</option>
-              </select>
-              <select id="st-mode" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50">
-                <option value="major">major</option><option value="minor">minor</option>
-              </select>
-            </div>
-            <select id="st-profile" class="w-full bg-surface-container-lowest border border-outline-variant rounded p-space-sm text-body-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50">
-              <option value="curwen_la_minor_v1">Curwen La-Minor</option>
-              <option value="movable_do_doh_minor_v1">Movable Do Doh-Minor</option>
-            </select>
-          </div>
-          <div class="flex flex-col gap-space-sm justify-end">
-            <button id="convert-to-staff-btn" class="w-full bg-primary text-on-primary px-4 py-2 rounded font-body-sm font-medium hover:bg-primary/90 transition-colors shadow-sm" type="button">
-              <span class="material-symbols-outlined text-[17px]">music_off</span> Convert to Staff
-            </button>
-            <div id="st-result" class="hidden mt-space-sm p-space-sm rounded bg-surface-container-low border border-outline-variant/30">
-              <div class="flex items-center justify-between mb-space-sm">
-                <span class="font-label-sm text-label-sm text-outline uppercase">Generated Outputs</span>
-                <span id="st-key-display" class="font-label-xs text-outline-variant">Key: —</span>
-              </div>
-              <div class="flex gap-space-sm">
-                <a id="st-download-musicxml" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container transition-colors text-center" target="_blank" rel="noopener">
-                  <span class="material-symbols-outlined text-[15px]">description</span> MusicXML
-                </a>
-                <a id="st-download-pdf" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container transition-colors text-center" target="_blank" rel="noopener">
-                  <span class="material-symbols-outlined text-[15px]">picture_as_pdf</span> Staff PDF
-                </a>
-                <button id="st-play" class="flex-1 bg-surface-container-lowest border border-outline-variant rounded px-3 py-1.5 text-body-sm text-on-surface hover:bg-surface-container transition-colors text-center" type="button">
-                  <span class="material-symbols-outlined text-[15px]">play_arrow</span> Play
-                </button>
-              </div>
-              <div id="st-findings" class="mt-space-sm text-xs text-outline text-on-surface-variant"></div>
-            </div>
-          </div>
+</div>
+
+<main class="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
+  <!-- Sheet -->
+  <section class="min-w-0">
+    <div class="flex items-center gap-2 text-[13px] text-muted mb-3">
+      <span class="material-symbols-outlined icon-xs">touch_app</span>
+      <span>Click a note to change it. Point at a bar for bar tools.</span>
+    </div>
+    <div class="sheet p-4 sm:p-8 overflow-x-auto">
+      <div id="score-paper"><div class="py-16 text-center text-muted">Loading score…</div></div>
+    </div>
+  </section>
+
+  <!-- Side panel -->
+  <aside class="card lg:sticky lg:top-[72px] flex flex-col lg:max-h-[calc(100vh-90px)]" id="side-panel">
+    <div class="tabs px-3" role="tablist">
+      <button class="tab" id="tab-checks" role="tab" aria-selected="true" aria-controls="panel-checks" type="button">Checks <span class="count" id="findings-count">0</span></button>
+      <button class="tab" id="tab-edit" role="tab" aria-selected="false" aria-controls="panel-edit" type="button">Edit</button>
+    </div>
+
+    <!-- Checks -->
+    <div class="flex flex-col min-h-0" id="panel-checks" role="tabpanel">
+      <div class="p-4 pb-3 flex flex-col gap-3">
+        <div class="notice notice-info" id="verify-box"><span class="material-symbols-outlined" id="verify-icon">info</span><div><div class="font-medium" id="verify-badge">Checking…</div><div class="text-[13px] mt-0.5" id="verify-msg">Checks run against the converted score.</div></div></div>
+        <div class="seg w-full" id="finding-filter">
+          <button class="flex-1" type="button" data-filter="all" aria-pressed="true" id="tab-all">All</button>
+          <button class="flex-1" type="button" data-filter="error" aria-pressed="false" id="tab-error">Errors</button>
+          <button class="flex-1" type="button" data-filter="warning" aria-pressed="false" id="tab-warning">Warnings</button>
+          <button class="flex-1" type="button" data-filter="review" aria-pressed="false" id="tab-review">Review</button>
         </div>
       </div>
+      <div class="px-4 pb-4 flex flex-col gap-2 overflow-y-auto" id="findings-container"></div>
+    </div>
+
+    <!-- Edit -->
+    <div class="hidden p-4 overflow-y-auto" id="panel-edit" role="tabpanel">
+      <div id="fix-context" class="hidden mb-4 rounded-xl border border-[#ecd9a8] bg-[#fffaf0] p-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[12px] font-semibold text-[#8a6a1c] flex items-center gap-1"><span class="material-symbols-outlined icon-xs" id="fix-icon">build</span><span id="fix-label">Fixing this check</span></span>
+          <span class="text-[12px] text-muted" id="fix-pos"></span>
+        </div>
+        <p class="mt-1 text-[13.5px]" id="fix-msg"></p>
+        <div class="mt-2.5 flex items-center gap-1.5 flex-wrap">
+          <button class="btn btn-secondary btn-sm" id="fix-prev" type="button" aria-label="Previous check"><span class="material-symbols-outlined icon-xs">chevron_left</span>Previous</button>
+          <button class="btn btn-secondary btn-sm" id="fix-next" type="button" aria-label="Next check">Next<span class="material-symbols-outlined icon-xs">chevron_right</span></button>
+          <button class="btn btn-ghost btn-sm ml-auto" id="fix-ack" type="button"><span class="material-symbols-outlined icon-xs">done</span>Mark as checked</button>
+          <button class="btn btn-ghost btn-icon btn-sm" id="fix-close" type="button" aria-label="Stop fixing checks"><span class="material-symbols-outlined icon-xs">close</span></button>
+        </div>
+      </div>
+      <div id="edit-empty" class="py-8 text-center">
+        <div class="w-11 h-11 mx-auto rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center"><span class="material-symbols-outlined">edit</span></div>
+        <p class="mt-3 font-medium">No note selected</p>
+        <p class="mt-1 text-[13px] text-muted">Click a note on the sheet to change its pitch or length. Drag across the sheet to pick several notes, or Shift-click to add one at a time. Click a voice letter (S, A, T, B) to pick that voice on the whole line, or double-click a voice in a bar to pick it in that bar. To add a note, point at a bar and press <span class="material-symbols-outlined icon-xs align-[-3px]">add</span>.</p>
+      </div>
+      <div id="multi-form" class="hidden flex flex-col gap-4">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <div class="text-[12px] font-medium text-muted">Selected</div>
+            <div class="font-semibold text-[15px]" id="multi-title">—</div>
+            <div class="text-[12.5px] text-muted" id="multi-where"></div>
+          </div>
+          <button class="btn btn-ghost btn-icon btn-sm" id="multi-close" type="button" aria-label="Clear selection"><span class="material-symbols-outlined icon-sm">close</span></button>
+        </div>
+        <div>
+          <span class="label">Move the notes</span>
+          <div class="grid grid-cols-2 gap-2">
+            <button class="btn btn-secondary btn-sm multi-act" type="button" data-act="step-up"><span class="material-symbols-outlined icon-xs">arrow_upward</span>One note up</button>
+            <button class="btn btn-secondary btn-sm multi-act" type="button" data-act="step-down"><span class="material-symbols-outlined icon-xs">arrow_downward</span>One note down</button>
+            <button class="btn btn-secondary btn-sm multi-act" type="button" data-act="oct-up"><span class="material-symbols-outlined icon-xs">keyboard_double_arrow_up</span>Octave up</button>
+            <button class="btn btn-secondary btn-sm multi-act" type="button" data-act="oct-down"><span class="material-symbols-outlined icon-xs">keyboard_double_arrow_down</span>Octave down</button>
+          </div>
+          <p class="hint mt-1.5">One note up moves each note to the next note of the scale (d → r → m).</p>
+        </div>
+        <div>
+          <label class="label" for="multi-duration">Length</label>
+          <div class="flex gap-2">
+            <select class="select" id="multi-duration">
+              <option value="4">Whole · semibreve</option>
+              <option value="3">Dotted half</option>
+              <option value="2">Half · minim</option>
+              <option value="3/2">Dotted quarter</option>
+              <option value="1">Quarter · crotchet</option>
+              <option value="3/4">Dotted eighth</option>
+              <option value="1/2">Eighth · quaver</option>
+              <option value="1/4">Sixteenth · semiquaver</option>
+            </select>
+            <button class="btn btn-secondary multi-act" type="button" data-act="length">Apply</button>
+          </div>
+        </div>
+        <div class="flex items-center justify-between gap-2 pt-2 border-t border-line">
+          <button class="btn btn-danger-ghost btn-sm multi-act" type="button" data-act="delete"><span class="material-symbols-outlined icon-xs">delete</span>Delete</button>
+          <button class="btn btn-secondary btn-sm multi-act" type="button" data-act="rest">Make rests</button>
+        </div>
+        <p class="text-[12.5px] text-muted">Each change is saved as one new version. Shift-click a note to add or remove it; Ctrl+A picks every note; Esc clears.</p>
+      </div>
+      <div id="edit-form" class="hidden flex flex-col gap-4">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <div class="text-[12px] font-medium text-muted" id="edit-mode-label">Selected note</div>
+            <div class="font-semibold text-[15px]" id="correction-target">—</div>
+          </div>
+          <button class="btn btn-ghost btn-icon btn-sm" id="edit-close" type="button" aria-label="Clear selection"><span class="material-symbols-outlined icon-sm">close</span></button>
+        </div>
+        <div id="part-box" class="hidden">
+          <label class="label" for="edit-part">Voice</label>
+          <select class="select" id="edit-part"></select>
+        </div>
+        <div>
+          <span class="label">Type</span>
+          <div class="seg w-full" id="kind-seg">
+            <button class="flex-1" type="button" data-kind="note" aria-pressed="true">Note</button>
+            <button class="flex-1" type="button" data-kind="rest" aria-pressed="false">Rest</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3" id="pitch-box">
+          <div><label class="label" for="edit-step">Note</label>
+            <select class="select" id="edit-step"><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>A</option><option>B</option></select></div>
+          <div><label class="label" for="edit-alter">Sharp / flat</label>
+            <select class="select" id="edit-alter"><option value="0">Natural</option><option value="1">Sharp ♯</option><option value="-1">Flat ♭</option></select></div>
+          <div><label class="label" for="edit-octave">Octave</label>
+            <select class="select" id="edit-octave"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div>
+        </div>
+        <p class="hint -mt-2">Octave 4 starts at middle C.</p>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="label" for="edit-duration">Length</label>
+            <select class="select" id="edit-duration">
+              <option value="">Keep as is</option>
+              <option value="4">Whole · semibreve</option>
+              <option value="3">Dotted half</option>
+              <option value="2">Half · minim</option>
+              <option value="3/2">Dotted quarter</option>
+              <option value="1">Quarter · crotchet</option>
+              <option value="3/4">Dotted eighth</option>
+              <option value="1/2">Eighth · quaver</option>
+              <option value="1/4">Sixteenth · semiquaver</option>
+            </select></div>
+          <div><label class="label" for="edit-onset">Starts on beat</label>
+            <select class="select" id="edit-onset"></select></div>
+        </div>
+        <div class="flex items-center justify-between gap-2 pt-2 border-t border-line">
+          <button class="btn btn-danger-ghost btn-sm" id="delete-event-btn" type="button"><span class="material-symbols-outlined icon-xs">delete</span>Delete note</button>
+          <button class="btn btn-primary" id="commit-correction-btn" type="button">Save change</button>
+        </div>
+        <p class="text-[12.5px] text-muted">Changes are saved as a new version. Earlier versions are kept.</p>
+      </div>
+    </div>
+  </aside>
 </main>
+
+<!-- Change key / meter / style -->
+<dialog class="modal" id="interp-dialog">
+  <form method="dialog" id="interp-form">
+    <div class="modal-header"><h2>Change key, meter or style</h2><button class="btn btn-ghost btn-icon btn-sm" value="cancel" aria-label="Close"><span class="material-symbols-outlined icon-sm">close</span></button></div>
+    <div class="modal-body flex flex-col gap-4">
+      <p class="text-muted text-[13.5px] -mt-1">The sol-fa is written again from the same notes. The file isn't read again.</p>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="label" for="ip-tonic">Key</label>
+          <select class="select" id="ip-tonic"><option>C</option><option>C#</option><option>Db</option><option>D</option><option>Eb</option><option>E</option><option>F</option><option>F#</option><option>Gb</option><option>G</option><option>Ab</option><option>A</option><option>Bb</option><option>B</option></select></div>
+        <div><label class="label" for="ip-mode">Major or minor</label>
+          <select class="select" id="ip-mode"><option value="major">Major</option><option value="minor">Minor</option></select></div>
+      </div>
+      <div><label class="label" for="ip-ts">Time signature</label>
+        <select class="select" id="ip-ts"><option value="">Keep the current meter</option><option>2/4</option><option>3/4</option><option>4/4</option><option>6/4</option><option>2/2</option><option>3/8</option><option>6/8</option><option>9/8</option><option>12/8</option></select></div>
+      <fieldset><legend class="label">Sol-fa style</legend><div class="flex flex-col gap-2" id="ip-profiles"></div></fieldset>
+    </div>
+    <div class="modal-footer"><button class="btn btn-secondary" value="cancel">Cancel</button><button class="btn btn-primary" id="ip-submit" value="ok">Rewrite sol-fa</button></div>
+  </form>
+</dialog>
+
+<!-- Typed sol-fa to staff -->
+<dialog class="modal modal-wide" id="typed-dialog">
+  <div class="modal-header"><h2>Type sol-fa, get staff notation</h2><button class="btn btn-ghost btn-icon btn-sm" type="button" data-close aria-label="Close"><span class="material-symbols-outlined icon-sm">close</span></button></div>
+  <div class="modal-body flex flex-col gap-4">
+    <div>
+      <label class="label" for="solfa-input">Sol-fa</label>
+      <textarea class="textarea solfa text-[13.5px]" id="solfa-input" rows="7" spellcheck="false" placeholder="Doh = F&#10;metre: 3/4&#10;S: d :r :m | f :- :-&#10;A: s, :t, :d | d :- :-&#10;T: m :s :s | l :- :-&#10;B: d :s, :d | f, :- :-"></textarea>
+      <p class="hint">Start with a <span class="solfa">metre: 3/4</span> line, and a <span class="solfa">Doh = F</span> line unless you pick the key below. Then write one line per voice, starting <span class="solfa">S:</span>, <span class="solfa">A:</span>, <span class="solfa">T:</span> or <span class="solfa">B:</span>. Put <span class="solfa">:</span> between beats, <span class="solfa">|</span> between bars and <span class="solfa">-</span> to hold a note. Write <span class="solfa">d'</span> for a high note and <span class="solfa">s,</span> for a low one.</p>
+    </div>
+    <div class="grid sm:grid-cols-3 gap-3">
+      <div><label class="label" for="st-tonic">Key</label>
+        <select class="select" id="st-tonic"><option value="">Detect</option><option>C</option><option>C#</option><option>Db</option><option>D</option><option>Eb</option><option>E</option><option>F</option><option>F#</option><option>Gb</option><option>G</option><option>Ab</option><option>A</option><option>Bb</option><option>B</option></select></div>
+      <div><label class="label" for="st-mode">Major or minor</label>
+        <select class="select" id="st-mode"><option value="major">Major</option><option value="minor">Minor</option></select></div>
+      <div><label class="label" for="st-profile">Style</label>
+        <select class="select" id="st-profile"></select></div>
+    </div>
+    <div id="st-error" class="notice notice-danger hidden" role="alert"><span class="material-symbols-outlined">error</span><span></span></div>
+    <div id="st-result" class="hidden rounded-xl border border-line p-4">
+      <div class="flex items-center justify-between gap-3 mb-3"><span class="font-medium">Ready</span><span class="badge badge-brand" id="st-key-display">Key —</span></div>
+      <div class="flex flex-wrap gap-2">
+        <a class="btn btn-secondary btn-sm" id="st-download-pdf"><span class="material-symbols-outlined icon-xs">picture_as_pdf</span>Staff PDF</a>
+        <a class="btn btn-secondary btn-sm" id="st-download-musicxml"><span class="material-symbols-outlined icon-xs">description</span>MusicXML</a>
+        <button class="btn btn-secondary btn-sm" id="st-play" type="button"><span class="material-symbols-outlined icon-xs">play_arrow</span>Play</button>
+      </div>
+      <div class="mt-3 text-[13px] text-muted flex flex-col gap-1" id="st-findings"></div>
+    </div>
+  </div>
+  <div class="modal-footer"><button class="btn btn-secondary" type="button" data-close>Close</button><button class="btn btn-primary" id="convert-to-staff-btn" type="button">Convert</button></div>
+</dialog>
+
 <script src="/shell.js"></script>
 <script src="/player.js"></script>
 <script>
 (function () {
   if (!requireAuth()) return;
-  buildShell("review");
+  buildShell("library");
   const projectId = new URLSearchParams(window.location.search).get("project");
-  if (!projectId) { $("#score-paper").innerHTML = '<div class="text-center py-space-xl text-error">No project specified. <a class="underline" href="/library.html">Back to library</a></div>'; return; }
-  const state = { revision: null, findings: [], correctionEventId: null, mode: "edit", addMeasure: null, baseline: null };
-  // Exact-rational helpers (the API stores onsets/durations as "p/q" strings).
+  const pid = encodeURIComponent(projectId || "");
+  if (!projectId) {
+    $("#rev-title").textContent = "No score selected";
+    $("#score-paper").innerHTML = '<div class="py-16 text-center text-muted">No score was given. <a class="underline" href="/library.html">Back to your scores</a></div>';
+    return;
+  }
+  $("#new-file-link").href = `/converter.html?project=${pid}`;
+  const prefs = getPrefs();
+  $("#play-bpm").value = prefs.bpm;
+
+  const state = { revision: null, events: new Map(), measures: new Map(), barNo: new Map(), selected: null, multi: new Set(), keyOf: new Map(), fix: null, mode: "idle", addMeasure: null, baseline: null, filter: "all" };
+  const VOICE = { S: "Soprano", A: "Alto", T: "Tenor", B: "Bass" };
+
+  // Exact fractions (the API stores onsets and durations as "p/q" strings).
   const toFrac = (s) => { const [n, d = "1"] = String(s).split("/"); return { n: Number(n), d: Number(d) }; };
   const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
   const fracStr = (f) => { const g = gcd(f.n, f.d) || 1; const n = f.n / g, d = f.d / g; return d === 1 ? String(n) : `${n}/${d}`; };
   const fracSub = (a, b) => { const A = toFrac(a), B = toFrac(b); return fracStr({ n: A.n * B.d - B.n * A.d, d: A.d * B.d }); };
+  const tsText = (ts) => (ts ? `${ts.numerator}/${ts.denominator}` : "");
+  const partLabel = (p) => VOICE[p.voice_role] || p.label || p.part_id;
+  // Bars are numbered on the page from 1; an off-beat start sits in bar 1.
+  const barName = (m) => `Bar ${state.barNo.get(m.measure_id) ?? "?"}`;
+
+  // --- Loading -----------------------------------------------------------------
   async function loadRevision() {
     try {
-      const rev = await request(`/projects/${projectId}/solfa`);
-      state.revision = rev; state.findings = rev.findings || [];
-      renderHeader(rev); renderScorePaper(rev); renderFindings(state.findings); renderPlayParts(rev);
-      populateCorrectionEvents(rev); renderVerifyStatus(rev);
-    } catch (err) { $("#score-paper").innerHTML = `<div class="text-center py-space-xl text-error">${err.message}</div>`; }
+      const rev = await request(`/projects/${pid}/solfa`);
+      state.revision = rev;
+      state.events.clear(); state.measures.clear(); state.barNo.clear(); state.keyOf.clear();
+      let fifths = 0;
+      for (const m of rev.score?.measures || []) {
+        state.measures.set(m.measure_id, m);
+        if (m.key_signature) fifths = m.key_signature.fifths;
+        state.keyOf.set(m.measure_id, fifths);
+        state.barNo.set(m.measure_id, state.barNo.size + 1);
+        for (const e of m.events || []) state.events.set(e.event_id, { event: e, measure: m });
+      }
+      renderHeader(rev); renderSheet(rev); renderFindings(); renderVerifyStatus(); renderPlayParts(rev); fillPartSelect(rev);
+      const kept = [...state.multi].filter((id) => state.events.has(id));
+      if (kept.length > 1) selectMany(kept, { switchTab: false });
+      else if (state.selected && state.events.has(state.selected)) selectEvent(state.selected, { reveal: false, switchTab: false });
+      else clearSelection();
+      refreshFix();
+    } catch (err) {
+      $("#rev-title").textContent = "Couldn't open this score";
+      $("#score-paper").innerHTML = `<div class="py-16 text-center"><div class="notice notice-danger inline-flex text-left"><span class="material-symbols-outlined">error</span><span>${esc(err.message)}</span></div>
+        <div class="mt-4"><a class="btn btn-secondary" href="/converter.html?project=${pid}">Upload a file</a></div></div>`;
+      $("#findings-container").innerHTML = "";
+    }
   }
-  function renderPlayParts(rev) {
-    const select = $("#play-parts");
-    if (!select) return;
-    const keep = select.value;
-    const names = { S: "Soprano", A: "Alto", T: "Tenor", B: "Bass" };
-    select.innerHTML = '<option value="">All voices</option>' + (rev.score?.parts || [])
-      .map(p => `<option value="${p.part_id}">${names[p.voice_role] || p.label || p.part_id} only</option>`).join("");
-    if ([...select.options].some(o => o.value === keep)) select.value = keep;
-  }
-  function setPlaying(on) {
-    $("#play-icon").textContent = on ? "stop" : "play_arrow";
-    $("#play-label").textContent = on ? "Stop" : "Play";
-    if (!on) document.querySelectorAll("[data-measure-id].bg-amber-100").forEach(el => el.classList.remove("bg-amber-100"));
-  }
-  function playScore(score, parts) {
-    if (window.ScorePlayer.isPlaying()) { window.ScorePlayer.stop(); return; }
-    const bpm = Math.min(240, Math.max(30, Number($("#play-bpm")?.value) || 90));
-    const started = window.ScorePlayer.play(score, {
-      bpm, parts,
-      onMeasure(index) {
-        const id = score.measures[index]?.measure_id;
-        document.querySelectorAll("[data-measure-id].bg-amber-100").forEach(el => el.classList.remove("bg-amber-100"));
-        const cell = id && document.querySelector(`#score-paper [data-measure-id="${id}"]`);
-        if (cell) { cell.classList.add("bg-amber-100"); cell.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
-      },
-      onEnd() { setPlaying(false); },
-    });
-    if (started) setPlaying(true); else alert("There are no notes to play.");
-  }
-  $("#play-btn")?.addEventListener("click", () => {
-    if (!state.revision?.score) return;
-    const part = $("#play-parts")?.value;
-    playScore(state.revision.score, part ? [part] : null);
-  });
+
   function renderHeader(rev) {
-    $("#rev-title").textContent = rev.project_name || "Score Review";
-    $("#rev-label").textContent = `Revision ${rev.number}${rev.parent_revision ? ` (from ${rev.parent_revision})` : " (immutable)"}`;
-    $("#rev-key").textContent = `Key: ${rev.tonic || "?"} ${rev.mode || ""}`;
-    $("#rev-profile").textContent = rev.profile_id || "curwen_la_minor_v1";
+    const name = rev.project_name || "Score";
+    $("#rev-title").textContent = name;
+    $("#crumb").textContent = name;
+    document.title = `${name} · SolfaSite`;
+    $("#rev-key").textContent = rev.doh_label || `Key ${rev.tonic || "?"} ${rev.mode || ""}`;
+    $("#rev-key").title = `${rev.tonic || "?"} ${rev.mode || ""}`;
     const measures = rev.score?.measures || [];
-    $("#meta-measures").textContent = `Measures 1\u2013${measures.length}`;
-    const ts = measures.map(m => m.time_signature).find(Boolean);
-    $("#meta-meter").textContent = ts ? `${ts.numerator}/${ts.denominator}` : "\u2014";
+    $("#meta-measures").textContent = `${measures.length} bar${measures.length === 1 ? "" : "s"}`;
+    const ts = measures.map((m) => m.time_signature).find(Boolean);
+    $("#meta-meter").textContent = ts ? `${tsText(ts)} time` : "No meter";
+    $("#rev-label").textContent = rev.parent_revision ? `Version ${rev.number} · edited from ${rev.parent_revision}` : `Version ${rev.number}`;
   }
-  function renderScorePaper(rev) {
+
+  // --- Sheet -------------------------------------------------------------------
+  // Every bar is a fixed template of beat slots for its time signature (2/4: 2,
+  // 3/4: 3, 4/4: 4 slots; 6/8: 3 + 3 eighth slots split by "/"). Notes are placed
+  // into the slots the way printed sol-fa does it: ":" starts a beat, "." the half
+  // beat, "," a quarter step, ".," the three-quarter point, "-" holds a note and a
+  // rest is left blank. All voices and the words share the slot columns, so they
+  // line up. A pickup (off-beat start) is placed at the end of the first bar.
+  const num = (s) => { const f = toFrac(s); return f.n / f.d; };
+  const EPS = 1e-6;
+  const QUARTER_PLACES = [0, 0.25, 0.5, 0.75];
+
+  function syllable(result) {
+    const text = result?.letter || result?.syllable;
+    if (!text) return '<span class="text-[#b42318]" title="No sol-fa for this note">?</span>';
+    const marked = esc(`${text}${result.octave_marker || ""}`);
+    // A chromatic note prints its full name (fe, ta); naturals are one letter.
+    return text.replace(/[?',.^v]/g, "").length > 1 ? `<span class="ev-chromatic">${marked}</span>` : marked;
+  }
+
+  function template(ts) {
+    const n = ts?.numerator || 4, d = ts?.denominator || 4;
+    const slotLen = 4 / d;
+    return { slots: n, slotLen, compound: n >= 6 && n % 3 === 0, barLen: n * slotLen };
+  }
+
+  const pm = (text) => `<span class="pm">${text}</span>`;
+
+  // One slot of one voice, in Curwen punctuation.
+  function slotHtml(evs, slotStart, slotLen, ctx) {
+    const places = [];
+    let offGrid = false;
+    for (const e of evs) {
+      const a = e._pos, b = a + e._dur;
+      if (b <= slotStart + EPS || a >= slotStart + slotLen - EPS) continue;
+      const place = (a - slotStart) / slotLen;
+      if (place < -EPS) { places.push([0, e.kind === "rest" ? "" : ctx.hold(e)]); continue; }
+      if (!QUARTER_PLACES.some((q) => Math.abs(q - place) < EPS)) offGrid = true;
+      const tied = e.tie === "stop" || e.tie === "continue";
+      places.push([place, e.kind === "rest" ? ctx.rest(e) : tied ? ctx.hold(e) : ctx.note(e)]);
+    }
+    if (!places.length) return "";
+    if (offGrid) return places.map((p) => p[1]).join(pm("."));
+    if (places[0][0] > EPS) places.unshift([0, ""]);
+    let previous = null;
+    return places.map(([place, html]) => {
+      let prefix = "";
+      if (previous !== null) {
+        if (Math.abs(place - 0.5) < EPS) prefix = ".";
+        else if (Math.abs(place - 0.75) < EPS && Math.abs(previous - 0.5) > EPS) prefix = ".,";
+        else prefix = ",";
+      }
+      previous = place;
+      return (prefix ? pm(prefix) : "") + html;
+    }).join(" ");
+  }
+
+  // Words of one verse on a note: verse 1 is e.lyric, later verses are in e.more_lyrics.
+  function wordsOf(e, verse) {
+    if (verse === 1) return e.lyric ? { text: e.lyric, syllabic: e.lyric_syllabic } : null;
+    const line = (e.more_lyrics || []).find((l) => l.verse === verse);
+    return line ? { text: line.text, syllabic: line.syllabic } : null;
+  }
+  function versesOf(e) {
+    return Math.max(e.lyric ? 1 : 0, ...(e.more_lyrics || []).map((l) => l.verse));
+  }
+  function lyricText(w) {
+    const s = w.syllabic || "single";
+    return s === "begin" ? `${w.text}-` : s === "middle" ? `-${w.text}-` : w.text;
+  }
+
+  // How a marking reads on the sheet.
+  function markLabel(mk) {
+    if (mk.kind === "dynamic") return { html: esc(mk.value), cls: "mk-dyn" };
+    if (mk.kind === "wedge") return mk.value === "stop" ? null : { html: mk.value === "crescendo" ? "cresc." : "dim.", cls: "mk-words" };
+    if (mk.kind === "fermata") return { html: "𝄐", cls: "mk-sym", title: "Fermata: hold" };
+    if (mk.kind === "segno") return { html: "𝄋", cls: "mk-sym", title: mk.text || "Segno" };
+    if (mk.kind === "coda") return { html: "𝄌", cls: "mk-sym", title: mk.text || "Coda" };
+    if (mk.kind === "jump") return { html: esc(mk.text || { dacapo: "D.C.", dalsegno: "D.S.", fine: "Fine", tocoda: "To Coda" }[mk.value] || mk.value), cls: "mk-jump" };
+    return { html: esc(mk.text || mk.value), cls: "mk-words" };
+  }
+  // One bar's markings, placed in the beat slot they fall in. A marking written in
+  // only some voices is tagged with them (e.g. "T B: p").
+  function marksRow(m, parts, slots, slotLen, pad) {
+    const groups = new Map();
+    for (const mk of m.markings || []) {
+      const key = `${mk.kind}|${mk.value}|${mk.offset}|${mk.text || ""}`;
+      if (!groups.has(key)) groups.set(key, { mk, parts: new Set(), all: false });
+      if (mk.part_id) groups.get(key).parts.add(mk.part_id); else groups.get(key).all = true;
+    }
+    const placed = [...groups.values()].map((g) => ({ ...g, pos: num(g.mk.offset) + pad })).sort((a, b) => a.pos - b.pos);
+    return Array.from({ length: slots }, (_, k) => placed
+      .filter(({ pos }) => (pos >= k * slotLen - EPS && pos < (k + 1) * slotLen - EPS) || (k === slots - 1 && pos >= slots * slotLen - EPS))
+      .map(({ mk, parts: who, all }) => {
+        const label = markLabel(mk);
+        if (!label) return "";
+        const some = !all && who.size && who.size < parts.length;
+        const voices = some ? parts.filter((p) => who.has(p.part_id)).map((p) => p.voice_role && p.voice_role !== "unknown" ? p.voice_role : p.label).join(" ") : "";
+        return `<span class="mk ${label.cls}"${label.title ? ` title="${esc(label.title)}"` : ""}>${voices ? `<span class="mk-who">${esc(voices)}:</span> ` : ""}${label.html}</span>`;
+      }).filter(Boolean).join(" "));
+  }
+
+  // Put as many bars on a line as fit the page (4, then 3, then 2).
+  function renderSheet(rev) {
+    const paper = $("#score-paper");
+    const most = (paper.clientWidth || 800) < 640 ? 2 : 4;
+    for (let perSystem = most; perSystem >= 2; perSystem--) {
+      renderSheetWith(rev, perSystem);
+      if (!$$("#score-paper .sys").some((el) => el.offsetWidth > paper.clientWidth + 1)) return;
+    }
+  }
+
+  function renderSheetWith(rev, perSystem) {
     const parts = rev.score?.parts || [];
     const measures = rev.score?.measures || [];
-    const results = new Map((rev.conversion?.results || []).map(r => [r.event_id, r]));
-    if (!measures.length) { $("#score-paper").innerHTML = '<div class="text-center py-space-xl text-outline">No measures found.</div>'; return; }
-    // The time signature lives on each measure, not on the score root.
-    const ts = measures.map(m => m.time_signature).find(Boolean) || null;
-    const isCompound = (ts?.numerator || 4) >= 6;
-    function syl(r) {
-      if (!r) return "?";
-      // Letters as printed sol-fa shows them (d r m, chromatics by full name:
-      // fe, ta); fall back to the syllable. The octave mark is appended as the
-      // engine renders it (d¹, s₁).
-      const text = r.letter || r.syllable;
-      if (!text) return "?";
-      const marked = `${text}${r.octave_marker || ""}`;
-      // A chromatic note's letter is its full name (two letters or more).
-      const clean = text.replace(/[?',.^v]/g, "");
-      if (clean.length > 1) return `<span class="font-bold" style="color:#0D9488">${marked}</span>`;
-      return marked;
+    const results = new Map((rev.conversion?.results || []).map((r) => [r.event_id, r]));
+    if (!measures.length) { $("#score-paper").innerHTML = '<div class="py-16 text-center text-muted">This score has no bars.</div>'; return; }
+    const firstTs = measures.map((m) => m.time_signature).find(Boolean) || null;
+    // Words, one row per verse in printed order. In four-part scores the rows
+    // between alto and tenor carry the upper voices' words (soprano first, alto
+    // or tenor where the soprano holds); the bass gets rows of its own under it
+    // only when it sings other words.
+    const allEvents = measures.flatMap((m) => m.events || []);
+    const versesIn = (list) => list.reduce((n, p) => Math.max(n, ...allEvents.filter((e) => e.part_id === p.part_id).map(versesOf)), 0);
+    const sung = (p) => versesIn([p]) > 0;
+    const satb = parts.length >= 4;
+    const upperParts = satb ? parts.slice(0, -1).filter(sung) : parts.filter(sung).slice(0, 1);
+    const lowerPart = satb && sung(parts[parts.length - 1]) ? parts[parts.length - 1] : null;
+    const upperVerses = versesIn(upperParts);
+    const wordKey = (e, v) => `${e.measure_id}|${num(e.onset)}|${v}|${wordsOf(e, v)?.text}`;
+    const upperKeys = new Set();
+    for (const e of allEvents) {
+      if (!upperParts.some((p) => p.part_id === e.part_id)) continue;
+      for (let v = 1; v <= versesOf(e); v++) if (wordsOf(e, v)) upperKeys.add(wordKey(e, v));
     }
-    let html = '<div class="flex flex-col gap-5 text-black">';
-    html += `<div class="text-center pb-4 mb-2"><h1 class="text-2xl sm:text-3xl font-extrabold uppercase tracking-wide inline-block border-b-2 border-black pb-0.5 font-sans">${rev.project_name || "Score"}</h1></div>`;
-    html += `<div class="flex items-end justify-between mb-4 font-serif"><span class="text-[17px] font-semibold text-neutral-900">${rev.doh_label || ""}</span><span class="text-[15px] italic text-neutral-900">${rev.profile_id || ""}</span></div>`;
-    const SZ = 4;
-    for (let s = 0; s < measures.length; s += SZ) {
-      const sys = measures.slice(s, s + SZ);
-      html += '<div class="border-[1.5px] border-black p-2 sm:p-3 relative bg-white">';
-      html += '<div class="absolute -left-3.5 top-0 bottom-0 flex items-center justify-center text-3xl font-thin select-none pointer-events-none text-black leading-none">{</div><div class="absolute -right-3.5 top-0 bottom-0 flex items-center justify-center text-3xl font-thin select-none pointer-events-none text-black leading-none">}</div>';
-      html += '<div class="grid divide-x divide-neutral-400" style="grid-template-columns:repeat(' + sys.length + ',minmax(0,1fr))">';
-      for (const m of sys) {
-        html += '<div class="px-2 flex flex-col justify-between group transition-colors" data-measure-id="' + m.measure_id + '"><div class="text-center text-xs font-sans font-bold text-neutral-600 mb-1 flex items-center justify-center gap-1"><span>' + (m.number ?? "?") + '</span>'
-          + '<button class="meas-btn opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-[10px] leading-none px-1 py-0.5 rounded border border-neutral-400 text-neutral-600 hover:bg-neutral-200" data-act="add-note" data-measure="' + m.measure_id + '" title="Add a note to this bar" type="button">+note</button>'
-          + '<button class="meas-btn opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-[10px] leading-none px-1 py-0.5 rounded border border-neutral-400 text-neutral-600 hover:bg-neutral-200" data-act="add-bar" data-measure="' + m.measure_id + '" title="Insert an empty bar after this one" type="button">+bar</button>'
-          + '<button class="meas-btn opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-[10px] leading-none px-1 py-0.5 rounded border border-neutral-400 text-neutral-600 hover:bg-neutral-200" data-act="del-bar" data-measure="' + m.measure_id + '" title="Delete this bar" type="button">×</button>'
-          + '</div><div class="font-mono text-[14px] leading-5 space-y-0.5 tracking-tight whitespace-nowrap">';
-        for (const part of parts) {
-          const evs = (m.events || []).filter(e => e.part_id === part.part_id);
-          if (!evs.length) { html += '<div class="text-neutral-400">\u2014</div>'; continue; }
-          const cells = evs.map(e => {
-            const inner = e.kind === "rest" ? '<span class="text-neutral-500">:-</span>' : syl(results.get(e.event_id));
-            return `<span class="ev-cell cursor-pointer rounded px-0.5 -mx-0.5 hover:bg-amber-100/80 transition-colors" data-event="${e.event_id}">${inner}</span>`;
-          });
-          if (isCompound && cells.length >= 3) {
-            const h = Math.ceil(cells.length / 2);
-            html += '<div class="flex items-center justify-between"><span>' + cells.slice(0, h).join(" : ") + '</span><span class="text-neutral-400 font-normal">/</span><span>' + cells.slice(h).join(" : ") + '</span></div>';
-          } else { html += '<div>' + cells.join(" : ") + '</div>'; }
+    const lowerEvents = lowerPart ? allEvents.filter((e) => e.part_id === lowerPart.part_id) : [];
+    const lowerDiffers = lowerEvents.some((e) => Array.from({ length: versesOf(e) }, (_, i) => i + 1)
+      .some((v) => wordsOf(e, v) && !upperKeys.has(wordKey(e, v))));
+    const lowerVerses = lowerDiffers ? versesIn([lowerPart]) : 0;
+    const lyricRow = upperVerses ? (satb ? 2 : parts.indexOf(upperParts[0]) + 1) : -1;
+    const rowLabels = parts.map((p) => p.voice_role && p.voice_role !== "unknown" ? p.voice_role : (p.label || p.part_id).slice(0, 3));
+    const rowParts = parts.map((p) => p.part_id);
+    if (lyricRow >= 0) {
+      rowLabels.splice(lyricRow, 0, ...Array(upperVerses).fill(""));
+      rowParts.splice(lyricRow, 0, ...Array(upperVerses).fill(""));
+    }
+    const lowerRow = lowerVerses ? rowLabels.length : -1;
+    rowLabels.push(...Array(lowerVerses).fill(""));
+    rowParts.push(...Array(lowerVerses).fill(""));
+    const isWordsRow = (r) => (lyricRow >= 0 && r >= lyricRow && r < lyricRow + upperVerses) || (lowerRow >= 0 && r >= lowerRow);
+
+    const issues = issuesByBar();
+    let ts = firstTs;
+    const bars = measures.map((m, index) => {
+      ts = m.time_signature || ts;
+      const t = template(ts);
+      const start = num(m.start_offset || "0");
+      const evs = (m.events || []).map((e) => ({ ...e, _pos: num(e.onset) - start, _dur: num(e.duration) }));
+      const extent = evs.reduce((x, e) => Math.max(x, e._pos + e._dur), 0);
+      // An off-beat start fills the end of the first bar's template.
+      const pad = index === 0 && extent > EPS && extent < t.barLen - EPS ? t.barLen - extent : 0;
+      evs.forEach((e) => { e._pos += pad; });
+      const slots = Math.max(t.slots, Math.ceil((extent + pad - EPS) / t.slotLen));
+      return { m, t, evs, slots, pad };
+    });
+    // Markings (dynamics, cresc., fermatas, D.C. ...) get a row of their own above
+    // the voices on every line, when the score has any.
+    const hasMarks = measures.some((m) => (m.markings || []).length);
+
+    let html = `<div class="text-center mb-6"><h2 class="text-[22px] sm:text-[26px] font-bold uppercase tracking-wide">${esc(rev.project_name || "Score")}</h2></div>`;
+    html += `<div class="flex items-end justify-between mb-4 text-[15px]"><span class="font-semibold">${esc(rev.doh_label || "")}</span><span class="text-[#555]">${esc(firstTs ? tsText(firstTs) : "")}</span></div>`;
+    html += '<div class="flex flex-col gap-5">';
+    for (let s = 0; s < bars.length; s += perSystem) {
+      const sys = bars.slice(s, s + perSystem);
+      html += `<div class="sys grid" style="grid-template-columns:auto repeat(${perSystem},minmax(max-content,1fr))">`;
+      html += '<div class="pl-2 pr-1.5 pt-6 pb-2 border-r border-[#b9b9b9] text-[12px] font-semibold text-[#666]">'
+        + (hasMarks ? '<div class="h-6"></div>' : "")
+        + rowLabels.map((label, r) => {
+          if (!rowParts[r]) return '<div class="h-6 flex items-center"></div>';
+          const part = parts.find((p) => p.part_id === rowParts[r]);
+          const ids = sys.map(({ m }) => m.measure_id).join(",");
+          return `<div class="h-6 flex items-center"><button class="voice-pick" type="button" data-part="${esc(rowParts[r])}" data-measures="${esc(ids)}" title="Select the ${esc(partLabel(part))} notes on this line (Shift adds)">${esc(label)}</button></div>`;
+        }).join("") + "</div>";
+      for (const { m, t, evs, slots, pad } of sys) {
+        const no = state.barNo.get(m.measure_id);
+        const issue = issues.get(m.measure_id);
+        const dot = issue ? `<button class="issue-dot issue-${esc(issue.severity)}" type="button" data-fix="${issue.index}" title="${issue.count} check${issue.count === 1 ? "" : "s"} on this bar. Click to fix." aria-label="Fix the checks on bar ${no}"></button>` : "";
+        html += `<div class="bar" data-measure-id="${esc(m.measure_id)}">
+          <div class="h-6 flex items-center gap-1.5 text-[11px] font-semibold text-[#777]">${m.repeat_start ? '<span class="repeat-sign" title="Repeat from here">‖:</span>' : ""}${no}${dot}${m.repeat_ending ? `<span class="ending-label">${m.repeat_ending === 1 ? "1st" : m.repeat_ending === 2 ? "2nd" : `${m.repeat_ending}th`} time</span>` : ""}${m.repeat_end ? '<span class="repeat-sign ml-auto" title="Go back and repeat">:‖</span>' : ""}</div>
+          <div class="bar-tools">
+            <button class="bar-tool" type="button" data-act="add-note" data-measure="${esc(m.measure_id)}" title="Add a note to this bar" aria-label="Add a note to bar ${no}"><span class="material-symbols-outlined">add</span></button>
+            <button class="bar-tool" type="button" data-act="add-bar" data-measure="${esc(m.measure_id)}" title="Insert an empty bar after this one" aria-label="Insert a bar after bar ${no}"><span class="material-symbols-outlined">add_box</span></button>
+            <button class="bar-tool" type="button" data-act="del-bar" data-measure="${esc(m.measure_id)}" title="Delete this bar" aria-label="Delete bar ${no}"><span class="material-symbols-outlined">delete</span></button>
+          </div>
+          <div class="solfa text-[14px] grid" style="grid-template-columns:repeat(${slots},minmax(2.6em,max-content))">`;
+        const rows = parts.map((part) => {
+          const mine = evs.filter((e) => e.part_id === part.part_id).sort((a, b) => a._pos - b._pos);
+          const label = (e, what) => esc(`${partLabel(part)}, bar ${no}, ${what}`);
+          const ctx = {
+            note: (e) => `<span class="ev" role="button" tabindex="0" data-event="${esc(e.event_id)}" title="${label(e, pitchName(e.pitch))}">${syllable(results.get(e.event_id))}</span>`,
+            hold: (e) => `<span class="ev ev-hold" role="button" tabindex="0" data-event="${esc(e.event_id)}" title="${label(e, `${pitchName(e.pitch)} held`)}">-</span>`,
+            rest: (e) => `<span class="ev ev-rest" role="button" tabindex="0" data-event="${esc(e.event_id)}" title="${label(e, "rest")}"></span>`,
+          };
+          return Array.from({ length: slots }, (_, k) => slotHtml(mine, k * t.slotLen, t.slotLen, ctx));
+        });
+        // One verse's words from the given parts, first part winning where two share a place.
+        const wordRow = (sources, verse) => {
+          const taken = new Set();
+          const words = [];
+          for (const p of sources) {
+            for (const e of evs) {
+              const w = e.part_id === p.part_id ? wordsOf(e, verse) : null;
+              const at = e._pos.toFixed(4);
+              if (w && !taken.has(at)) { taken.add(at); words.push({ pos: e._pos, w }); }
+            }
+          }
+          words.sort((a, b) => a.pos - b.pos);
+          return Array.from({ length: slots }, (_, k) => words
+            .filter(({ pos }) => pos >= k * t.slotLen - EPS && pos < (k + 1) * t.slotLen - EPS)
+            .map(({ w }) => `<span class="lyric">${esc(lyricText(w))}</span>`).join(" "));
+        };
+        if (lyricRow >= 0) {
+          rows.splice(lyricRow, 0, ...Array.from({ length: upperVerses }, (_, i) => wordRow(upperParts, i + 1)));
         }
-        html += '</div>';
-        const lyr = ((m.events || []).filter(e => e.part_id === (parts[0]?.part_id || "")).map(e => e.lyric || "").filter(Boolean)).join(" ");
-        if (lyr) html += '<div class="mt-2 text-center font-bold text-[13px] tracking-wide font-sans">' + lyr + '</div>';
-        html += '</div>';
+        for (let v = 1; v <= lowerVerses; v++) rows.push(wordRow([lowerPart], v));
+        if (hasMarks) rows.unshift(marksRow(m, parts, slots, t.slotLen, pad));
+        rows.forEach((cells, row) => {
+          const r = row - (hasMarks ? 1 : 0);
+          const isLyric = r < 0 || isWordsRow(r);
+          cells.forEach((cell, k) => {
+            const sep = isLyric || k === 0 ? "" : t.compound && k % 3 === 0 ? "/" : ":";
+            const voiceAttr = r >= 0 && rowParts[r] ? ` data-part="${esc(rowParts[r])}"` : "";
+            html += `<div class="h-6 flex items-center whitespace-nowrap pr-2"${voiceAttr}><span>${sep ? `<span class="sep${sep === "/" ? " sep-group" : ""}">${sep}</span>` : ""}${cell}</span></div>`;
+          });
+        });
+        html += "</div></div>";
       }
-      html += '</div></div>';
+      for (let k = sys.length; k < perSystem; k++) html += '<div class="bar"></div>';
+      html += "</div>";
     }
-    html += '</div>';
+    html += "</div>";
     $("#score-paper").innerHTML = html;
   }
-  function renderFindings(findings) {
-    const container = $("#findings-container");
-    const counts = { error: 0, warning: 0, review: 0 };
-    findings.forEach(f => { const s = f.severity || "review"; if (counts[s] !== undefined) counts[s]++; });
-    $("#findings-count").textContent = `${findings.length} Total`;
-    $("#tab-all").textContent = `All (${findings.length})`;
-    $("#tab-error").textContent = `Error (${counts.error})`;
-    $("#tab-warning").textContent = `Warning (${counts.warning})`;
-    $("#tab-review").textContent = `Review (${counts.review})`;
-    if (!findings.length) { container.innerHTML = '<div class="text-center text-outline font-body-sm py-space-sm">No deterministic findings. This does not certify OMR accuracy.</div>'; return; }
-    const BADGE = {
-      error:   '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-error-container text-error font-label-sm text-label-sm font-semibold border border-error/30"><span class="material-symbols-outlined text-[13px]">error</span>ERROR</span>',
-      warning: '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-[#D97706] font-label-sm text-label-sm font-semibold border border-amber-300"><span class="material-symbols-outlined text-[13px]">warning</span>WARNING</span>',
-      review:  '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-100 text-[#4F46E5] font-label-sm text-label-sm font-semibold border border-indigo-200"><span class="material-symbols-outlined text-[13px]">help_center</span>REVIEW</span>',
+
+  // --- Checks ------------------------------------------------------------------
+  const SEVERITY = {
+    error: { badge: "badge-danger", icon: "error", label: "Error" },
+    warning: { badge: "badge-warning", icon: "warning", label: "Warning" },
+    review: { badge: "badge-info", icon: "visibility", label: "Please review" },
+  };
+
+  function findingTarget(f) {
+    for (const ref of f.affected || []) {
+      if (state.events.has(ref) || state.measures.has(ref)) return ref;
+    }
+    return "";
+  }
+  // The notes a check is about: its own notes, or every note and rest in its bars.
+  function findingEvents(f) {
+    const refs = f.affected || [];
+    const events = refs.filter((ref) => state.events.has(ref));
+    if (events.length) return events;
+    return refs.filter((ref) => state.measures.has(ref))
+      .flatMap((ref) => (state.measures.get(ref).events || []).map((e) => e.event_id));
+  }
+  const findingKey = (f) => f.ack_key || `${f.code}|${f.message}|${(f.affected || []).join(",")}`;
+  // Open checks that point at something on the sheet, errors first, then by bar.
+  function fixList() {
+    const order = { error: 0, warning: 1, review: 2 };
+    const firstBar = (f) => {
+      const t = findingTarget(f);
+      const m = state.events.has(t) ? state.events.get(t).measure : state.measures.get(t);
+      return m ? state.barNo.get(m.measure_id) : 1e9;
     };
-    container.innerHTML = findings.map((f, i) => {
-      const sev = f.severity || "review";
-      const reviewed = !!f.human_reviewed;
-      return `<div class="p-3 rounded-lg bg-surface-container-low transition-all hover:bg-surface-container flex flex-col gap-2 finding-card${reviewed ? " opacity-70" : ""}" data-severity="${sev}" data-reviewed="${reviewed ? "1" : "0"}" id="finding-${i}">
-        <div class="flex items-start justify-between gap-2">${BADGE[sev] || BADGE.review}<span class="font-solfa-cell text-[10px] text-outline">${f.code || ""}</span></div>
-        <div class="flex flex-col"><span class="font-body-sm text-body-sm font-semibold text-on-surface">${f.message || f.code || "Finding"}</span></div>
-        <div class="flex items-center justify-between gap-2 pt-1">
-          <span class="font-label-sm text-label-sm ${reviewed ? "text-secondary font-semibold" : "text-outline"}">${reviewed ? `✓ Resolved${f.reviewed_by ? ` by ${f.reviewed_by}` : ""}` : "Open"}</span>
-          <button class="ack-btn px-2 py-0.5 rounded font-label-sm text-label-sm border transition-colors ${reviewed ? "border-outline-variant text-on-surface-variant hover:bg-surface-container-high" : "border-secondary text-secondary hover:bg-secondary-container/40"}" data-key="${f.ack_key || ""}" data-reviewed="${reviewed ? "1" : "0"}" type="button">${reviewed ? "Undo" : "Resolve"}</button>
+    return (state.revision?.findings || [])
+      .map((f, i) => ({ f, i }))
+      .filter(({ f }) => !f.human_reviewed && findingTarget(f))
+      .sort((a, b) => (order[a.f.severity] ?? 3) - (order[b.f.severity] ?? 3) || firstBar(a.f) - firstBar(b.f));
+  }
+
+  function startFix(index) {
+    const f = (state.revision?.findings || [])[index];
+    if (!f) return;
+    state.fix = { key: findingKey(f), message: f.message || f.code, gone: false };
+    const ids = findingEvents(f);
+    if (ids.length) selectMany(ids, { reveal: true });
+    else { clearSelection(); showTab("edit"); revealTarget(findingTarget(f)); }
+    const bar = ids.length && state.events.get(ids[0])?.measure;
+    if (bar) revealTarget(bar.measure_id);
+    refreshFix();
+  }
+  function stepFix(dir) {
+    const list = fixList();
+    if (!list.length) { toast("No more checks to fix", "success"); state.fix = null; refreshFix(); return; }
+    const at = state.fix ? list.findIndex(({ f }) => findingKey(f) === state.fix.key) : -1;
+    const next = at < 0 ? (dir > 0 ? 0 : list.length - 1) : (at + dir + list.length) % list.length;
+    startFix(list[next].i);
+  }
+  // Keep the strip in step with the score: after a save the check may have cleared.
+  function refreshFix() {
+    const box = $("#fix-context");
+    if (!state.fix) { box.classList.add("hidden"); return; }
+    const list = fixList();
+    const at = list.findIndex(({ f }) => findingKey(f) === state.fix.key);
+    const still = (state.revision?.findings || []).find((f) => findingKey(f) === state.fix.key && !f.human_reviewed);
+    state.fix.gone = !still;
+    box.classList.remove("hidden");
+    $("#fix-label").textContent = still ? "Fixing this check" : "This check is clear";
+    $("#fix-icon").textContent = still ? "build" : "check_circle";
+    $("#fix-msg").textContent = state.fix.message;
+    $("#fix-msg").classList.toggle("line-through", !still);
+    $("#fix-pos").textContent = list.length ? (at >= 0 ? `${at + 1} of ${list.length}` : `${list.length} left`) : "All done";
+    $("#fix-ack").classList.toggle("hidden", !still || !still.ack_key);
+    $("#fix-prev").disabled = $("#fix-next").disabled = !list.length || (list.length === 1 && at === 0);
+  }
+  $("#fix-next").addEventListener("click", () => stepFix(1));
+  $("#fix-prev").addEventListener("click", () => stepFix(-1));
+  $("#fix-close").addEventListener("click", () => { state.fix = null; refreshFix(); });
+  $("#fix-ack").addEventListener("click", async (e) => {
+    const f = (state.revision?.findings || []).find((x) => state.fix && findingKey(x) === state.fix.key);
+    if (!f?.ack_key) return;
+    e.currentTarget.disabled = true;
+    try {
+      await postJson(`/projects/${pid}/findings/acks`, { keys: [f.ack_key] });
+      await loadRevision();
+      stepFix(1);
+    } catch (err) { toast(err.message, "error"); }
+    finally { e.currentTarget.disabled = false; }
+  });
+
+  // Open checks per bar, for the dots on the sheet: worst severity and the first check.
+  function issuesByBar() {
+    const rank = { error: 0, warning: 1, review: 2 };
+    const out = new Map();
+    (state.revision?.findings || []).forEach((f, i) => {
+      if (f.human_reviewed) return;
+      const bars = new Set((f.affected || []).map((ref) => state.events.get(ref)?.measure.measure_id || (state.measures.has(ref) ? ref : null)).filter(Boolean));
+      for (const id of bars) {
+        const had = out.get(id);
+        if (!had || (rank[f.severity] ?? 3) < (rank[had.severity] ?? 3)) out.set(id, { severity: f.severity, index: i, count: (had?.count || 0) + 1 });
+        else had.count += 1;
+      }
+    });
+    return out;
+  }
+
+  function renderFindings() {
+    const findings = state.revision?.findings || [];
+    const counts = { error: 0, warning: 0, review: 0 };
+    findings.forEach((f) => { if (counts[f.severity] !== undefined) counts[f.severity]++; });
+    const open = findings.filter((f) => !f.human_reviewed).length;
+    $("#findings-count").textContent = open;
+    $("#tab-all").textContent = `All ${findings.length}`;
+    $("#tab-error").textContent = `Errors ${counts.error}`;
+    $("#tab-warning").textContent = `Warnings ${counts.warning}`;
+    $("#tab-review").textContent = `Review ${counts.review}`;
+    const container = $("#findings-container");
+    const shown = findings.map((f, i) => ({ f, i })).filter(({ f }) => state.filter === "all" || f.severity === state.filter);
+    if (!findings.length) { container.innerHTML = '<p class="text-[13px] text-muted text-center py-6">No problems were found.</p>'; return; }
+    if (!shown.length) { container.innerHTML = '<p class="text-[13px] text-muted text-center py-6">Nothing in this group.</p>'; return; }
+    // Open findings first, then resolved ones.
+    shown.sort((a, b) => Number(!!a.f.human_reviewed) - Number(!!b.f.human_reviewed));
+    container.innerHTML = shown.map(({ f, i }) => {
+      const sev = SEVERITY[f.severity] || SEVERITY.review;
+      const done = !!f.human_reviewed;
+      const target = findingTarget(f);
+      const where = target ? (state.events.has(target) ? barName(state.events.get(target).measure) : barName(state.measures.get(target))) : "";
+      return `<div class="finding-card rounded-xl border border-line p-3 transition-colors hover:border-[#cfd5d5] ${done ? "bg-[#fafbfb]" : "bg-white"}" ${target ? `data-target="${esc(target)}" tabindex="0" title="Show on the sheet"` : ""}>
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="badge ${done ? "" : sev.badge}"><span class="material-symbols-outlined">${done ? "check" : sev.icon}</span>${done ? "Resolved" : sev.label}</span>
+          ${where ? `<span class="text-[12px] font-medium text-muted flex items-center gap-0.5"><span class="material-symbols-outlined icon-xs">my_location</span>${esc(where)}</span>` : ""}
+        </div>
+        <p class="mt-2 text-[13.5px] ${done ? "text-muted line-through decoration-[#cfd5d5]" : ""}">${esc(f.message || f.code || "Finding")}</p>
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[11.5px] font-mono text-[#8a9493]" title="${done && f.reviewed_by ? `Resolved by ${esc(f.reviewed_by)}` : ""}">${esc(f.code || "")}</span>
+          <span class="flex items-center gap-1 ml-auto">
+            ${f.ack_key ? `<button class="btn btn-ghost btn-sm ack-btn" type="button" data-key="${esc(f.ack_key)}" data-reviewed="${done ? "1" : "0"}">${done ? "Undo" : '<span class="material-symbols-outlined icon-xs">done</span>Mark as checked'}</button>` : ""}
+            ${target && !done ? `<button class="btn btn-secondary btn-sm fix-btn" type="button" data-index="${i}"><span class="material-symbols-outlined icon-xs">edit</span>Fix</button>` : ""}
+          </span>
         </div>
       </div>`;
     }).join("");
   }
-  function renderVerifyStatus(rev) {
-    const findings = rev.findings || [];
-    const openErrors = findings.filter(f => f.severity === "error" && !f.human_reviewed).length;
-    const resolved = findings.filter(f => f.human_reviewed).length;
-    const hasErrors = openErrors > 0;
-    $("#verify-badge").textContent = hasErrors ? "REVIEW" : "PASS";
-    $("#verify-badge").className = hasErrors
-      ? "px-1.5 py-0.2 bg-error-container text-error font-label-sm text-label-sm text-[10px] rounded font-bold"
-      : "px-1.5 py-0.2 bg-secondary-container text-on-secondary-container font-label-sm text-label-sm text-[10px] rounded font-bold";
-    const resolvedNote = resolved ? ` ${resolved} finding${resolved === 1 ? "" : "s"} resolved by review.` : "";
-    $("#verify-msg").textContent = hasErrors
-      ? `Errors detected (${openErrors} open). Review flagged items before export.${resolvedNote}`
-      : `Syntactic checks passed.${resolvedNote} Does not guarantee musical or OMR source accuracy.`;
-  }
-  function populateCorrectionEvents(rev) {
-    const sel = $("#edit-event");
-    sel.replaceChildren();
-    const measures = rev.score?.measures || [];
-    for (const m of measures) {
-      for (const e of (m.events || [])) {
-        const opt = document.createElement("option");
-        const isRest = e.kind === "rest";
-        opt.value = e.event_id;
-        opt.textContent = `M${m.number ?? "?"} ${e.part_id} ${isRest ? "rest" : pitchName(e.pitch)}`;
-        opt.dataset.step = e.pitch?.step || "C";
-        opt.dataset.alter = e.pitch?.alter || 0;
-        opt.dataset.octave = e.pitch?.octave || 4;
-        opt.dataset.kind = e.kind;
-        opt.dataset.duration = e.duration;
-        opt.dataset.onset = e.onset;
-        opt.dataset.measure = e.measure_id;
-        opt.dataset.part = e.part_id;
-        opt.dataset.start = m.start_offset;
-        opt.dataset.ts = m.time_signature ? `${m.time_signature.numerator}/${m.time_signature.denominator}` : "";
-        sel.append(opt);
-      }
+
+  function renderVerifyStatus() {
+    const findings = state.revision?.findings || [];
+    const openErrors = findings.filter((f) => f.severity === "error" && !f.human_reviewed).length;
+    const openOther = findings.filter((f) => f.severity !== "error" && !f.human_reviewed).length;
+    const box = $("#verify-box");
+    let kind, icon, title, msg;
+    if (openErrors) {
+      kind = "notice-danger"; icon = "error"; title = `${openErrors} error${openErrors === 1 ? "" : "s"} to fix`;
+      msg = "Fix these before you export. Press Fix on one, or click a red dot on the sheet, to open it in the editor.";
+    } else if (openOther) {
+      kind = "notice-warning"; icon = "visibility"; title = `${openOther} item${openOther === 1 ? "" : "s"} to look over`;
+      msg = "Nothing is broken, but these are worth a look. Mark each one as checked once you're happy.";
+    } else {
+      kind = "notice-success"; icon = "check_circle"; title = "All checks passed";
+      msg = "The score is consistent. Listen through once to confirm the notes match the original.";
     }
-    const psel = $("#edit-part");
-    psel.replaceChildren();
-    for (const p of (rev.score?.parts || [])) {
-      const o = document.createElement("option");
-      o.value = p.part_id;
-      o.textContent = `${p.label || p.part_id}${p.voice_role && p.voice_role !== "unknown" ? ` (${p.voice_role})` : ""}`;
-      psel.append(o);
-    }
-    if (sel.options.length) sel.options[0].dispatchEvent(new Event("change"));
+    box.className = `notice ${kind}`;
+    $("#verify-icon").textContent = icon;
+    $("#verify-badge").textContent = title;
+    $("#verify-msg").textContent = msg;
   }
-  // Event: finding tabs
-  $$(".finding-tab").forEach(tab => tab.addEventListener("click", () => {
-    $$(".finding-tab").forEach(t => { t.classList.remove("bg-surface-container-lowest","text-on-surface","font-semibold","shadow-xs","active"); t.classList.add("text-outline"); });
-    tab.classList.add("bg-surface-container-lowest","text-on-surface","font-semibold","shadow-xs","active"); tab.classList.remove("text-outline");
-    const filter = tab.dataset.filter;
-    $$(".finding-card").forEach(c => { c.style.display = (filter === "all" || c.dataset.severity === filter) ? "flex" : "none"; });
-  }));
-  // Event: export dropdown
-  const exportBtn = $("#export-btn"), exportMenu = $("#export-menu");
-  exportBtn.addEventListener("click", (e) => { e.stopPropagation(); exportMenu.classList.toggle("hidden"); });
-  document.addEventListener("click", () => { if (!exportMenu.classList.contains("hidden")) exportMenu.classList.add("hidden"); });
-  $$(".export-fmt").forEach(btn => btn.addEventListener("click", async () => {
-    try { await downloadExport(projectId, btn.dataset.fmt, state.revision?.number); } catch (err) { alert(err.message); }
-  }));
-  // Event: acknowledge / undo a finding
+
+  $("#finding-filter").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-filter]");
+    if (!btn) return;
+    state.filter = btn.dataset.filter;
+    $$("#finding-filter button").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+    renderFindings();
+  });
+
   $("#findings-container").addEventListener("click", async (e) => {
-    const btn = e.target.closest(".ack-btn");
-    if (!btn || !btn.dataset.key) return;
-    try {
-      if (btn.dataset.reviewed === "1") {
-        await request(`/projects/${projectId}/findings/acks/${btn.dataset.key}`, { method: "DELETE" });
-      } else {
-        await request(`/projects/${projectId}/findings/acks`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keys: [btn.dataset.key] }) });
-      }
-      await loadRevision();
-    } catch (err) { alert(err.message); }
-  });
-  // Event: verify button
-  $("#verify-btn").addEventListener("click", () => { loadRevision(); });
-  // Event: change interpretation
-  $("#interp-btn").addEventListener("click", async () => {
-    const tonic = prompt("Tonic (e.g. C, F#, Bb):", state.revision?.tonic || "C");
-    if (!tonic) return;
-    const mode = prompt("Mode (major/minor):", state.revision?.mode || "major");
-    if (!mode) return;
-    const profile = prompt("Sol-fa profile:", state.revision?.profile_id || "curwen_la_minor_v1");
-    if (!profile) return;
-    const tsAnswer = prompt("Time signature (e.g. 6/8; blank keeps the current meter):", state.revision?.time_signature || "");
-    if (tsAnswer === null) return;
-    const body = { tonic, mode, solfa_profile: profile };
-    const meter = tsAnswer.trim();
-    if (meter) {
-      if (!/^([1-9]|1[0-2])\/(2|4|8|16)$/.test(meter)) { alert("Time signature must look like 6/8 or 4/4."); return; }
-      body.time_signature = meter;
-    }
-    try {
-      // /interpretation reuses the stored normalized score; it never re-runs OMR.
-      const queued = await request(`/projects/${projectId}/interpretation`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      window.location.href = `/processing.html?project=${projectId}&job=${queued.job_id}`;
-    } catch (err) { alert(err.message); }
-  });
-  // Event: event select change
-  $("#edit-event").addEventListener("change", (e) => {
-    const opt = e.currentTarget.selectedOptions[0];
-    if (!opt) return;
-    setEditMode();
-    $("#edit-step").value = opt.dataset.step;
-    $("#edit-alter").value = opt.dataset.alter;
-    $("#edit-octave").value = opt.dataset.octave;
-    $("#edit-kind").value = opt.dataset.kind === "rest" ? "rest" : "note";
-    $("#edit-duration").value = [...$("#edit-duration").options].some(o => o.value === opt.dataset.duration) ? opt.dataset.duration : "";
-    fillOnsets(opt.dataset.ts, fracSub(opt.dataset.onset, opt.dataset.start));
-    $("#edit-part").value = opt.dataset.part;
-    $("#correction-target").textContent = opt.textContent;
-    state.baseline = {
-      event_id: opt.value,
-      kind: opt.dataset.kind,
-      duration: opt.dataset.duration,
-      onset_rel: fracSub(opt.dataset.onset, opt.dataset.start),
-      step: opt.dataset.step,
-      alter: Number(opt.dataset.alter),
-      octave: Number(opt.dataset.octave),
-      part: opt.dataset.part,
-    };
-    state.addMeasure = null;
-    $$("#score-paper .ev-cell").forEach(c => c.classList.toggle("bg-amber-200", c.dataset.event === opt.value));
-  });
-  // Event: apply edits (edit mode) or add a note (add mode)
-  $("#commit-correction-btn").addEventListener("click", async () => {
-    if (state.mode === "add") {
-      const m = state.addMeasure;
-      if (!m) { alert("Click +note on a bar first."); return; }
-      const op = {
-        op: "add_note",
-        measure_id: m.measure_id,
-        part_id: $("#edit-part").value,
-        onset: $("#edit-onset").value || "0",
-        duration: $("#edit-duration").value || "1",
-        kind: $("#edit-kind").value,
-      };
-      if (op.kind === "note") {
-        op.step = $("#edit-step").value;
-        op.alter = Number($("#edit-alter").value);
-        op.octave = Number($("#edit-octave").value);
-      }
-      await sendEdits([op]);
+    const fix = e.target.closest(".fix-btn");
+    if (fix) { e.stopPropagation(); startFix(Number(fix.dataset.index)); return; }
+    const ack = e.target.closest(".ack-btn");
+    if (ack) {
+      e.stopPropagation();
+      ack.disabled = true;
+      try {
+        if (ack.dataset.reviewed === "1") await request(`/projects/${pid}/findings/acks/${encodeURIComponent(ack.dataset.key)}`, { method: "DELETE" });
+        else await postJson(`/projects/${pid}/findings/acks`, { keys: [ack.dataset.key] });
+        await loadRevision();
+      } catch (err) { toast(err.message, "error"); ack.disabled = false; }
       return;
     }
-    const b = state.baseline;
-    if (!b) { alert("Select a note on the score first."); return; }
-    const kind = $("#edit-kind").value;
-    const dur = $("#edit-duration").value;
-    const onset = $("#edit-onset").value;
-    const op = { op: "update_note", event_id: b.event_id };
-    if (kind !== b.kind) op.kind = kind;
-    if (dur && dur !== b.duration) op.duration = dur;
-    if (onset && onset !== b.onset_rel) op.onset = onset;
-    if (kind === "note") {
-      const step = $("#edit-step").value, alter = Number($("#edit-alter").value), octave = Number($("#edit-octave").value);
-      if (b.kind !== "note" || step !== b.step || alter !== b.alter || octave !== b.octave) {
-        op.step = step; op.alter = alter; op.octave = octave;
-      }
-    }
-    if (Object.keys(op).length === 2) { alert("No changes to apply."); return; }
-    await sendEdits([op]);
+    const card = e.target.closest(".finding-card[data-target]");
+    if (card) revealTarget(card.dataset.target);
   });
-  // Event: delete the selected note
-  $("#delete-event-btn").addEventListener("click", async () => {
-    const b = state.baseline;
-    if (!b) { alert("Select a note first."); return; }
-    if (!confirm("Delete this note from the score?")) return;
-    await sendEdits([{ op: "delete_note", event_id: b.event_id }]);
+  $("#findings-container").addEventListener("keydown", (e) => {
+    const card = e.target.closest(".finding-card[data-target]");
+    if (card && (e.key === "Enter" || e.key === " ") && e.target === card) { e.preventDefault(); revealTarget(card.dataset.target); }
   });
-  // Event: canvas clicks - syllables select for editing, measure buttons act
-  $("#score-paper").addEventListener("click", (e) => {
-    const cell = e.target.closest(".ev-cell");
-    if (cell) {
-      const sel = $("#edit-event");
-      sel.value = cell.dataset.event;
-      if (!sel.value) { alert("This event is not available for editing."); return; }
-      sel.dispatchEvent(new Event("change"));
-      $("#correction-drawer").scrollIntoView({ behavior: "smooth", block: "nearest" });
-      return;
-    }
-    const btn = e.target.closest(".meas-btn");
-    if (!btn || !state.revision) return;
-    const measure = (state.revision.score?.measures || []).find(m => m.measure_id === btn.dataset.measure);
-    if (!measure) return;
-    if (btn.dataset.act === "add-note") {
-      setAddMode(measure);
-    } else if (btn.dataset.act === "add-bar") {
-      sendEdits([{ op: "insert_measure", after_measure_id: measure.measure_id }]);
-    } else if (btn.dataset.act === "del-bar") {
-      if (!confirm(`Delete bar ${measure.number ?? "?"}? Its notes go with it.`)) return;
-      sendEdits([{ op: "delete_measure", measure_id: measure.measure_id }]);
-    }
-  });
-  // --- edit/add mode helpers -------------------------------------------------
-  function setEditMode() {
-    state.mode = "edit";
-    $("#part-box").classList.add("hidden");
-    $("#delete-event-btn").classList.remove("hidden");
-    $("#commit-correction-btn").textContent = "Apply changes";
+
+  function revealTarget(ref) {
+    if (state.events.has(ref)) { selectEvent(ref, { reveal: true, switchTab: false }); return; }
+    const bar = $(`#score-paper [data-measure-id="${CSS.escape(ref)}"]`);
+    if (!bar) return;
+    bar.scrollIntoView({ block: "center", behavior: "smooth" });
+    bar.classList.remove("is-flash"); void bar.offsetWidth; bar.classList.add("is-flash");
   }
+
+  // --- Side panel tabs -------------------------------------------------------------
+  function showTab(name) {
+    const checks = name === "checks";
+    $("#tab-checks").setAttribute("aria-selected", String(checks));
+    $("#tab-edit").setAttribute("aria-selected", String(!checks));
+    $("#panel-checks").classList.toggle("hidden", !checks);
+    $("#panel-edit").classList.toggle("hidden", checks);
+  }
+  $("#tab-checks").addEventListener("click", () => showTab("checks"));
+  $("#tab-edit").addEventListener("click", () => showTab("edit"));
+
+  // --- Editing -----------------------------------------------------------------------
+  function fillPartSelect(rev) {
+    $("#edit-part").innerHTML = (rev.score?.parts || []).map((p) => `<option value="${esc(p.part_id)}">${esc(partLabel(p))}</option>`).join("");
+  }
+
+  function setKind(kind) {
+    $$("#kind-seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === kind)));
+    $("#pitch-box").classList.toggle("opacity-40", kind === "rest");
+    $$("#pitch-box select").forEach((s) => { s.disabled = kind === "rest"; });
+  }
+  const currentKind = () => $('#kind-seg button[aria-pressed="true"]')?.dataset.kind || "note";
+  $("#kind-seg").addEventListener("click", (e) => { const b = e.target.closest("button[data-kind]"); if (b) setKind(b.dataset.kind); });
+
+  // Start positions in the bar, in quarter notes, shown as beat numbers.
   function fillOnsets(ts, preselect) {
     const sel = $("#edit-onset");
     sel.replaceChildren();
@@ -586,8 +826,10 @@
     const add = (val) => {
       if (seen.has(val)) return;
       seen.add(val);
+      const f = toFrac(val), q = f.n / f.d, whole = Math.floor(q), rest = q - whole;
+      const frac = Math.abs(rest - 0.5) < 1e-9 ? "½" : Math.abs(rest - 0.25) < 1e-9 ? "¼" : Math.abs(rest - 0.75) < 1e-9 ? "¾" : rest ? ` +${fracStr({ n: Math.round(rest * 48), d: 48 })}` : "";
       const o = document.createElement("option");
-      o.value = val; o.textContent = val;
+      o.value = val; o.textContent = `Beat ${whole + 1}${frac}`;
       sel.append(o);
     };
     const steps = Math.min(Math.round(barQuarters * 2), 48);
@@ -595,108 +837,426 @@
     if (preselect) add(preselect);
     sel.value = preselect && seen.has(preselect) ? preselect : "0";
   }
-  function setAddMode(measure) {
-    state.mode = "add";
-    state.addMeasure = measure;
-    state.baseline = null;
-    $("#part-box").classList.remove("hidden");
-    $("#delete-event-btn").classList.add("hidden");
-    $("#commit-correction-btn").textContent = `Add to bar ${measure.number ?? "?"}`;
-    $("#correction-target").textContent = `New note in bar ${measure.number ?? "?"}`;
-    const ts = measure.time_signature ? `${measure.time_signature.numerator}/${measure.time_signature.denominator}` : "";
-    fillOnsets(ts, "0");
-    const den = ts ? ts.split("/")[1] : "4";
-    const unit = den === "8" ? "1/2" : den === "16" ? "1/4" : "1";
-    $("#edit-duration").value = [...$("#edit-duration").options].some(o => o.value === unit) ? unit : "1";
-    $("#edit-kind").value = "note";
-    $("#edit-step").value = "C";
-    $("#edit-alter").value = "0";
-    $("#edit-octave").value = "4";
-    $("#edit-part").selectedIndex = 0;
-    $$("#score-paper .ev-cell").forEach(c => c.classList.remove("bg-amber-200"));
-    $("#correction-drawer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+  // Highlight what is selected: one note, or several.
+  const selectedIds = () => (state.multi.size ? [...state.multi] : state.selected ? [state.selected] : []);
+  function markSelected() {
+    const ids = new Set(selectedIds());
+    $$("#score-paper .ev[data-event]").forEach((c) => c.classList.toggle("is-selected", ids.has(c.dataset.event)));
   }
-  async function sendEdits(edits) {
-    try {
-      const created = await request(`/projects/${projectId}/edits`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ edits }) });
-      if (created.duplicate) {
-        alert("That change is already applied.");
-      } else {
-        alert(`Revision ${created.number} created from revision ${created.parent_revision}.`);
-      }
-      await loadRevision();
-      return created;
-    } catch (err) { alert(err.message); return null; }
+  function showForm(which) {
+    $("#edit-empty").classList.toggle("hidden", which !== "empty");
+    $("#edit-form").classList.toggle("hidden", which !== "single");
+    $("#multi-form").classList.toggle("hidden", which !== "multi");
   }
 
-  // Boot
-  loadRevision();
+  // Several notes at once (drag, Shift-click, Ctrl+A, or a check's Fix button).
+  function selectMany(ids, { switchTab = true, reveal = false } = {}) {
+    const found = [...new Set(ids)].filter((id) => state.events.has(id));
+    if (found.length === 0) { clearSelection(); return; }
+    if (found.length === 1) { selectEvent(found[0], { reveal, switchTab }); return; }
+    state.mode = "multi"; state.multi = new Set(found); state.selected = null; state.addMeasure = null; state.baseline = null;
+    const picked = found.map((id) => state.events.get(id));
+    const notes = picked.filter(({ event }) => event.kind === "note").length;
+    const rests = picked.length - notes;
+    $("#multi-title").textContent = [notes && `${notes} note${notes === 1 ? "" : "s"}`, rests && `${rests} rest${rests === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
+    const bars = [...new Set(picked.map(({ measure }) => state.barNo.get(measure.measure_id)))].sort((a, b) => a - b);
+    const parts = state.revision.score?.parts || [];
+    const voices = parts.filter((p) => picked.some(({ event }) => event.part_id === p.part_id)).map(partLabel);
+    const barText = bars.length === 1 ? `Bar ${bars[0]}` : `Bars ${bars[0]}–${bars[bars.length - 1]}`;
+    $("#multi-where").textContent = `${barText} · ${voices.join(", ")}`;
+    showForm("multi");
+    markSelected();
+    if (switchTab) showTab("edit");
+    if (reveal) {
+      const cell = $(`#score-paper .ev[data-event="${CSS.escape(found[0])}"]`);
+      if (cell) cell.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }
+  function toggleInSelection(id) {
+    const ids = new Set(selectedIds());
+    if (ids.has(id)) ids.delete(id); else ids.add(id);
+    if (ids.size) selectMany([...ids], { switchTab: true }); else clearSelection();
+  }
+  $("#multi-close").addEventListener("click", () => clearSelection());
 
-  // Event: solfa-to-staff key mode toggle
-  $$('input[name="st-key-mode"]').forEach(radio => radio.addEventListener("change", (e) => {
-    const manual = document.getElementById("st-manual-key");
-    if (manual) manual.style.display = e.target.value === "manual" ? "flex" : "none";
+  // One step along the scale of the bar's key (d -> r), keeping the octave count right.
+  const LETTERS = "CDEFGAB";
+  function keyAlter(fifths, step) {
+    if (fifths > 0 && "FCGDAEB".indexOf(step) < fifths) return 1;
+    if (fifths < 0 && "BEADGCF".indexOf(step) < -fifths) return -1;
+    return 0;
+  }
+  function stepped(pitch, dir, fifths) {
+    let index = LETTERS.indexOf(pitch.step) + dir, octave = pitch.octave;
+    if (index > 6) { index = 0; octave += 1; }
+    if (index < 0) { index = 6; octave -= 1; }
+    const step = LETTERS[index];
+    return { step, alter: keyAlter(fifths, step), octave };
+  }
+
+  $$(".multi-act").forEach((btn) => btn.addEventListener("click", async () => {
+    const picked = [...state.multi].map((id) => state.events.get(id)).filter(Boolean);
+    const notes = picked.filter(({ event }) => event.kind === "note" && event.pitch);
+    const act = btn.dataset.act;
+    let edits = [];
+    if (act === "step-up" || act === "step-down") {
+      const dir = act === "step-up" ? 1 : -1;
+      edits = notes.map(({ event, measure }) => ({ op: "update_note", event_id: event.event_id, ...stepped(event.pitch, dir, state.keyOf.get(measure.measure_id) || 0) }));
+    } else if (act === "oct-up" || act === "oct-down") {
+      const by = act === "oct-up" ? 1 : -1;
+      edits = notes.map(({ event }) => ({ op: "update_note", event_id: event.event_id, step: event.pitch.step, alter: event.pitch.alter || 0, octave: event.pitch.octave + by }));
+    } else if (act === "length") {
+      const dur = $("#multi-duration").value;
+      edits = picked.filter(({ event }) => event.duration !== dur).map(({ event }) => ({ op: "update_note", event_id: event.event_id, duration: dur }));
+    } else if (act === "rest") {
+      edits = notes.map(({ event }) => ({ op: "update_note", event_id: event.event_id, kind: "rest" }));
+    } else if (act === "delete") {
+      const ok = await confirmDialog({ title: `Delete ${picked.length} notes?`, message: "They are removed from their voices. A new version is saved, so you can still go back.", confirmLabel: "Delete", danger: true });
+      if (!ok) return;
+      edits = picked.map(({ event }) => ({ op: "delete_note", event_id: event.event_id }));
+    }
+    if (!edits.length) { toast(act === "length" ? "They already have that length" : "There are no notes to change in the selection"); return; }
+    const done = await sendEdits(edits, btn);
+    if (done && act === "delete") clearSelection();
   }));
 
-  // Event: convert to staff button
-  $("#convert-to-staff-btn").addEventListener("click", async () => {
-    const textarea = $("#solfa-input");
-    const text = textarea?.value?.trim();
-    if (!text) { alert("Enter sol-fa text first."); return; }
-
-    const keyMode = document.querySelector('input[name="st-key-mode"]:checked')?.value || "auto";
-    let tonic = null, mode = null;
-    if (keyMode === "manual") {
-      tonic = $("#st-tonic")?.value || null;
-      mode = $("#st-mode")?.value || null;
+  function selectEvent(eventId, { reveal = true, switchTab = true } = {}) {
+    const found = state.events.get(eventId);
+    if (!found) return;
+    const { event: e, measure: m } = found;
+    state.mode = "edit"; state.selected = eventId; state.addMeasure = null; state.multi = new Set();
+    const part = (state.revision.score?.parts || []).find((p) => p.part_id === e.part_id);
+    showForm("single");
+    $("#part-box").classList.add("hidden");
+    $("#delete-event-btn").classList.remove("hidden");
+    $("#edit-mode-label").textContent = "Selected note";
+    $("#commit-correction-btn").textContent = "Save change";
+    $("#correction-target").textContent = `${barName(m)} · ${part ? partLabel(part) : e.part_id} · ${e.kind === "rest" ? "rest" : pitchName(e.pitch)}`;
+    $("#edit-step").value = e.pitch?.step || "C";
+    $("#edit-alter").value = String(e.pitch?.alter || 0);
+    $("#edit-octave").value = String(e.pitch?.octave || 4);
+    setKind(e.kind === "rest" ? "rest" : "note");
+    $("#edit-duration").value = [...$("#edit-duration").options].some((o) => o.value === e.duration) ? e.duration : "";
+    const onsetRel = fracSub(e.onset, m.start_offset);
+    fillOnsets(tsText(m.time_signature), onsetRel);
+    state.baseline = { event_id: eventId, kind: e.kind, duration: e.duration, onset_rel: onsetRel, step: e.pitch?.step || "C", alter: Number(e.pitch?.alter || 0), octave: Number(e.pitch?.octave || 4) };
+    markSelected();
+    if (switchTab) showTab("edit");
+    if (reveal) {
+      const cell = $(`#score-paper .ev[data-event="${CSS.escape(eventId)}"]`);
+      if (cell) cell.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      if (switchTab && window.innerWidth < 1024) $("#side-panel").scrollIntoView({ behavior: "smooth", block: "start" });
     }
-    const profile = $("#st-profile")?.value || "curwen_la_minor_v1";
+  }
 
+  function startAdd(measure) {
+    state.mode = "add"; state.addMeasure = measure; state.selected = null; state.baseline = null; state.multi = new Set();
+    showForm("single");
+    $("#part-box").classList.remove("hidden");
+    $("#delete-event-btn").classList.add("hidden");
+    $("#edit-mode-label").textContent = "New note";
+    $("#correction-target").textContent = barName(measure);
+    $("#commit-correction-btn").textContent = `Add to ${barName(measure).toLowerCase()}`;
+    const ts = tsText(measure.time_signature);
+    fillOnsets(ts, "0");
+    const den = ts ? ts.split("/")[1] : "4";
+    $("#edit-duration").value = den === "8" ? "1/2" : den === "16" ? "1/4" : "1";
+    setKind("note");
+    $("#edit-step").value = "C"; $("#edit-alter").value = "0"; $("#edit-octave").value = "4";
+    $("#edit-part").selectedIndex = 0;
+    markSelected();
+    showTab("edit");
+    if (window.innerWidth < 1024) $("#side-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function clearSelection() {
+    state.mode = "idle"; state.selected = null; state.addMeasure = null; state.baseline = null; state.multi = new Set();
+    showForm("empty");
+    markSelected();
+  }
+  $("#edit-close").addEventListener("click", clearSelection);
+
+  async function sendEdits(edits, button) {
+    if (button) button.disabled = true;
     try {
-      const result = await request(`/projects/${projectId}/solfa-to-staff`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, tonic, mode, profile, source_name: "review-solfa" }),
-      });
+      const created = await postJson(`/projects/${pid}/edits`, { edits });
+      toast(created.duplicate ? "That change is already saved" : `Saved as version ${created.number}`, "success");
+      await loadRevision();
+      return created;
+    } catch (err) { toast(err.message, "error"); return null; }
+    finally { if (button) button.disabled = false; }
+  }
 
-      const resultDiv = $("#st-result");
-      if (resultDiv) resultDiv.classList.remove("hidden");
-      const keyDisplay = $("#st-key-display");
-      if (keyDisplay) keyDisplay.textContent = `Key: ${result.tonic} ${result.mode}`;
-
-      // MusicXML download
-      const mxlLink = $("#st-download-musicxml");
-      if (result.musicxml && mxlLink) {
-        const blob = new Blob([Uint8Array.from(atob(result.musicxml), c => c.charCodeAt(0))], { type: "application/vnd.recordare.musicxml+xml" });
-        const url = URL.createObjectURL(blob);
-        mxlLink.href = url;
-        mxlLink.download = `${result.source_name || "solfa-staff"}.musicxml`;
-      }
-
-      // Staff PDF download
-      const pdfLink = $("#st-download-pdf");
-      if (result.staff_pdf && pdfLink) {
-        const blob = new Blob([Uint8Array.from(atob(result.staff_pdf), c => c.charCodeAt(0))], { type: "application/pdf" });
-        const url = URL.createObjectURL(blob);
-        pdfLink.href = url;
-        pdfLink.download = `${result.source_name || "solfa-staff"}.pdf`;
-      }
-
-      const playButton = $("#st-play");
-      if (playButton) playButton.onclick = () => result.score && playScore(result.score, null);
-
-      // Findings
-      const findingsDiv = $("#st-findings");
-      if (findingsDiv) {
-        const findings = result.findings || [];
-        if (findings.length) {
-          findingsDiv.innerHTML = findings.map(f => `<div class="mb-1"><span class="font-solfa-cell text-[10px]">${f.code}</span> ${f.message}</div>`).join("");
-        } else {
-          findingsDiv.textContent = "No review findings.";
-        }
-      }
-    } catch (err) { alert(err.message); }
+  $("#commit-correction-btn").addEventListener("click", async (e) => {
+    const kind = currentKind();
+    if (state.mode === "add") {
+      const m = state.addMeasure;
+      if (!m) return;
+      const op = { op: "add_note", measure_id: m.measure_id, part_id: $("#edit-part").value, onset: $("#edit-onset").value || "0", duration: $("#edit-duration").value || "1", kind };
+      if (kind === "note") { op.step = $("#edit-step").value; op.alter = Number($("#edit-alter").value); op.octave = Number($("#edit-octave").value); }
+      const done = await sendEdits([op], e.currentTarget);
+      if (done) clearSelection();
+      return;
+    }
+    const b = state.baseline;
+    if (!b) return;
+    const op = { op: "update_note", event_id: b.event_id };
+    const dur = $("#edit-duration").value, onset = $("#edit-onset").value;
+    if (kind !== b.kind) op.kind = kind;
+    if (dur && dur !== b.duration) op.duration = dur;
+    if (onset && onset !== b.onset_rel) op.onset = onset;
+    if (kind === "note") {
+      const step = $("#edit-step").value, alter = Number($("#edit-alter").value), octave = Number($("#edit-octave").value);
+      if (b.kind !== "note" || step !== b.step || alter !== b.alter || octave !== b.octave) { op.step = step; op.alter = alter; op.octave = octave; }
+    }
+    if (Object.keys(op).length === 2) { toast("Nothing has changed"); return; }
+    await sendEdits([op], e.currentTarget);
   });
+
+  $("#delete-event-btn").addEventListener("click", async (e) => {
+    const b = state.baseline;
+    if (!b) return;
+    const ok = await confirmDialog({ title: "Delete this note?", message: "The note is removed from this voice. A new version is saved, so you can still go back.", confirmLabel: "Delete note", danger: true });
+    if (!ok) return;
+    const done = await sendEdits([{ op: "delete_note", event_id: b.event_id }], e.currentTarget);
+    if (done) clearSelection();
+  });
+
+  // Sheet clicks: notes select; bar tools act.
+  $("#score-paper").addEventListener("click", async (e) => {
+    if (dragJustEnded) return;
+    const dot = e.target.closest(".issue-dot");
+    if (dot) { startFix(Number(dot.dataset.fix)); return; }
+    const pick = e.target.closest(".voice-pick");
+    if (pick) {
+      const ids = voiceEvents(pick.dataset.part, pick.dataset.measures.split(","));
+      selectMany(e.shiftKey || e.ctrlKey || e.metaKey ? [...selectedIds(), ...ids] : ids);
+      return;
+    }
+    const cell = e.target.closest(".ev");
+    if (cell) {
+      if (e.shiftKey || e.ctrlKey || e.metaKey) toggleInSelection(cell.dataset.event);
+      else selectEvent(cell.dataset.event, { reveal: false });
+      return;
+    }
+    const btn = e.target.closest(".bar-tool");
+    if (!btn) return;
+    const measure = state.measures.get(btn.dataset.measure);
+    if (!measure) return;
+    if (btn.dataset.act === "add-note") startAdd(measure);
+    else if (btn.dataset.act === "add-bar") sendEdits([{ op: "insert_measure", after_measure_id: measure.measure_id }], btn);
+    else if (btn.dataset.act === "del-bar") {
+      const ok = await confirmDialog({ title: `Delete ${barName(measure).toLowerCase()}?`, message: "Every note in this bar, in all voices, is removed. A new version is saved.", confirmLabel: "Delete bar", danger: true });
+      if (ok) sendEdits([{ op: "delete_measure", measure_id: measure.measure_id }], btn);
+    }
+  });
+  // Every note and rest of one voice in the given bars.
+  function voiceEvents(partId, measureIds) {
+    return measureIds.flatMap((id) => (state.measures.get(id)?.events || [])
+      .filter((e) => e.part_id === partId).map((e) => e.event_id));
+  }
+  // Double-click a voice inside a bar: that voice's notes in that bar.
+  $("#score-paper").addEventListener("dblclick", (e) => {
+    const row = e.target.closest("[data-part]");
+    const bar = e.target.closest(".bar[data-measure-id]");
+    if (!row || !bar || row.classList.contains("voice-pick")) return;
+    e.preventDefault();
+    const ids = voiceEvents(row.dataset.part, [bar.dataset.measureId]);
+    selectMany(e.shiftKey || e.ctrlKey || e.metaKey ? [...selectedIds(), ...ids] : ids);
+  });
+
+  // Drag a box over the sheet to pick every note it touches (mouse and pen;
+  // on touch screens a drag scrolls). Hold Shift or Ctrl to add to the selection.
+  let drag = null;
+  let dragJustEnded = false;
+  $("#score-paper").addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.pointerType === "touch") return;
+    if (e.target.closest("button, a, input, select, textarea")) return;
+    drag = { x: e.clientX, y: e.clientY, add: e.shiftKey || e.ctrlKey || e.metaKey, base: selectedIds(), box: null, cells: null, hits: new Set() };
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    if (!drag.box) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+      drag.box = document.createElement("div");
+      drag.box.className = "drag-box";
+      document.body.append(drag.box);
+      document.body.classList.add("is-dragging");
+      drag.cells = $$("#score-paper .ev[data-event]").map((el) => ({ el, id: el.dataset.event, r: el.getBoundingClientRect() }));
+    }
+    e.preventDefault();
+    const left = Math.min(drag.x, e.clientX), right = Math.max(drag.x, e.clientX);
+    const top = Math.min(drag.y, e.clientY), bottom = Math.max(drag.y, e.clientY);
+    Object.assign(drag.box.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
+    drag.hits = new Set(drag.add ? drag.base : []);
+    for (const { id, r } of drag.cells) {
+      if (r.right >= left && r.left <= right && r.bottom >= top && r.top <= bottom) drag.hits.add(id);
+    }
+    for (const { el, id } of drag.cells) el.classList.toggle("is-selected", drag.hits.has(id));
+  });
+  window.addEventListener("pointerup", () => {
+    if (!drag) return;
+    const done = drag;
+    drag = null;
+    if (!done.box) return;
+    done.box.remove();
+    document.body.classList.remove("is-dragging");
+    dragJustEnded = true;
+    setTimeout(() => { dragJustEnded = false; }, 0);
+    if (done.hits.size) selectMany([...done.hits]); else if (!done.add) clearSelection();
+  });
+
+  $("#score-paper").addEventListener("keydown", (e) => {
+    const cell = e.target.closest(".ev");
+    if (cell && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); selectEvent(cell.dataset.event, { reveal: false }); }
+  });
+
+  // --- Playback ------------------------------------------------------------------------
+  function renderPlayParts(rev) {
+    const select = $("#play-parts");
+    const keep = select.value;
+    select.innerHTML = '<option value="">All voices</option>' + (rev.score?.parts || []).map((p) => `<option value="${esc(p.part_id)}">${esc(partLabel(p))} only</option>`).join("");
+    if ([...select.options].some((o) => o.value === keep)) select.value = keep;
+  }
+  function clearPlaying() { $$("#score-paper .bar.is-playing").forEach((el) => el.classList.remove("is-playing")); }
+  function setPlaying(on) {
+    $("#play-icon").textContent = on ? "stop" : "play_arrow";
+    $("#play-label").textContent = on ? "Stop" : "Play";
+    if (!on) clearPlaying();
+  }
+  function playScore(score, parts) {
+    if (window.ScorePlayer.isPlaying()) { window.ScorePlayer.stop(); return; }
+    const bpm = Math.min(240, Math.max(30, Number($("#play-bpm").value) || 90));
+    const started = window.ScorePlayer.play(score, {
+      bpm, parts,
+      onMeasure(index) {
+        const id = score.measures[index]?.measure_id;
+        clearPlaying();
+        const bar = id && $(`#score-paper [data-measure-id="${CSS.escape(id)}"]`);
+        if (bar) { bar.classList.add("is-playing"); bar.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+      },
+      onEnd() { setPlaying(false); },
+    });
+    if (started) setPlaying(true); else toast("There are no notes to play");
+  }
+  $("#play-btn").addEventListener("click", () => {
+    if (!state.revision?.score) return;
+    const part = $("#play-parts").value;
+    playScore(state.revision.score, part ? [part] : null);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest("input, select, textarea, button, [role=button], dialog")) return;
+    if (e.code === "Space") { e.preventDefault(); $("#play-btn").click(); }
+    if (e.key === "Escape") clearSelection();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && state.revision) {
+      e.preventDefault();
+      selectMany([...state.events.values()].filter(({ event }) => event.kind === "note").map(({ event }) => event.event_id));
+    }
+  });
+
+  // --- Export, checks, interpretation ------------------------------------------------------
+  bindMenu($("#export-btn"), $("#export-menu"));
+  bindMenu($("#more-btn"), $("#more-menu"));
+  $$(".export-fmt").forEach((btn) => btn.addEventListener("click", async () => {
+    toast("Preparing your download…");
+    try { await downloadExport(projectId, btn.dataset.fmt, state.revision?.number, state.revision?.project_name); }
+    catch (err) { toast(err.message, "error"); }
+  }));
+
+  $("#verify-btn").addEventListener("click", async () => {
+    try {
+      const result = await postJson(`/projects/${pid}/verify`, {});
+      await loadRevision();
+      toast(result.verified ? "Checks passed" : "Checks finished. See the list for details.", "success");
+    } catch (err) { toast(err.message, "error"); }
+  });
+
+  $("#reread-btn").addEventListener("click", async () => {
+    const rev = state.revision;
+    if (!rev) return;
+    const ok = window.confirm("Read the original file again with the latest reader? The result is saved as a new version. Your edits stay in the earlier versions.");
+    if (!ok) return;
+    try {
+      let fileId = rev.upload_id;
+      if (!fileId) {
+        const uploads = await request(`/projects/${pid}/uploads`);
+        fileId = uploads.items?.[0]?.id;
+      }
+      if (!fileId) { toast("The original file for this score is no longer stored.", "error"); return; }
+      const body = { file_id: fileId, source_notation: "auto", rerun: true, solfa_profile: rev.profile_id || "curwen_la_minor_v1" };
+      if (rev.time_signature) body.time_signature = rev.time_signature;
+      const queued = await postJson(`/projects/${pid}/process`, body);
+      window.location.href = `/processing.html?project=${pid}&job=${encodeURIComponent(queued.job_id)}`;
+    } catch (err) { toast(err.message, "error"); }
+  });
+
+  const interpDialog = $("#interp-dialog");
+  closeOnBackdrop(interpDialog);
+  $("#ip-profiles").innerHTML = Object.entries(PROFILES).map(([id, p]) => `<label class="choice"><input type="radio" name="ip-profile" value="${id}"/><span><span class="block font-medium">${esc(p.name)}</span><span class="block text-[13px] text-muted">${esc(p.detail)}</span></span></label>`).join("");
+  $("#interp-btn").addEventListener("click", () => {
+    const rev = state.revision;
+    if (!rev) return;
+    $("#ip-tonic").value = [...$("#ip-tonic").options].some((o) => o.value === rev.tonic) ? rev.tonic : "C";
+    $("#ip-mode").value = rev.mode === "minor" ? "minor" : "major";
+    $("#ip-ts").value = "";
+    const radio = $(`input[name="ip-profile"][value="${CSS.escape(rev.profile_id || "")}"]`) || $('input[name="ip-profile"]');
+    radio.checked = true;
+    interpDialog.showModal();
+  });
+  interpDialog.addEventListener("close", async () => {
+    if (interpDialog.returnValue !== "ok") return;
+    const body = { tonic: $("#ip-tonic").value, mode: $("#ip-mode").value, solfa_profile: $('input[name="ip-profile"]:checked')?.value || "curwen_la_minor_v1" };
+    if ($("#ip-ts").value) body.time_signature = $("#ip-ts").value;
+    try {
+      // /interpretation reuses the stored score; it never reads the file again.
+      const queued = await postJson(`/projects/${pid}/interpretation`, body);
+      window.location.href = `/processing.html?project=${pid}&job=${encodeURIComponent(queued.job_id)}`;
+    } catch (err) { toast(err.message, "error"); }
+  });
+
+  // --- Typed sol-fa to staff --------------------------------------------------------------------
+  const typedDialog = $("#typed-dialog");
+  closeOnBackdrop(typedDialog);
+  $$("#typed-dialog [data-close]").forEach((b) => b.addEventListener("click", () => typedDialog.close()));
+  $("#st-profile").innerHTML = Object.entries(PROFILES).map(([id, p]) => `<option value="${id}">${esc(p.name)}</option>`).join("");
+  $("#typed-btn").addEventListener("click", () => {
+    $("#st-profile").value = state.revision?.profile_id in PROFILES ? state.revision.profile_id : prefs.profile;
+    typedDialog.showModal();
+  });
+  let blobUrls = [];
+  $("#convert-to-staff-btn").addEventListener("click", async (e) => {
+    const text = $("#solfa-input").value.trim();
+    const errorBox = $("#st-error");
+    errorBox.classList.add("hidden");
+    if (!text) { errorBox.querySelector("span:last-child").textContent = "Type some sol-fa first."; errorBox.classList.remove("hidden"); return; }
+    const tonic = $("#st-tonic").value || null;
+    const button = e.currentTarget;
+    button.disabled = true;
+    try {
+      const result = await postJson(`/projects/${pid}/solfa-to-staff`, { text, tonic, mode: tonic ? $("#st-mode").value : null, profile: $("#st-profile").value, source_name: "typed-solfa" });
+      blobUrls.forEach((u) => URL.revokeObjectURL(u)); blobUrls = [];
+      const link = (el, b64, type, name) => {
+        if (!b64) { el.classList.add("hidden"); return; }
+        const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type }));
+        blobUrls.push(url);
+        el.href = url; el.download = name; el.classList.remove("hidden");
+      };
+      link($("#st-download-pdf"), result.staff_pdf, "application/pdf", "typed-solfa.pdf");
+      link($("#st-download-musicxml"), result.musicxml, "application/vnd.recordare.musicxml+xml", "typed-solfa.musicxml");
+      $("#st-play").onclick = () => result.score && playScore(result.score, null);
+      $("#st-key-display").textContent = `Key ${result.tonic} ${result.mode}`;
+      const findings = result.findings || [];
+      $("#st-findings").innerHTML = findings.length
+        ? findings.map((f) => `<div class="flex gap-2"><span class="material-symbols-outlined icon-xs mt-0.5">info</span><span>${esc(f.message)}</span></div>`).join("")
+        : "<div>No problems found.</div>";
+      $("#st-result").classList.remove("hidden");
+    } catch (err) {
+      errorBox.querySelector("span:last-child").textContent = err.message; errorBox.classList.remove("hidden");
+    } finally { button.disabled = false; }
+  });
+
+  loadRevision();
 })();
 </script>
 </body>

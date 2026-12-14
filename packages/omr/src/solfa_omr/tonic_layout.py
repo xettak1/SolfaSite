@@ -32,6 +32,8 @@ from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import (
     KeyContext,
     KeySignature,
+    LyricVerse,
+    Marking,
     Measure,
     MusicEvent,
     NormalizedScore,
@@ -62,14 +64,15 @@ SYMBOLS: dict[str, tuple[int, int]] = {
     "di": (0, 1), "ri": (1, 1), "fi": (3, 1), "si": (4, 1), "li": (5, 1),
     "me": (2, -1), "te": (6, -1),
 }
-_MARK_GLYPHS = {"1": 1, "2": 2, "3": 3, "l": 1, "I": 1, "i": 1}
+_MARK_GLYPHS = {"1": 1, "2": 2, "3": 3, "l": 1, "I": 1, "i": 1, "ı": 1}
 _UNICODE_MARKS = {"¹": 1, "²": 2, "³": 3, "₁": -1, "₂": -2, "₃": -3}
-_PULSE_SEPARATORS = {":", "|", ";"}
+# "/" splits a compound bar (6/8: "s :s :s /d :- :-") and is a pulse boundary too.
+_PULSE_SEPARATORS = {":", "|", ";", "/"}
 _SUB_SEPARATORS = {".", ","}
 _HOLDS = {"-", "–", "—"}
 # Glyphs that do not sit on the baseline (descenders, marks, and italic f,
 # which hangs below it in lyrics) never define a line's baseline.
-_NO_BASELINE = set("fgjpqy,|_-–—'’`.:;Il1¹²³₁₂₃")
+_NO_BASELINE = set("fgjpqyŋƒɣ,|_-–—'’`.:;/Ilı1¹²³₁₂₃")
 # A run of sol-fa symbols, each optionally followed by an octave-mark glyph.
 _NOTATION_WORD = re.compile(
     "(?:(?:" + "|".join(sorted(SYMBOLS, key=len, reverse=True)) + ")[1-3lI]?)+"
@@ -135,6 +138,16 @@ class Item:
     chromatic: int = 0
     rank: int = 0
     symbol: str = ""
+    x: float = 0.0  # where the symbol is printed, for lining up the words
+
+
+@dataclass
+class Syllable:
+    """One sung syllable from a words line, with where it is printed."""
+
+    text: str
+    x: float
+    syllabic: Literal["single", "begin", "middle", "end"] = "single"
 
 
 @dataclass
@@ -154,6 +167,13 @@ class TonicLayout:
     denominator: int | None
     voice_bars: dict[str, list[ReadBar]]
     findings: list[VerificationFinding]
+    # Per bar (aligned with the soprano bars), per printed line top to bottom:
+    # the words lines between alto and tenor (verse 1, 2, ...), and the lines
+    # some sheets print under the bass for the lower voices.
+    words: list[list[list[Syllable]]] = field(default_factory=list)
+    lower_words: list[list[list[Syllable]]] = field(default_factory=list)
+    # Per bar: markings printed above the soprano line, as (x, kind, value, text).
+    marks: list[list[tuple[float, str, str, str]]] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- page geometry
@@ -367,10 +387,10 @@ def _pulse_items(tokens: list[Token], start: Fraction, length: Fraction) -> tupl
         end = placed[number + 1][0] if number + 1 < len(placed) else Fraction(1)
         begin_q, end_q = start + pos * length, start + end * length
         if token.kind == "hold":
-            items.append(Item(begin_q, end_q, "hold"))
+            items.append(Item(begin_q, end_q, "hold", x=token.x))
         else:
             degree, chromatic = SYMBOLS[token.text]
-            items.append(Item(begin_q, end_q, "note", degree, chromatic, token.rank, token.text))
+            items.append(Item(begin_q, end_q, "note", degree, chromatic, token.rank, token.text, token.x))
     return items, problems
 
 
@@ -409,6 +429,20 @@ def read_bar(tokens: list[Token], expected: int | None, pulse_length: Fraction) 
 # --------------------------------------------------------------------------- header
 
 
+def _stacked_time(glyphs: list[Glyph], above: float) -> tuple[int, int] | None:
+    """A time signature printed as two stacked numbers above the music (6 over 8),
+    which no text line holds because digits alone never make a line."""
+    digits = sorted((g for g in glyphs if g.text.isdigit() and g.bottom > above + 2), key=lambda g: -g.bottom)
+    for upper in digits:
+        for lower in digits:
+            gap = upper.bottom - lower.bottom
+            if lower is not upper and abs(lower.x0 - upper.x0) < 6 and 4 < gap < 24:
+                top, bottom = int(upper.text), int(lower.text)
+                if top > 0 and bottom in (1, 2, 4, 8, 16, 32):
+                    return top, bottom
+    return None
+
+
 def _header_key_and_time(lines: list[TextLine]) -> tuple[TonicPitch | None, bool, int | None, int | None]:
     doh: TonicPitch | None = None
     minor = False
@@ -445,6 +479,12 @@ class _System:
     barlines: list[Rule]
     dividers: list[Rule]
     labels: list[TextLine]
+    words: list[TextLine] = field(default_factory=list)  # between alto and tenor, top first
+    lower_words: list[TextLine] = field(default_factory=list)  # under the bass, inside the table
+
+
+def _has_words(line: TextLine) -> bool:
+    return sum(1 for glyph in line.glyphs if glyph.text.isalpha()) >= 2
 
 
 def _systems(lines: list[TextLine], rules: list[Rule]) -> list[_System]:
@@ -473,8 +513,162 @@ def _systems(lines: list[TextLine], rules: list[Rule]) -> list[_System]:
             if other not in voice_lines and first + 4 <= other.baseline <= first + 36
         ]
         dividers = [rule for rule in rules if rule.dashed and rule.bottom <= top and rule.top >= bottom]
-        systems.append(_System(members, solid, dividers, labels))
+        system = _System(members, solid, dividers, labels)
+        if len(members) == 4:
+            ordered = sorted(members, key=lambda member: -member.baseline)
+            alto, tenor, bass = ordered[1].baseline, ordered[2].baseline, ordered[3].baseline
+            others = [other for other in lines if other not in voice_lines and _has_words(other)]
+            system.words = sorted((o for o in others if tenor < o.baseline < alto), key=lambda o: -o.baseline)
+            system.lower_words = sorted(
+                (o for o in others if bottom - 2 <= o.baseline < bass), key=lambda o: -o.baseline
+            )
+        systems.append(system)
     return systems
+
+
+_HYPHENS = {"-", "–", "—", "‐", "‑"}
+
+
+def _syllables(line: TextLine) -> list[Syllable]:
+    """A words line -> syllables. Syllables of one word are joined by a hyphen
+    (``po-wer``, ``de – vil``) or, on sheets that use no hyphens, only set
+    apart by a gap with no space in the text (``Mi da``)."""
+    pieces: list[tuple[str, float, bool]] = []  # text, x, joined to the previous piece
+    text = ""
+    x = 0.0
+    joined = False
+    hyphen = False
+    previous: Glyph | None = None
+    for glyph in line.glyphs:
+        gap = glyph.x0 - previous.x1 if previous is not None else 99.0
+        if glyph.text in _HYPHENS:
+            if text:
+                pieces.append((text, x, joined))
+                text = ""
+            hyphen = bool(pieces)
+            previous = glyph
+            continue
+        if text and (glyph.space_before or gap > 3.0):
+            pieces.append((text, x, joined))
+            text = ""
+            hyphen = hyphen or not glyph.space_before
+        if not text:
+            text, x = glyph.text, glyph.x0
+            joined = hyphen and bool(pieces)
+            hyphen = False
+        else:
+            text += glyph.text
+        previous = glyph
+    if text:
+        pieces.append((text, x, joined))
+    syllables: list[Syllable] = []
+    for index, (piece, where, joined_before) in enumerate(pieces):
+        word = piece.strip(":;|_")
+        if not any(ch.isalpha() for ch in word):
+            continue
+        joined_after = index + 1 < len(pieces) and pieces[index + 1][2]
+        syllabic: Literal["single", "begin", "middle", "end"] = (
+            "middle" if joined_before and joined_after
+            else "begin" if joined_after
+            else "end" if joined_before
+            else "single"
+        )
+        syllables.append(Syllable(word, where, syllabic))
+    return syllables
+
+
+_MARK_PATTERNS: list[tuple[re.Pattern[str], str, str | None]] = [
+    # "(1) DC": the first time through, go back to the start (a repeat to the beginning).
+    (re.compile(r"\(\s*1\s*\)\s*D\.?\s?C\.?", re.I), "repeat", "start"),
+    (re.compile(r"\(?\s*go\s*to\s*#\s*\)?", re.I), "jump", "dalsegno"),
+    (re.compile(r"\(?\s*go\s*to\s*(?:the\s*)?(?:beginning|start|top)\s*\)?", re.I), "jump", "dacapo"),
+    (re.compile(r"(?<![\w#])#(?![\w#])"), "segno", "segno"),
+    # Small letters need their full stops: "deeds." and "and come" are words.
+    (re.compile(r"(?<![A-Za-z])(?:D\.?\s?C|d\.\s?c)(?![A-Za-z])\.?(?:\s*(?i:al\s*(?:Fine|Coda)))?"),
+     "jump", "dacapo"),
+    (re.compile(r"(?<![A-Za-z])(?:D\.?\s?S|d\.\s?s)(?![A-Za-z])\.?(?:\s*(?i:al\s*(?:Fine|Coda)))?"),
+     "jump", "dalsegno"),
+    (re.compile(r"\bTo\s*Coda\b", re.I), "jump", "tocoda"),
+    (re.compile(r"\bFine\b", re.I), "jump", "fine"),
+    (re.compile(r"\bCoda\b", re.I), "coda", "coda"),
+    (re.compile(r"\bSegno\b", re.I), "segno", "segno"),
+    (
+        re.compile(
+            r"\b(?:cresc(?:endo)?|cres|decresc(?:endo)?|dim(?:in)?(?:uendo)?|rit(?:ard)?|rall|accel|a\s*tempo)\b\.?",
+            re.I,
+        ),
+        "words",
+        None,
+    ),
+    (re.compile(r"(?<![A-Za-z])(?:ppp|pp|p|mp|mf|f|ff|fff|sfz|sf)(?![A-Za-z])"), "dynamic", None),
+]
+
+
+_WORDS_LINE_KINDS = {"jump", "repeat"}  # instructions sometimes printed in the words line
+
+
+def _marks_in(
+    labels: list[TextLine], left: float, right: float, kinds: set[str] | None = None
+) -> list[tuple[float, str, str, str]]:
+    """Markings printed above the soprano in one bar: dynamics, cresc./dim./rit.,
+    D.C./D.S./Fine/Coda, the segno "#". Returns (x, kind, value, printed text);
+    ``kinds`` keeps only some kinds (a words line can hold "(go to #)")."""
+    return [(x0, kind, value, text) for x0, _x1, kind, value, text in _marks_spans(labels, left, right, kinds)]
+
+
+def _marks_spans(
+    labels: list[TextLine], left: float, right: float, kinds: set[str] | None = None
+) -> list[tuple[float, float, str, str, str]]:
+    glyphs = sorted(
+        (g for label in labels for g in label.glyphs if left < (g.x0 + g.x1) / 2 < right),
+        key=lambda g: g.x0,
+    )
+    text = ""
+    xs: list[float] = []
+    previous: Glyph | None = None
+    x_ends: list[float] = []
+    for glyph in glyphs:
+        if previous is not None and (glyph.space_before or glyph.x0 - previous.x1 > 3.0):
+            text += " "
+            xs.append(glyph.x0)
+            x_ends.append(glyph.x0)
+        text += glyph.text
+        xs.extend([glyph.x0] * len(glyph.text))
+        x_ends.extend([glyph.x1] * len(glyph.text))
+        previous = glyph
+    found: list[tuple[float, float, str, str, str]] = []
+    taken: list[range] = []
+    for pattern, kind, value in _MARK_PATTERNS:
+        if kinds is not None and kind not in kinds:
+            continue
+        for match in pattern.finditer(text):
+            printed = " ".join(match.group(0).split())
+            if not printed.strip("() "):
+                continue
+            # Among the words, "fine" and "go to the top" may well be sung.
+            if kinds is not None and not printed.startswith("(") and printed != printed.upper():
+                continue
+            span = range(match.start(), match.end())
+            if any(set(span) & set(other) for other in taken):
+                continue
+            taken.append(span)
+            found.append((xs[match.start()], x_ends[match.end() - 1], kind, value or printed, printed))
+    return sorted(found)
+
+
+def _sung(
+    line: TextLine, spans: list[tuple[float, float]], said: list[tuple[float, float, str, str, str]]
+) -> list[Syllable]:
+    """A words line's syllables inside the bars, minus any instruction printed in it."""
+    return [
+        syl for syl in _syllables_in(line, spans)
+        if not any(x0 - 1 <= syl.x <= x1 + 1 for x0, x1, *_ in said)
+    ]
+
+
+def _syllables_in(line: TextLine, spans: list[tuple[float, float]]) -> list[Syllable]:
+    """The syllables of a words line that sit inside the given bars."""
+    return [syl for syl in _syllables(line) if any(left < syl.x + 1 < right for left, right in spans)]
 
 
 def _barlines_for(line: TextLine, rules: list[Rule]) -> list[float]:
@@ -528,7 +722,11 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
     document = pdfium.PdfDocument(data)
     findings: list[VerificationFinding] = []
     raw_bars: dict[str, list[tuple[list[Token], int | None, str]]] = {voice: [] for voice in VOICES}
+    words: list[list[list[Syllable]]] = []
+    lower_words: list[list[list[Syllable]]] = []
+    marks: list[list[tuple[float, str, str, str]]] = []
     header_lines: list[TextLine] = []
+    stacked_time: tuple[int, int] | None = None
     title = ""
     try:
         for page_index, page in enumerate(document):
@@ -542,6 +740,7 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
                 header_lines = [line for line in lines if line.baseline > first_top + 2]
                 if header_lines:
                     title = header_lines[0].words().strip()
+                stacked_time = _stacked_time(glyphs, first_top)
             for system_number, system in enumerate(systems, start=1):
                 where = f"page {page_index + 1}, system {system_number}"
                 if len(system.lines) != 4:
@@ -572,6 +771,30 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
                     line_cells = [
                         [cell for cell, kept in zip(cells, keep, strict=True) if kept] for cells in line_cells
                     ]
+                # Only lines with words inside the bars count (a side note
+                # can sit in an empty cell of the table), so verse numbers
+                # follow the printed lines.
+                spans = [(left, right) for left, right, _ in line_cells[0]]
+
+                upper_lines = system.words or system.lower_words
+                lower_lines = system.lower_words if system.words else []
+                said = [
+                    span
+                    for line in upper_lines + lower_lines
+                    for span in _marks_spans([line], spans[0][0], float("inf"), _WORDS_LINE_KINDS)
+                ] if spans else []
+                upper = [found for found in (_sung(line, spans, said) for line in upper_lines) if found]
+                lower = [found for found in (_sung(line, spans, said) for line in lower_lines) if found]
+                for cell_index, (left, right, _) in enumerate(line_cells[0]):
+                    reach_left = float("-inf") if cell_index == 0 else left
+                    reach_right = float("inf") if cell_index == len(line_cells[0]) - 1 else right
+                    marks.append(
+                        _marks_in(system.labels, reach_left, reach_right)
+                        + [(x0, kind, value, text) for x0, _x1, kind, value, text in said if left < x0 + 1 < right
+                           or (cell_index == len(line_cells[0]) - 1 and x0 + 1 >= right)]
+                    )
+                    words.append([[syl for syl in line if left < syl.x + 1 < right] for line in upper])
+                    lower_words.append([[syl for syl in line if left < syl.x + 1 < right] for line in lower])
                 for voice, line, cells in zip(VOICES, system.lines, line_cells, strict=True):
                     for left, right, cell_glyphs in cells:
                         dividers = [r.x for r in system.dividers if left < r.x < right
@@ -592,6 +815,8 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
         document.close()
 
     doh, minor, numerator, denominator = _header_key_and_time(header_lines)
+    if numerator is None and stacked_time is not None:
+        numerator, denominator = stacked_time
     pulse_counts = Counter(
         len(_split_pulses(tokens)) for tokens, _, _ in raw_bars["S"] if any(t.kind != "sep" for t in tokens)
     )
@@ -626,7 +851,10 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
                 )
             bars.append(bar)
         voice_bars[voice] = bars
-    return TonicLayout(title, doh, minor, numerator, denominator, voice_bars, findings)
+    return TonicLayout(
+        title, doh, minor, numerator, denominator, voice_bars, findings,
+        words=words, lower_words=lower_words, marks=marks,
+    )
 
 
 # --------------------------------------------------------------------------- score
@@ -646,11 +874,276 @@ def _pitch(item: Item, doh: TonicPitch, reference_midi: int) -> WrittenPitch:
     return WrittenPitch(step=step, alter=alter, octave=octave)
 
 
+# A note sits a sixth or more away from the notes on both sides of it.
+_STRAY_LEAP = 8
+# Moved an octave, it is within a fourth of both of them.
+_NEAR_LEAP = 5
+
+
+def _fix_missing_octave_marks(events_by_bar: list[list[MusicEvent]], voices: list[str]) -> list[VerificationFinding]:
+    """Copyists sometimes leave the octave mark off a note. When an unmarked
+    note leaps a sixth or more away from the notes on both sides, crosses the
+    next voice, and an octave's move puts it back in the line, it is moved."""
+    events = [event for bar in events_by_bar for event in bar]
+
+    def sounding(voice: str, at: Fraction) -> MusicEvent | None:
+        for event in events:
+            start = Fraction(event.onset)
+            if event.part_id == voice and event.kind == "note" and start <= at < start + Fraction(event.duration):
+                return event
+        return None
+
+    findings: list[VerificationFinding] = []
+    for index, voice in enumerate(voices):
+        above = voices[index - 1] if index > 0 else None
+        below = voices[index + 1] if index + 1 < len(voices) else None
+        notes = sorted(
+            (e for e in events if e.part_id == voice and e.kind == "note" and e.tie in ("none", "start")),
+            key=lambda e: Fraction(e.onset),
+        )
+        for before, event, after in zip(notes, notes[1:], notes[2:], strict=False):
+            assert event.pitch is not None and before.pitch is not None and after.pitch is not None
+            here, left, right = event.pitch.midi, before.pitch.midi, after.pitch.midi
+            if min(abs(here - left), abs(here - right)) < _STRAY_LEAP or (left > here) != (right > here):
+                continue
+            shift = 12 if left > here else -12
+            if max(abs(here + shift - left), abs(here + shift - right)) > _NEAR_LEAP:
+                continue
+            at = Fraction(event.onset)
+            other = sounding(above, at) if shift > 0 and above else sounding(below, at) if below else None
+            if other is None or other.pitch is None:
+                continue
+            crossed = other.pitch.midi > here if shift > 0 else other.pitch.midi < here
+            if not crossed:
+                continue
+            # Move the note and the notes tied on from it.
+            moved: MusicEvent | None = event
+            while moved is not None and moved.pitch is not None:
+                moved.pitch = moved.pitch.model_copy(update={"octave": moved.pitch.octave + shift // 12})
+                if moved.tie not in ("start", "continue"):
+                    break
+                end = Fraction(moved.onset) + Fraction(moved.duration)
+                moved = next(
+                    (e for e in events if e.part_id == voice and e.kind == "note" and Fraction(e.onset) == end),
+                    None,
+                )
+            findings.append(
+                VerificationFinding(
+                    code="R_TONIC_OCTAVE_MARK",
+                    severity="review",
+                    message=(
+                        f"Bar {event.measure_id[1:]} ({VOICE_LABELS[voice].lower()}): a note printed without an "
+                        f"octave mark was read an octave {'higher' if shift > 0 else 'lower'} to follow the line. "
+                        "Check it."
+                    ),
+                    affected=[event.measure_id],
+                )
+            )
+    return findings
+
+
 def _fifths_of_major(doh: TonicPitch) -> int:
     for fifths in range(-7, 8):
         if major_tonic_of_fifths(fifths) == doh:
             return fifths
     raise TonicLayoutError(f"No standard key signature has doh {doh.name()}")
+
+
+def _bar_markings(
+    layout: TonicLayout, voices: list[str], bar_count: int, lengths: list[Fraction]
+) -> list[list[Marking]]:
+    """Markings per bar, each placed at the soprano symbol printed nearest below it."""
+    out: list[list[Marking]] = [[] for _ in range(bar_count)]
+    top = voices[0]
+    for index in range(min(bar_count, len(layout.marks))):
+        items = [item for item in layout.voice_bars[top][index].items if item.kind != "rest"]
+        for x, kind, value, text in layout.marks[index]:
+            if kind == "repeat":
+                # Kept as printed for the reader; playback uses the bar's repeat sign.
+                out[index].append(Marking(kind="words", value=text, offset=format_fraction(lengths[index])))
+                continue
+            nearest = min(items, key=lambda item: abs(item.x - x), default=None)
+            offset = min(nearest.start, lengths[index]) if nearest is not None else Fraction(0)
+            out[index].append(
+                Marking(
+                    kind=kind,  # type: ignore[arg-type]
+                    value=value,
+                    text=text if text != value else None,
+                    offset=format_fraction(offset),
+                )
+            )
+    return out
+
+
+_SKIP_SYLLABLE = 30.0  # cost of leaving a syllable off the main voice
+_MATCH_REACH = 40.0  # a syllable is never matched to a note further away than this
+_NEAR = 12.0  # how close another voice's note must be to take a skipped syllable
+
+
+def _set_words(event: MusicEvent, verse: int, text: str, syllabic: str) -> None:
+    if verse == 1:
+        event.lyric = text
+        event.lyric_syllabic = syllabic  # type: ignore[assignment]
+        return
+    event.more_lyrics = [v for v in event.more_lyrics if v.verse != verse] + [
+        LyricVerse(verse=verse, text=text, syllabic=syllabic)  # type: ignore[arg-type]
+    ]
+    event.more_lyrics.sort(key=lambda v: v.verse)
+
+
+def _joined(first: str, second: str) -> str:
+    """Syllabic of two syllables sung on one note ("su" + "a" -> "suà")."""
+    starts_joined = first in ("middle", "end")
+    ends_joined = second in ("begin", "middle")
+    return {(False, False): "single", (False, True): "begin", (True, False): "end", (True, True): "middle"}[
+        (starts_joined, ends_joined)
+    ]
+
+
+def _place_line(
+    line: list[Syllable], notes: list[list[tuple[float, MusicEvent]]], verse: int
+) -> tuple[int, int]:
+    """Put one printed line of one bar on the notes; ``notes`` is per voice, in
+    order of preference (the first is the voice the words follow).
+
+    Syllables are matched to the main voice's notes in order, as close as
+    possible (words are not always set right under their note): an in-order
+    alignment that may pass over notes (melismas) and, at a cost, syllables. A
+    passed-over syllable goes to another voice's note right below it (the main
+    voice is holding), else it is sung on the previous syllable's note
+    ("su a" -> one note) or, at the start of the bar, with the next one, else
+    on the nearest free note of any voice.
+    Returns (placed, left out).
+    """
+    main = sorted(notes[0], key=lambda pair: pair[0]) if notes else []
+    n, m = len(line), len(main)
+    inf = float("inf")
+    cost = [[inf] * (m + 1) for _ in range(n + 1)]
+    step: list[list[str]] = [[""] * (m + 1) for _ in range(n + 1)]
+    for j in range(m + 1):
+        cost[0][j] = 0.0
+        step[0][j] = "note" if j else ""
+    for i in range(n + 1):
+        for j in range(m + 1):
+            here = cost[i][j]
+            if here == inf:
+                continue
+            if j < m and here < cost[i][j + 1]:
+                cost[i][j + 1], step[i][j + 1] = here, "note"
+            if i < n and here + _SKIP_SYLLABLE < cost[i + 1][j]:
+                cost[i + 1][j], step[i + 1][j] = here + _SKIP_SYLLABLE, "syl"
+            if i < n and j < m:
+                distance = abs(main[j][0] - line[i].x)
+                if distance <= _MATCH_REACH and here + distance < cost[i + 1][j + 1]:
+                    cost[i + 1][j + 1], step[i + 1][j + 1] = here + distance, "match"
+    matched: dict[int, MusicEvent] = {}
+    i, j = n, m
+    while i > 0 or j > 0:
+        move = step[i][j]
+        if move == "match":
+            matched[i - 1] = main[j - 1][1]
+            i, j = i - 1, j - 1
+        elif move == "syl":
+            i -= 1
+        else:
+            j -= 1
+
+    used = {id(event) for event in matched.values()}
+    placed = missed = 0
+    previous: tuple[MusicEvent, Syllable] | None = None
+    waiting: Syllable | None = None  # a syllable that took on the one before it
+    for index, syllable in enumerate(line):
+        if waiting is not None:
+            syllable, waiting = waiting, None
+        event = matched.get(index)
+        if event is None:
+            near = [
+                (number, abs(x - syllable.x), ev) for number, voice_notes in enumerate(notes[1:])
+                for x, ev in voice_notes
+                if id(ev) not in used and abs(x - syllable.x) <= _NEAR
+                # A note struck together with the main voice sings the main voice's syllable.
+                and not any(ev.onset == sung.onset for _x, sung in main)
+            ]
+            if near:  # the same voice all along, so a line is not shared out between two
+                event = min(near, key=lambda item: item[:2])[2]
+            elif previous is not None:
+                before, said = previous
+                text = f"{said.text} {syllable.text}"
+                syllabic = _joined(said.syllabic, syllable.syllabic)
+                _set_words(before, verse, text, syllabic)
+                previous = (before, Syllable(text, said.x, syllabic))  # type: ignore[arg-type]
+                placed += 1
+                continue
+            elif index + 1 < len(line):
+                following = line[index + 1]
+                link = "-" if syllable.syllabic in ("begin", "middle") else " "
+                text = f"{syllable.text}{link}{following.text}"
+                syllabic = _joined(syllable.syllabic, following.syllabic)
+                waiting = Syllable(text, following.x, syllabic)  # type: ignore[arg-type]
+                placed += 1
+                continue
+            else:
+                spare = [
+                    (abs(x - syllable.x), ev) for voice_notes in notes for x, ev in voice_notes if id(ev) not in used
+                ]
+                if not spare:
+                    missed += 1
+                    continue
+                event = min(spare, key=lambda pair: pair[0])[1]
+        used.add(id(event))
+        _set_words(event, verse, syllable.text, syllable.syllabic)
+        previous = (event, syllable)
+        placed += 1
+    return placed, missed
+
+
+def _attach_words(
+    layout: TonicLayout,
+    struck: dict[str, list[list[tuple[float, MusicEvent]]]],
+    bar_count: int,
+) -> list[VerificationFinding]:
+    """Put each syllable on the note printed above it.
+
+    The words lines between alto and tenor are sung by every voice; a syllable
+    goes to the soprano note above it, or to the first other upper voice that
+    strikes a note there (the soprano may be holding). Lines under the bass
+    belong to the bass. Each printed line keeps its place as a verse (top line
+    verse 1). A syllable with no note right above it takes the nearest free
+    note after the previous syllable.
+    """
+    unplaced: list[str] = []
+    placed = 0
+    for printed, order in ((layout.words, ("S", "A", "T")), (layout.lower_words, ("B",))):
+        voices = [voice for voice in order if voice in struck]
+        if not voices:
+            continue
+        for index in range(min(bar_count, len(printed))):
+            notes = [struck[voice][index] for voice in voices]
+            for verse, line in enumerate(printed[index], start=1):
+                done, missed = _place_line(line, notes, verse)
+                placed += done
+                unplaced.extend([f"m{index + 1}"] * missed)
+    findings: list[VerificationFinding] = []
+    if placed:
+        findings.append(
+            VerificationFinding(
+                code="R_TONIC_LYRICS",
+                severity="review",
+                message="The words were read from the sheet; check that each syllable sits under the right note.",
+                affected=["lyrics"],
+            )
+        )
+    if unplaced:
+        missed_bars = sorted(set(unplaced), key=lambda m: int(m[1:]))
+        findings.append(
+            VerificationFinding(
+                code="R_TONIC_LYRICS_UNPLACED",
+                severity="review",
+                message=f"{len(unplaced)} syllable(s) had no free note to go under and were left out.",
+                affected=missed_bars,
+            )
+        )
+    return findings
 
 
 def layout_to_score(
@@ -731,6 +1224,10 @@ def layout_to_score(
         offset += length
 
     events_by_bar: list[list[MusicEvent]] = [[] for _ in range(bar_count)]
+    # voice -> bar -> (printed x, event) of every note struck in that bar, for the words.
+    struck: dict[str, list[list[tuple[float, MusicEvent]]]] = {
+        voice: [[] for _ in range(bar_count)] for voice in voices
+    }
     for voice in voices:
         last: MusicEvent | None = None
         before_endings: MusicEvent | None = None
@@ -770,9 +1267,11 @@ def layout_to_score(
                     continue
                 if item.kind == "note":
                     last = new_event(start, end, "note", _pitch(item, doh, references[voice]))
+                    struck[voice][index].append((item.x, last))
                 elif item.kind == "hold":
                     if resumed and start == base and before_endings is not None and before_endings.kind == "note":
                         last = new_event(start, end, "note", before_endings.pitch)
+                        last.tie = "stop"
                     elif (
                         last is not None
                         and last.kind == "note"
@@ -807,7 +1306,14 @@ def layout_to_score(
             if filled < lengths[index]:
                 last = new_event(base + filled, base + lengths[index], "rest", None)
 
+    findings.extend(_fix_missing_octave_marks(events_by_bar, voices))
+    findings.extend(_attach_words(layout, struck, bar_count))
     key_signature = KeySignature(fifths=fifths, mode="minor" if layout.minor else "major")
+    markings = _bar_markings(layout, voices, bar_count, lengths)
+    repeat_ends = {
+        index for index in range(min(bar_count, len(layout.marks)))
+        if any(kind == "repeat" for _x, kind, _v, _t in layout.marks[index])
+    }
     measures = [
         Measure(
             measure_id=f"m{index + 1}",
@@ -817,8 +1323,10 @@ def layout_to_score(
             key_signature=key_signature,
             is_pickup=index == 0 and lengths[0] < full,
             repeat_ending=layout.voice_bars[voices[0]][index].ending,
+            repeat_end=index in repeat_ends,
             start_offset=format_fraction(starts[index]),
             events=events_by_bar[index],
+            markings=markings[index],
         )
         for index in range(bar_count)
     ]
@@ -831,14 +1339,6 @@ def layout_to_score(
                 affected=[m.measure_id for m in measures if m.repeat_ending],
             )
         )
-    findings.append(
-        VerificationFinding(
-            code="R_REVERSE_LYRICS_REVIEW",
-            severity="review",
-            message="Lyrics are not read from sol-fa sheets yet; add them to the staff score manually.",
-            affected=["lyrics"],
-        )
-    )
     key_tonic = transpose_tonic(doh, -2, -3) if layout.minor and not doh_minor else doh
     context = KeyContext(tonic=key_tonic.name(), mode="minor" if layout.minor else "major", source="user")
     score = NormalizedScore(movement_title=layout.title or source_name, parts=parts, measures=measures)

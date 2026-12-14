@@ -64,7 +64,10 @@ apps/web/                  build-free browser upload and review interface
 
 - MusicXML, PDF, and common raster image uploads are accepted by the API. PDF/image
   recognition runs through local Audiveris in a worker and requires human review;
-  accuracy is not certified. MIDI is not shipped. Reverse conversion supports
+  accuracy is not certified. Known misreadings (a stray octave clef on one
+  system, notes put at the wrong moment of a bar) are corrected and reported as
+  checks. The words come from the PDF's own text when it has any; on scans they
+  are only as good as character recognition. MIDI is not shipped. Reverse conversion supports
   text-layer SolfaSite-style sol-fa PDFs; scanned PDFs require local Tesseract.
   The generated staff PDF is a basic vector rendering and every result carries
   a review requirement.
@@ -72,7 +75,10 @@ apps/web/                  build-free browser upload and review interface
   **must be reviewed by a knowledgeable human** before any accuracy statement
   (docs/OPEN_QUESTIONS.md Q10).
 - The API supports corrections, standalone verification, JSON/CSV/HTML exports,
-  and automatic retention cleanup. PDF export is not implemented.
+  printable PDF sheets (tonic sol-fa, staff, or both, with the words), and
+  automatic retention cleanup.
+- A sign-in that is not used for `SESSION_IDLE_MINUTES` (30 by default) ends, in
+  the page and in the database.
 - The current browser UI covers authentication, projects, PDF/image upload,
   queued conversion, and source-linked result review. Advanced correction and
   export controls remain API-only pending the generated high-fidelity templates.

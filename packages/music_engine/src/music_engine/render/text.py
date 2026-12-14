@@ -211,10 +211,10 @@ def render_measure_cells(
                 # A rest never carries a held mark; a rest is simply silent.
                 sub_cells.append(profile.rest_symbol if options_rest(profile) else "")
                 continue
-            if event.tie in ("stop", "continue") and event.onset_f <= beat_start:
+            if event.tie in ("stop", "continue"):
                 sub_cells.append(profile.hold_symbol)
                 continue
-            if event.onset_f < beat_start:
+            if event.onset_f < win_start:  # sounding on from an earlier slot
                 sub_cells.append(profile.hold_symbol)
                 continue
             result = by_event.get(event.event_id)
@@ -320,10 +320,23 @@ def _metre_changes_line(score: NormalizedScore) -> str:
     return "metre changes: " + "; ".join(changes)
 
 
+def _extends(event: MusicEvent, verse: int) -> bool:
+    """The melisma of this verse carries on over the note (MusicXML ``<extend/>``)."""
+    if verse == 1:
+        return event.lyric_extend
+    return any(line.verse == verse and line.extend for line in event.more_lyrics)
+
+
+def verse_count(score: NormalizedScore) -> int:
+    """How many lines of words the score carries (0 when it has none)."""
+    return max((e.verse_count for m in score.measures for e in m.events), default=0)
+
+
 def _lyric_cells_by_measure(
     score: NormalizedScore,
+    verse: int = 1,
 ) -> dict[str, dict[str, list[str]]]:
-    """part_id -> measure_id -> lyric cell strings on the voice's beat grid.
+    """part_id -> measure_id -> lyric cell strings on the voice's beat grid (one verse).
 
     Hyphenation follows MusicXML ``syllabic`` (begin -> ``text-``, middle ->
     ``-text-``, end/single -> ``text``). A note marked ``<extend/>`` renders
@@ -356,17 +369,19 @@ def _lyric_cells_by_measure(
                 for event in events:
                     if event.onset_f != beat_start:
                         continue
-                    if event.lyric:
-                        syllabic = event.lyric_syllabic or "single"
+                    words = event.lyric_for(verse)
+                    if words is not None:
+                        word, word_syllabic, word_extend = words
+                        syllabic = word_syllabic or "single"
                         if syllabic == "begin":
-                            text = f"{event.lyric}-"
+                            text = f"{word}-"
                         elif syllabic == "middle":
-                            text = f"-{event.lyric}-"
+                            text = f"-{word}-"
                         else:
-                            text = event.lyric
-                        melisma_open = event.lyric_syllabic == "single" and event.lyric_extend
+                            text = word
+                        melisma_open = word_syllabic == "single" and word_extend
                         break
-                    if event.lyric_extend and melisma_open:
+                    if _extends(event, verse) and melisma_open:
                         text = "_"
                         break
                 if text == "" and melisma_open:
@@ -374,7 +389,7 @@ def _lyric_cells_by_measure(
                         e
                         for e in events
                         if e.onset_f <= beat_start < e.onset_f + e.duration_f
-                        and e.lyric_extend
+                        and _extends(e, verse)
                     ]
                     if covering:
                         text = "_"
@@ -434,7 +449,9 @@ def render_score_text(
     keys = list(roles)
     keys.sort(key=lambda pid: (_ROLE_ORDER.index(roles[pid]) if roles[pid] in _ROLE_ORDER else 4, pid))
 
-    lyrics_by_part = _lyric_cells_by_measure(score) if show_lyrics else {}
+    verses = [
+        _lyric_cells_by_measure(score, verse) for verse in range(1, verse_count(score) + 1)
+    ] if show_lyrics else []
     by_event = results_by_event(conversion)
     staff_parts_for = {part.part_id: parts_by_staff[part.staff_index] for part in score.parts}
 
@@ -474,14 +491,16 @@ def render_score_text(
             joined = f"| {joined} |"
         lines.append(f"{role_label}: {joined}")
 
-        lyric_cells = lyrics_by_part.get(part_id)
-        if lyric_cells is not None:
+        for verse, lyrics_by_part in enumerate(verses, start=1):
+            lyric_cells = lyrics_by_part.get(part_id)
+            if lyric_cells is None:
+                continue
             lyric_texts: list[str] = []
             for measure in score.measures:
                 lyric_texts.append(" " + " ".join(lyric_cells.get(measure.measure_id, [])) + " ")
             joined = "|".join(lyric_texts).strip()
             if joined.strip("| :"):
-                lines.append(f"{role_label}l: {joined}")
+                lines.append(f"{role_label}l{verse if verse > 1 else ''}: {joined}")
 
     if conversion.key_changes:
         change_texts = [

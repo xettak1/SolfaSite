@@ -2,166 +2,148 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
-  <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-  <title>SolfaSite - Processing Job</title>
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link href="https://fonts.googleapis.com" rel="preconnect"/>
-  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&amp;display=swap" rel="stylesheet"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Converting · SolfaSite</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0" rel="stylesheet"/>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/tailwind.config.js"></script>
+  <link rel="stylesheet" href="/ui.css"/>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
 </head>
-<body class="bg-surface font-body-md text-body-md text-on-surface antialiased">
-<main class="relative pt-12 min-h-screen bg-surface w-full">
-  <div class="flex flex-col w-full">
-    <div class="max-w-3xl mx-auto w-full my-8 px-margin-mobile">
-      <!-- Breadcrumb -->
-      <nav class="flex items-center gap-space-xs mb-space-lg text-on-surface-variant font-label-sm text-label-sm tracking-wider uppercase">
-        <a class="hover:text-primary transition-colors" href="/library.html">Projects</a>
-        <span class="text-outline-variant font-solfa-cell">/</span>
-        <a class="hover:text-primary transition-colors" href="/converter.html" id="crumb-project">Project</a>
-        <span class="text-outline-variant font-solfa-cell">/</span>
-        <span class="text-primary font-semibold font-solfa-cell bg-surface-container px-1.5 py-0.5 rounded text-[11px]" id="crumb-job">Job</span>
-      </nav>
-      <!-- Main Card -->
-      <div class="bg-surface-container-lowest rounded-xl shadow-xl overflow-hidden relative">
-        <div class="h-1 w-full bg-surface-container-high relative overflow-hidden"><div class="h-full bg-primary transition-all duration-700 ease-out" id="top-bar-fill" style="width:0%"></div></div>
-        <div class="p-space-xl flex flex-col gap-space-xl">
-          <!-- Header -->
-          <div class="flex flex-col gap-space-md">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-space-sm">
-                <span class="relative flex h-3 w-3" id="status-dot"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-40"></span><span class="relative inline-flex rounded-full h-3 w-3 bg-primary"></span></span>
-                <span class="font-label-sm text-label-sm uppercase tracking-widest text-secondary font-medium" id="status-label">Pipeline Active</span>
-              </div>
-              <div class="flex items-center gap-space-xs font-solfa-cell text-label-sm text-on-surface-variant bg-surface-container-low px-2.5 py-1 rounded"><span class="material-symbols-outlined text-[14px] text-secondary">memory</span><span>DAEMON</span></div>
-            </div>
-            <div>
-              <h1 class="font-headline-lg text-headline-lg text-primary tracking-tight font-serif" id="job-title">Processing MusicXML Score</h1>
-              <div class="flex items-center gap-space-sm mt-1.5 flex-wrap">
-                <span class="font-body-sm text-body-sm text-on-surface-variant" id="job-stage-text">Starting…</span>
-              </div>
-            </div>
-          </div>
-          <!-- Progress -->
-          <div class="bg-surface-container-low rounded-lg p-space-md flex flex-col gap-space-sm">
-            <div class="flex justify-between items-baseline">
-              <div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-[16px] text-secondary">hourglass_top</span><span class="font-label-md text-label-md text-on-surface font-medium uppercase tracking-wider">Parsing Progress</span></div>
-              <span aria-live="polite" class="font-solfa-cell text-label-lg font-bold text-primary" id="progress-text">0% complete</span>
-            </div>
-            <div aria-label="Transcription job progress" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" class="h-2 w-full bg-surface-container-highest rounded-full overflow-hidden" id="progress-bar" role="progressbar">
-              <div class="h-full bg-primary transition-all duration-700 ease-out rounded-full" id="progress-fill" style="width:0%"></div>
-            </div>
-            <div class="flex justify-between text-on-surface-variant font-label-sm text-label-sm"><span id="elapsed-text">Started just now</span><span class="font-solfa-cell" id="eta-text"></span></div>
-          </div>
-          <!-- Stage Checklist -->
-          <div class="flex flex-col gap-space-sm">
-            <span class="font-label-sm text-label-sm uppercase tracking-widest text-outline font-semibold">Execution Pipeline</span>
-            <div class="flex flex-col gap-2" id="stages-container"></div>
-          </div>
-          <!-- Diagnostic Log Console -->
-          <div class="flex flex-col gap-space-xs">
-            <div class="flex items-center justify-between">
-              <button class="flex items-center gap-space-xs text-on-surface-variant hover:text-primary transition-colors focus:outline-none" id="toggle-console-btn" type="button">
-                <span class="material-symbols-outlined text-[18px] transition-transform duration-200" id="chevron-icon">expand_more</span>
-                <span class="font-label-sm text-label-sm uppercase tracking-wider font-semibold">Diagnostic Terminal Output</span>
-              </button>
-            </div>
-            <div class="bg-surface-container-highest rounded-lg p-space-md font-solfa-cell text-[12px] leading-relaxed text-on-surface overflow-x-auto shadow-inner" id="console-body">
-              <div class="flex flex-col gap-1 text-on-surface" id="console-log">
-                <div class="flex items-center gap-1.5 text-primary mt-1 font-semibold"><span class="animate-pulse">&#10095;</span><span class="animate-pulse" id="console-live">Initializing…</span></div>
-              </div>
-            </div>
-          </div>
-          <!-- Footer -->
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-space-md pt-space-md border-t border-surface-container-high">
-            <a class="inline-flex items-center justify-center gap-space-xs px-space-md py-2 rounded bg-surface-container-high text-on-surface font-body-sm text-body-sm hover:bg-surface-container hover:text-primary transition-colors focus:ring-1 focus:ring-primary" href="/library.html"><span class="material-symbols-outlined text-[16px]">arrow_back</span><span>Back to Library</span></a>
-            <div class="flex items-start sm:items-center gap-space-xs text-on-surface-variant max-w-sm">
-              <span class="material-symbols-outlined text-[16px] text-outline shrink-0 mt-0.5 sm:mt-0">lock</span>
-              <p class="font-body-sm text-[11px] leading-tight text-on-surface-variant/80">Results are saved as an immutable revision upon completion.</p>
-            </div>
-          </div>
+<body>
+<main class="max-w-[560px] mx-auto px-4 sm:px-6 py-10 sm:py-16">
+  <nav class="text-[13px] text-muted mb-4 flex items-center gap-1.5" aria-label="Breadcrumb">
+    <a href="/library.html" class="hover:text-ink">Scores</a>
+    <span class="material-symbols-outlined icon-xs">chevron_right</span>
+    <span class="text-ink truncate" id="crumb">Score</span>
+  </nav>
+  <div class="card">
+    <div class="card-body sm:p-7">
+      <div class="flex items-start gap-4">
+        <div class="w-11 h-11 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center shrink-0" id="status-icon"><span class="spinner"></span></div>
+        <div class="min-w-0">
+          <h1 class="text-[20px] font-semibold" id="title">Converting your score</h1>
+          <p class="text-muted mt-0.5" id="subtitle">This usually takes under a minute. Scanned pages can take longer.</p>
+        </div>
+      </div>
+
+      <div class="mt-6" id="progress-box">
+        <div class="flex justify-between text-[13px] mb-2"><span class="text-muted" id="stage-text">Waiting to start…</span><span class="font-medium" id="progress-text" aria-live="polite">0%</span></div>
+        <div class="progress" id="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Conversion progress"><div id="progress-fill" style="width:0%"></div></div>
+      </div>
+
+      <ol class="mt-6 flex flex-col gap-3" id="steps"></ol>
+
+      <div id="failure" class="hidden mt-6">
+        <div class="notice notice-danger"><span class="material-symbols-outlined">error</span><div><div class="font-medium" id="failure-title">The conversion didn't finish</div><div class="mt-0.5" id="failure-text"></div></div></div>
+        <details class="mt-3 text-[13px] text-muted"><summary class="cursor-pointer">Technical details</summary><pre class="mt-2 p-3 rounded-lg bg-[#f2f4f4] whitespace-pre-wrap break-words font-mono text-[12px]" id="failure-detail"></pre></details>
+        <div class="mt-5 flex flex-wrap gap-2">
+          <a class="btn btn-primary" id="retry-link" href="/converter.html">Try another file</a>
+          <a class="btn btn-secondary" href="/library.html">Back to scores</a>
         </div>
       </div>
     </div>
   </div>
+  <p class="text-center text-[13px] text-muted mt-5" id="leave-note">You can leave this page. The conversion keeps running, and the score shows up in your library when it's ready.</p>
 </main>
 <script src="/shell.js"></script>
 <script>
 (function () {
   if (!requireAuth()) return;
-  buildShell("converter");
+  buildShell("library");
   const params = new URLSearchParams(window.location.search);
   const projectId = params.get("project"), jobId = params.get("job");
-  if (!projectId || !jobId) { $("#job-title").textContent = "No job specified"; return; }
-  $("#crumb-job").textContent = `#${jobId.slice(0, 8)}`;
-  request(`/projects/${projectId}`).then(p => { $("#crumb-project").textContent = p.name; }).catch(() => {});
-  const STAGES = [
-    { key: "validate",  label: "MusicXML schema validation &amp; polyphonic voice extraction" },
-    { key: "align",     label: "Measure and time-signature boundary alignment" },
-    { key: "syllabify", label: "Tonic sol-fa syllable mapping (Curwen profile)" },
-    { key: "audit",     label: "Deterministic grammar audit &amp; pitch sanity checks" },
+  if (!projectId || !jobId) {
+    $("#title").textContent = "Nothing to show";
+    $("#subtitle").innerHTML = 'No conversion was given. <a class="underline" href="/library.html">Back to your scores</a>.';
+    $("#status-icon").innerHTML = '<span class="material-symbols-outlined">help</span>';
+    $("#progress-box").classList.add("hidden");
+    return;
+  }
+  $("#retry-link").href = `/converter.html?project=${encodeURIComponent(projectId)}`;
+  request(`/projects/${encodeURIComponent(projectId)}`).then((p) => { $("#crumb").textContent = p.name; document.title = `Converting ${p.name} · SolfaSite`; }).catch(() => {});
+
+  // Worker stages, in order. "recognize" (staff OMR) and "read_solfa" are alternatives.
+  const STEPS = [
+    { label: "Reading the file", stages: ["queued", "load", "retry"] },
+    { label: "Recognising the music", stages: ["recognize", "read_solfa", "import"] },
+    { label: "Writing the sol-fa and checking it", stages: ["convert"] },
   ];
-  const stagesEl = $("#stages-container");
-  function renderStages(activeIdx, completedIdx) {
-    stagesEl.innerHTML = STAGES.map((s, i) => {
-      if (i < completedIdx) {
-        return `<div class="flex items-start gap-space-md p-space-sm rounded-lg bg-surface-container-low"><div class="w-6 h-6 rounded bg-primary text-on-primary flex items-center justify-center shrink-0 mt-0.5"><span class="material-symbols-outlined text-[16px]">check</span></div><div class="flex flex-col flex-1 min-w-0"><span class="font-body-md text-body-md text-on-surface font-medium">${i + 1}. ${s.label}</span></div></div>`;
-      } else if (i === activeIdx) {
-        return `<div class="flex items-start gap-space-md p-space-sm rounded-lg bg-surface-container border-l-2 border-primary"><div class="w-6 h-6 rounded bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0 mt-0.5"><svg class="animate-spin h-3.5 w-3.5 text-primary" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" fill="currentColor"></path></svg></div><div class="flex flex-col flex-1 min-w-0"><span class="font-body-md text-body-md text-primary font-semibold">${i + 1}. ${s.label}</span><span class="font-label-sm text-label-sm text-secondary animate-pulse font-semibold">Active</span></div></div>`;
-      } else {
-        return `<div class="flex items-start gap-space-md p-space-sm rounded-lg bg-surface-container-low opacity-60"><div class="w-6 h-6 rounded bg-surface-container-highest text-outline flex items-center justify-center shrink-0 mt-0.5"><span class="w-2 h-2 rounded-full bg-outline"></span></div><div class="flex flex-col flex-1 min-w-0"><span class="font-body-md text-body-md text-on-surface-variant font-medium">${i + 1}. ${s.label}</span><span class="font-label-sm text-label-sm text-outline">Queued</span></div></div>`;
-      }
+  const STAGE_TEXT = {
+    queued: "Waiting for a free worker…", load: "Opening the file…", retry: "Something went wrong. Trying again…",
+    recognize: "Reading the staff notation…", read_solfa: "Reading the sol-fa sheet…", import: "Building the score…",
+    convert: "Writing the sol-fa and running checks…", complete: "Done",
+  };
+  const ERRORS = {
+    E_UPLOAD_MISSING: "The uploaded file could not be found. Please upload it again.",
+    E_SOLFA_UNREADABLE: "The sol-fa sheet couldn't be read. Check that it is a text PDF (not a scan), or choose \"Staff notation\" in the options.",
+    E_INPUT_UNSUPPORTED: "This file couldn't be read as a score.",
+    E_PROCESSING_FAILED: "Something went wrong while converting this file.",
+  };
+
+  function renderSteps(active, done) {
+    $("#steps").innerHTML = STEPS.map((s, i) => {
+      const state = done || i < active ? "done" : i === active ? "active" : "todo";
+      const icon = state === "done"
+        ? '<span class="w-6 h-6 rounded-full bg-brand-600 text-white flex items-center justify-center"><span class="material-symbols-outlined icon-xs">check</span></span>'
+        : state === "active"
+          ? '<span class="w-6 h-6 rounded-full bg-brand-50 text-brand-600 flex items-center justify-center"><span class="spinner" style="width:12px;height:12px"></span></span>'
+          : '<span class="w-6 h-6 rounded-full border-2 border-line"></span>';
+      return `<li class="flex items-center gap-3 ${state === "todo" ? "text-muted" : ""}">${icon}<span class="${state === "active" ? "font-medium" : ""}">${s.label}</span></li>`;
     }).join("");
   }
-  function logLine(level, msg) {
-    const now = new Date().toLocaleTimeString("en-US", { hour12: false });
-    const el = document.createElement("div");
-    el.className = "flex items-baseline gap-2";
-    el.innerHTML = `<span class="text-outline-variant shrink-0 font-solfa-cell">[${now}]</span><span class="text-secondary font-semibold shrink-0">[${level}]</span><span>${msg}</span>`;
-    const live = $("#console-live");
-    live.parentElement.parentElement.prepend(el);
+
+  function setProgress(pct) {
+    $("#progress-fill").style.width = `${pct}%`;
+    $("#progress-text").textContent = `${pct}%`;
+    $("#progress-bar").setAttribute("aria-valuenow", String(pct));
   }
-  let consoleOpen = true;
-  $("#toggle-console-btn").addEventListener("click", () => {
-    consoleOpen = !consoleOpen;
-    $("#console-body").classList.toggle("hidden", !consoleOpen);
-    $("#chevron-icon").style.transform = consoleOpen ? "rotate(0deg)" : "rotate(-90deg)";
-  });
-  renderStages(0, 0);
-  logLine("INFO", "Polling job status…");
+
+  let failures = 0;
   async function poll() {
     try {
-      const job = await request(`/jobs/${jobId}`);
-      const pct = job.progress || 0;
-      $("#progress-fill").style.width = `${pct}%`;
-      $("#top-bar-fill").style.width = `${pct}%`;
-      $("#progress-text").textContent = `${pct}% complete`;
-      $("#progress-bar").setAttribute("aria-valuenow", String(pct));
-      $("#job-stage-text").textContent = job.stage || job.status || "Working…";
-      const stageIdx = STAGES.findIndex(s => (job.stage || "").toLowerCase().includes(s.key));
+      const job = await request(`/jobs/${encodeURIComponent(jobId)}`, { headers: { "X-Background": "1" } });
+      failures = 0;
+      const pct = Math.max(0, Math.min(100, job.progress || 0));
+      setProgress(pct);
+      const stage = job.status === "queued" && job.stage !== "retry" ? "queued" : (job.stage || "load");
+      $("#stage-text").textContent = STAGE_TEXT[stage] || "Working…";
       if (job.status === "succeeded") {
-        renderStages(-1, STAGES.length);
-        $("#status-label").textContent = "Pipeline Complete";
-        $("#status-dot").innerHTML = '<span class="relative inline-flex rounded-full h-3 w-3 bg-secondary"></span>';
-        $("#job-stage-text").textContent = "Conversion complete. Redirecting to review…";
-        logLine("INFO", "Job succeeded. Redirecting to review workspace.");
-        setTimeout(() => { window.location.href = `/review.html?project=${projectId}`; }, 1200);
+        setProgress(100);
+        renderSteps(STEPS.length, true);
+        $("#status-icon").className = "w-11 h-11 rounded-xl bg-[#e8f5ee] text-[#146c43] flex items-center justify-center shrink-0";
+        $("#status-icon").innerHTML = '<span class="material-symbols-outlined">check_circle</span>';
+        $("#title").textContent = "Your score is ready";
+        $("#subtitle").textContent = "Opening it now…";
+        $("#leave-note").classList.add("hidden");
+        setTimeout(() => { window.location.href = `/review.html?project=${encodeURIComponent(projectId)}`; }, 900);
         return;
       }
       if (job.status === "failed") {
-        $("#status-label").textContent = "Pipeline Failed";
-        $("#status-dot").innerHTML = '<span class="relative inline-flex rounded-full h-3 w-3 bg-error"></span>';
-        const reason = job.error_detail || job.error_code || "Job failed.";
-        $("#job-stage-text").textContent = reason;
-        logLine("ERROR", reason);
+        $("#status-icon").className = "w-11 h-11 rounded-xl bg-[#fdeceb] text-[#b42318] flex items-center justify-center shrink-0";
+        $("#status-icon").innerHTML = '<span class="material-symbols-outlined">error</span>';
+        $("#title").textContent = "Conversion failed";
+        $("#subtitle").textContent = "Nothing was saved. You can try again with another file or different options.";
+        $("#progress-box").classList.add("hidden");
+        $("#steps").classList.add("hidden");
+        $("#leave-note").classList.add("hidden");
+        $("#failure-text").textContent = ERRORS[job.error_code] || (job.error_detail ? job.error_detail.split("\n")[0] : "The file couldn't be converted.");
+        $("#failure-detail").textContent = [job.error_code, job.error_detail].filter(Boolean).join("\n\n") || "No further details.";
+        $("#failure").classList.remove("hidden");
         return;
       }
-      renderStages(Math.max(0, stageIdx), stageIdx > 0 ? stageIdx : 0);
-      logLine("INFO", `Stage: ${job.stage || "working"} — ${pct}%`);
-    } catch (err) { logLine("ERROR", err.message); }
+      const index = STEPS.findIndex((s) => s.stages.includes(stage));
+      renderSteps(index < 0 ? 0 : index, false);
+    } catch (err) {
+      failures += 1;
+      $("#stage-text").textContent = failures > 2 ? `Can't reach the server (${err.message}). Still trying…` : "Checking…";
+    }
     setTimeout(poll, 1500);
   }
+  renderSteps(0, false);
   poll();
 })();
 </script>

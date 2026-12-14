@@ -29,11 +29,11 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.auth import current_user, hash_password, issue_token, verify_password
+from app.auth import current_session, current_user, hash_password, issue_token, verify_password
 from app.config import settings
 from app.db import Base, engine, get_db
 from app.limits import upload_rate_limit
-from app.models import FindingAck, Job, Project, Revision, Upload, User, now_utc
+from app.models import FindingAck, Job, Project, Revision, Upload, User, UserSession, now_utc
 from app.queue import celery_app
 from app.schemas import (
     CorrectionRequest,
@@ -239,6 +239,15 @@ def ready(db: Session = Depends(get_db)) -> JSONResponse:
     )
 
 
+def signed_in(db: Session, user: User) -> dict[str, Any]:
+    return {
+        "access_token": issue_token(db, user),
+        "token_type": "bearer",
+        "expires_in": settings.token_ttl_seconds,
+        "idle_timeout_seconds": settings.session_idle_minutes * 60,
+    }
+
+
 @app.post("/api/v1/auth/register", status_code=201)
 def register(body: Credentials, db: Session = Depends(get_db)) -> dict[str, Any]:
     email = body.email.lower()
@@ -248,7 +257,7 @@ def register(body: Credentials, db: Session = Depends(get_db)) -> dict[str, Any]
     db.add(user)
     db.commit()
     db.refresh(user)
-    return {"access_token": issue_token(user), "token_type": "bearer", "expires_in": settings.token_ttl_seconds}
+    return signed_in(db, user)
 
 
 @app.post("/api/v1/auth/token")
@@ -256,7 +265,20 @@ def login(body: Credentials, db: Session = Depends(get_db)) -> dict[str, Any]:
     user = db.scalar(select(User).where(User.email == body.email.lower()))
     if user is None or not verify_password(body.password, user.password_hash):
         raise HTTPException(401, "Invalid email or password")
-    return {"access_token": issue_token(user), "token_type": "bearer", "expires_in": settings.token_ttl_seconds}
+    return signed_in(db, user)
+
+
+@app.post("/api/v1/auth/active")
+def stay_signed_in(_: UserSession = Depends(current_session)) -> dict[str, int]:
+    """Called by a page that is in use but has had nothing to ask the API for."""
+    return {"idle_timeout_seconds": settings.session_idle_minutes * 60}
+
+
+@app.post("/api/v1/auth/logout", status_code=204)
+def logout(session: UserSession = Depends(current_session), db: Session = Depends(get_db)) -> None:
+    """End this sign-in; its token stops working at once."""
+    db.delete(session)
+    db.commit()
 
 
 @app.post("/api/v1/projects", status_code=201)
@@ -660,6 +682,8 @@ def process_project(
     key = hashlib.sha256(
         f"{upload.sha256}|{body.tonic}|{body.mode}|{body.solfa_profile}|{body.time_signature}".encode()
     ).hexdigest()
+    if body.rerun:
+        key = hashlib.sha256(f"{key}|rerun|{uuid.uuid4()}".encode()).hexdigest()
     job = db.scalar(select(Job).where(Job.project_id == project.id, Job.idempotency_key == key))
     if job is None:
         job = Job(project_id=project.id, upload_id=upload.id, idempotency_key=key)
@@ -992,30 +1016,28 @@ def export_project(
     )
     if revision is None:
         raise HTTPException(409, "Process an upload before export")
-    if body.format == "pdf":
-        from solfa_omr.staff_pdf import render_staff_pdf
-
-        from music_engine.models.score import NormalizedScore
-        score = NormalizedScore.model_validate_json(revision.score_json)
-        pdf_bytes = render_staff_pdf(score)
-        headers = {"Content-Disposition": f'attachment; filename="solfasite-{project.id}.pdf"'}
-        return Response(pdf_bytes, media_type="application/pdf", headers=headers)
-    if body.format == "combined-pdf":
-        from solfa_omr.combined_pdf import render_staff_and_solfa_pdf
+    layouts: dict[str, Literal["solfa", "staff", "both"]] = {
+        "solfa-pdf": "solfa", "pdf": "staff", "combined-pdf": "both",
+    }
+    if body.format in layouts:
+        from solfa_omr.sheet import render_sheet_pdf
 
         from music_engine.models.score import NormalizedScore
         from music_engine.models.solfa import ConversionResult
         from music_engine.solfa.profiles import ProfileRegistry
 
+        layout = layouts[body.format]
         try:
-            pdf_bytes = render_staff_and_solfa_pdf(
+            pdf_bytes = render_sheet_pdf(
                 NormalizedScore.model_validate_json(revision.score_json),
                 ConversionResult.model_validate_json(revision.conversion_json),
                 ProfileRegistry().get(revision.profile_id),
+                layout,
+                title=project.name,
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        headers = {"Content-Disposition": f'attachment; filename="solfasite-{project.id}-staff-solfa.pdf"'}
+        headers = {"Content-Disposition": f'attachment; filename="solfasite-{project.id}-{layout}.pdf"'}
         return Response(pdf_bytes, media_type="application/pdf", headers=headers)
     conversion = json.loads(revision.conversion_json)
     headers = {"Content-Disposition": f'attachment; filename="solfasite-{project.id}.{body.format}"'}
@@ -1073,8 +1095,8 @@ def solfa_to_staff(
     """
     _ = owned_project(db, project_id, user)
     try:
+        from solfa_omr.sheet import render_sheet_pdf
         from solfa_omr.solfa_pdf import parse_solfa_text
-        from solfa_omr.staff_pdf import render_staff_pdf
 
         from music_engine.exporters.musicxml import score_to_musicxml
 
@@ -1086,7 +1108,7 @@ def solfa_to_staff(
             source_name=body.source_name or "solfa-upload",
         )
         musicxml_bytes = score_to_musicxml(parsed.score)
-        pdf_bytes = render_staff_pdf(parsed.score)
+        pdf_bytes = render_sheet_pdf(parsed.score, None, None, "staff", title=body.source_name)
 
         return JSONResponse(
             {

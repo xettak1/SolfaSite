@@ -90,6 +90,15 @@ class Provenance(BaseModel):
     importer: str  # e.g. "musicxml@0.1.0"
 
 
+class LyricVerse(BaseModel):
+    """A further line of words on a note (verse 2 and on; verse 1 is ``MusicEvent.lyric``)."""
+
+    verse: int = Field(ge=2)
+    text: str
+    syllabic: Literal["single", "begin", "middle", "end"] | None = None
+    extend: bool = False
+
+
 class MusicEvent(BaseModel):
     schema_version: str = SCHEMA_VERSION
     event_id: str
@@ -103,6 +112,7 @@ class MusicEvent(BaseModel):
     lyric: str | None = None
     lyric_syllabic: Literal["single", "begin", "middle", "end"] | None = None
     lyric_extend: bool = False  # <extend/>: melisma continues over this note
+    more_lyrics: list[LyricVerse] = Field(default_factory=list)  # verses 2+, in verse order
     voice_id: str | None = None  # MusicXML voice within the part
     confidence: float | None = Field(default=None, ge=0, le=1)
     provenance: Provenance | None = None
@@ -129,6 +139,19 @@ class MusicEvent(BaseModel):
     def _check_onset(cls, v: str) -> str:
         return format_fraction(parse_fraction(v))
 
+    def lyric_for(self, verse: int) -> tuple[str, str | None, bool] | None:
+        """(text, syllabic, extend) of one verse's words on this note, if any."""
+        if verse == 1:
+            return (self.lyric, self.lyric_syllabic, self.lyric_extend) if self.lyric else None
+        for line in self.more_lyrics:
+            if line.verse == verse:
+                return line.text, line.syllabic, line.extend
+        return None
+
+    @property
+    def verse_count(self) -> int:
+        return max([1 if self.lyric else 0] + [line.verse for line in self.more_lyrics])
+
     @property
     def onset_f(self) -> Fraction:
         return parse_fraction(self.onset)
@@ -149,6 +172,38 @@ class Part(BaseModel):
     transposition: int = 0  # chromatic semitones (transposing parts: flagged, not applied inline)
 
 
+MarkingKind = Literal["dynamic", "wedge", "words", "fermata", "segno", "coda", "jump"]
+
+
+class Marking(BaseModel):
+    """A performance marking printed in a bar: dynamics, hairpins, words, fermatas,
+    and the signs that steer playback (segno, coda, D.C./D.S./Fine/To Coda).
+
+    ``value`` by kind: dynamic -> "p", "mf", "sfz" ...; wedge -> "crescendo",
+    "diminuendo" or "stop"; words -> the text ("cresc.", "rit.", "dolce");
+    fermata -> "fermata"; segno/coda -> the sign; jump -> "dacapo", "dalsegno",
+    "fine" or "tocoda". ``text`` is what is printed when it differs from ``value``.
+    """
+
+    kind: MarkingKind
+    value: str = Field(min_length=1, max_length=120)
+    text: str | None = Field(default=None, max_length=200)
+    offset: str = "0"  # exact rational, quarters from the start of the bar
+    part_id: str | None = None  # None: the whole score
+
+    @field_validator("offset")
+    @classmethod
+    def _check_offset(cls, v: str) -> str:
+        f = parse_fraction(v)
+        if f < 0:
+            raise ValueError(f"marking offset must not be negative, got {f}")
+        return format_fraction(f)
+
+    @property
+    def offset_f(self) -> Fraction:
+        return parse_fraction(self.offset)
+
+
 class Measure(BaseModel):
     """A *global* measure line containing the ordered events of all parts."""
 
@@ -164,6 +219,7 @@ class Measure(BaseModel):
     repeat_ending: int | None = None  # ending number for first/second time bars
     start_offset: str  # exact rational onset of the measure (abs from score start)
     events: list[MusicEvent] = Field(default_factory=list)
+    markings: list[Marking] = Field(default_factory=list)
     provenance: Provenance | None = None
 
     @field_validator("start_offset")

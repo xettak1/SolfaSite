@@ -8,14 +8,18 @@ from pathlib import Path
 import pytest
 from solfa_omr.solfa_pdf import parse_solfa_pdf
 from solfa_omr.tonic_layout import (
+    Glyph,
+    TextLine,
     TonicLayoutError,
+    _fix_missing_octave_marks,
+    _syllables,
     is_notation_line,
     parse_tonic_pdf,
     read_tonic_layout,
 )
 
 from music_engine.exporters.musicxml import score_to_musicxml
-from music_engine.models.score import NormalizedScore
+from music_engine.models.score import MusicEvent, NormalizedScore, WrittenPitch
 
 SAMPLES = Path(__file__).resolve().parents[3] / "test"
 
@@ -51,6 +55,8 @@ def make_tonic_pdf(
     *,
     header: bool = True,
     barlines: tuple[int, ...] = BARLINES,
+    words: list[tuple[float, str]] = (),  # type: ignore[assignment]
+    more_words: list[tuple[float, float, str]] = (),  # type: ignore[assignment]  # (x, baseline, text)
 ) -> bytes:
     commands: list[str] = []
     if header:
@@ -60,6 +66,10 @@ def make_tonic_pdf(
         baseline = 700 - 15 * row
         for bar, text in enumerate(voice_bars[voice]):
             commands.append(f"BT /F1 10 Tf {barlines[bar] + 10} {baseline} Td {_run(text)} ET\n")
+    for x, text in words:  # the words line, between alto and tenor
+        commands.append(f"BT /F1 8 Tf {x} 677 Td ({text}) Tj ET\n")
+    for x, y, text in more_words:
+        commands.append(f"BT /F1 8 Tf {x} {y} Td ({text}) Tj ET\n")
     for x in barlines:
         commands.append(f"0.8 w {x} 648 m {x} 712 l S\n")
     stream = "".join(commands).encode("ascii")
@@ -128,7 +138,7 @@ def test_sheet_becomes_a_staff_score_with_per_staff_octaves() -> None:
     assert _notes(score, "T") == [["A3/1", "C4/1", "D4/1"], ["C4/2", "C4/1"]]
     assert _notes(score, "B") == [["F3/1", "C3/1", "Bb2/1"], ["A2/2", "F3/1"]]
     assert [p.clef for p in score.parts] == ["G-2", "G-2", "F-4", "F-4"]
-    assert {f.code for f in findings} <= {"R_REVERSE_LYRICS_REVIEW"}
+    assert not findings
 
 
 def test_short_first_bar_is_a_pickup_and_holds_tie_across_bars() -> None:
@@ -188,4 +198,124 @@ def test_sample_sheets(name: str, bars: int, doh: str) -> None:
     assert len(score.measures) == bars
     assert context.tonic == doh
     assert not [f for f in findings if f.severity == "error"]
-    assert {f.code for f in findings} <= {"R_TONIC_REPEATS", "R_REVERSE_LYRICS_REVIEW"}
+    assert {f.code for f in findings} <= {
+        "R_TONIC_REPEATS", "R_TONIC_LYRICS", "R_TONIC_LYRICS_UNPLACED", "R_TONIC_OCTAVE_MARK"
+    }
+    # "deeds." and "and com-fort" are words, not D.S. and D.C.
+    assert not [k for m in score.measures for k in m.markings if k.value in ("dacapo", "dalsegno")]
+    # A side note in an empty cell of the table is not a verse.
+    assert not any(e.more_lyrics for m in score.measures for e in m.events)
+    sung = [e for m in score.measures for e in m.events if e.lyric]
+    assert len(sung) > 100
+    assert sum(e.part_id == "S" for e in sung) > 0.6 * len(sung)
+
+
+def _words(score: NormalizedScore, part_id: str, verse: int = 1) -> list[str]:
+    hyphens = {"begin": "{}-", "middle": "-{}-", "end": "{}", "single": "{}"}
+    found = [
+        e.lyric_for(verse)
+        for m in score.measures
+        for e in sorted(m.events, key=lambda e: Fraction(e.onset))
+        if e.part_id == part_id
+    ]
+    return [hyphens[w[1] or "single"].format(w[0]) for w in found if w is not None]
+
+
+# Wide gaps so each syllable can be printed under its note.
+WORDS_BARS = {
+    "S": ["d     :-     :m"],
+    "A": ["d     :r     :m"],
+    "T": ["m     :s     :s"],
+    "B": ["d     :s_1     :d"],
+}
+
+
+def test_words_line_goes_on_the_notes_above_it() -> None:
+    # "Glo - ry be": the soprano holds on the second beat, so "ry" is the alto's.
+    pdf = make_tonic_pdf(WORDS_BARS, barlines=(60, 200), words=[(70, "Glo"), (84, "-"), (92, "ry"), (112, "be")])
+    score, _context, findings = parse_tonic_pdf(pdf, source_name="words.pdf")
+    assert _words(score, "S") == ["Glo-", "be"]
+    assert _words(score, "A") == ["ry"]
+    assert _words(score, "T") == [] and _words(score, "B") == []
+    assert {f.code for f in findings} == {"R_TONIC_LYRICS"}
+
+
+def test_syllables_without_hyphens_are_split_at_gaps() -> None:
+    # Some sheets set "Mi da" apart with a gap and no hyphen (no space in the
+    # text); a space ends the word, and a hyphen glyph joins syllables too.
+    def glyphs(spec: str) -> TextLine:
+        line = TextLine(0.0)
+        x = 0.0
+        for char in spec:
+            if char == "~":  # a gap with no space in the text
+                x += 10
+            elif char == " ":
+                x += 10
+                line.glyphs.append(Glyph("", x, x, 0, 0))  # marker, removed below
+            else:
+                spaced = bool(line.glyphs) and line.glyphs[-1].text == ""
+                if spaced:
+                    line.glyphs.pop()
+                line.glyphs.append(Glyph(char, x, x + 4, 0, 6, space_before=spaced))
+                x += 4
+        return line
+
+    def read(spec: str) -> list[str]:
+        hyphens = {"begin": "{}-", "middle": "-{}-", "end": "{}", "single": "{}"}
+        return [hyphens[s.syllabic].format(s.text) for s in _syllables(glyphs(spec))]
+
+    assert read("Mi~da a kpe") == ["Mi-", "da", "a", "kpe"]
+    assert read("de – vil po–wer") == ["de-", "vil", "po-", "wer"]
+    assert read("temp-ta – tions, my") == ["temp-", "-ta-", "tions,", "my"]
+    assert read(": : trials") == ["trials"]
+
+
+def test_every_printed_words_line_is_kept_as_a_verse() -> None:
+    bars = {**WORDS_BARS, "S": ["d     :r     :m"], "B": ["d     :s     :d"]}
+    pdf = make_tonic_pdf(
+        bars,
+        barlines=(60, 200),
+        more_words=[
+            (70, 680, "Glo"), (84, 680, "-"), (92, 680, "ry"), (112, 680, "be"),  # verse 1
+            (70, 673, "The"), (92, 673, "to"), (112, 673, "God"),  # verse 2, under it
+            (70, 648, "A"), (92, 648, "men"), (112, 648, "so"),  # the bass's own line
+        ],
+    )
+    score, _context, _findings = parse_tonic_pdf(pdf, source_name="verses.pdf")
+    assert _words(score, "S") == ["Glo-", "ry", "be"]
+    assert _words(score, "S", 2) == ["The", "to", "God"]
+    assert _words(score, "B") == ["A", "men", "so"]
+    assert _words(score, "B", 2) == []
+    # Every verse goes out to MusicXML, numbered.
+    xml = score_to_musicxml(score).decode()
+    assert '<lyric number="2">' in xml and "<text>The</text>" in xml
+
+
+def test_markings_above_the_soprano_are_kept() -> None:
+    bars = {**WORDS_BARS, "S": ["d     :r     :m"]}
+    pdf = make_tonic_pdf(
+        bars, barlines=(60, 200), more_words=[(70, 712, "p"), (92, 712, "cresc."), (112, 712, "D.C.")]
+    )
+    score, _context, _findings = parse_tonic_pdf(pdf, source_name="marks.pdf")
+    got = [(m.kind, m.value, m.offset) for m in score.measures[0].markings]
+    assert got == [("dynamic", "p", "0"), ("words", "cresc.", "1"), ("jump", "dacapo", "2")]
+
+
+def test_a_missing_octave_mark_is_put_right() -> None:
+    """A soprano note printed without its mark falls below the alto between two high notes."""
+    def bar(*notes: tuple[str, int]) -> list[MusicEvent]:
+        return [
+            MusicEvent(event_id=f"{voice}{i}", part_id=voice, measure_id="m1", onset=str(i), duration="1", kind="note",
+                       pitch=WrittenPitch(step=name[0], octave=int(name[1])))
+            for i, (name, voice) in enumerate(notes)
+        ]
+
+    soprano = bar(("F5", "S"), ("G4", "S"), ("E5", "S"))
+    alto = bar(("B4", "A"), ("B4", "A"), ("G4", "A"))
+    findings = _fix_missing_octave_marks([soprano + alto], ["S", "A"])
+    assert [e.pitch.octave for e in soprano if e.pitch] == [5, 5, 5]
+    assert [f.code for f in findings] == ["R_TONIC_OCTAVE_MARK"]
+    # The same leap that stays above the alto is what the composer wrote.
+    soprano = bar(("F5", "S"), ("G4", "S"), ("E5", "S"))
+    low = bar(("D4", "A"), ("D4", "A"), ("D4", "A"))
+    assert not _fix_missing_octave_marks([soprano + low], ["S", "A"])

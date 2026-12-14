@@ -2,98 +2,136 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
-  <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-  <title>SolfaSite - Sign in</title>
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-  <link href="https://fonts.googleapis.com" rel="preconnect"/>
-  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,300..900;1,300..900&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&amp;display=swap" rel="stylesheet"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Sign in · SolfaSite</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600;700&amp;display=swap" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0" rel="stylesheet"/>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/tailwind.config.js"></script>
+  <link rel="stylesheet" href="/ui.css"/>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
 </head>
-<body class="bg-surface font-body-md text-body-md text-on-surface antialiased">
-<main class="w-full min-h-screen bg-surface flex items-center justify-center p-gutter-desktop">
-  <div class="flex flex-col w-full max-w-md mx-auto space-y-space-lg text-on-surface">
-    <div class="flex flex-col items-center gap-space-sm text-center">
-      <div class="w-14 h-14 rounded-full bg-primary flex items-center justify-center shadow-md">
-        <span class="font-solfa-cell text-headline-md text-on-primary font-bold">&#119070;</span>
-      </div>
-      <h1 class="font-headline-lg text-headline-lg text-primary tracking-tight font-medium">SolfaSite</h1>
-      <p class="font-body-sm text-body-sm text-on-surface-variant max-w-xs">Deterministic tonic sol-fa conversion and score review.</p>
+<body>
+<main class="min-h-screen grid lg:grid-cols-[1fr_minmax(440px,520px)]">
+  <!-- Brand panel -->
+  <section class="hidden lg:flex flex-col justify-between bg-brand-800 text-white p-12 relative overflow-hidden">
+    <div class="flex items-center gap-2.5">
+      <span class="w-9 h-9 rounded-lg bg-white text-brand-800 flex items-center justify-center font-mono text-[14px] font-bold">d·r</span>
+      <span class="font-semibold text-[17px]">SolfaSite</span>
     </div>
-    <div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
-      <div class="flex p-0.5 bg-surface-container-high rounded-lg" role="tablist">
-        <button id="tab-signin" class="flex-1 py-2 rounded-lg bg-surface-container-lowest text-on-surface font-label-md text-label-md font-semibold shadow-sm transition-all" role="tab" aria-selected="true" type="button">Sign in</button>
-        <button id="tab-register" class="flex-1 py-2 rounded-lg text-on-surface-variant hover:text-on-surface font-label-md text-label-md transition-all" role="tab" aria-selected="false" type="button">Create account</button>
+    <div class="max-w-lg">
+      <h1 class="text-[34px] leading-[1.15] font-semibold">Turn printed scores into tonic sol-fa, and sol-fa back into staff notation.</h1>
+      <p class="mt-4 text-[15px] text-brand-100/90 leading-relaxed">Upload a MusicXML file, a staff PDF or a printed sol-fa sheet. SolfaSite reads it, writes it out in the other notation, and flags anything a musician should check.</p>
+      <div class="mt-10 rounded-xl bg-white/[.07] border border-white/10 p-5 font-mono text-[14px] leading-7 text-brand-50">
+        <div class="text-[12px] font-sans text-brand-200 mb-2">Doh is F · 3/4</div>
+        <div><span class="text-brand-200 mr-3">S</span>| d   :m   :s   | l   :-   .s  :f   |</div>
+        <div><span class="text-brand-200 mr-3">A</span>| s₁  :d   :m   | f   :-   .m  :r   |</div>
+        <div><span class="text-brand-200 mr-3">T</span>| m   :s   :d¹  | d¹  :-   .d¹ :l   |</div>
+        <div><span class="text-brand-200 mr-3">B</span>| d   :d   :d   | f₁  :-   .f₁ :f₁  |</div>
       </div>
-      <div id="session-alert" class="hidden p-space-sm rounded-lg bg-error-container text-on-error-container flex items-center gap-space-sm font-label-sm text-label-sm">
-        <span class="material-symbols-outlined text-[16px]">schedule</span><span>Session expired. Please sign in again.</span>
-      </div>
-      <form id="auth-form" class="flex flex-col gap-space-md" role="tabpanel">
-        <div class="flex flex-col gap-1">
-          <label class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider" for="signin-email">Email</label>
-          <input class="px-space-sm py-2 rounded-lg bg-surface-container-low font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary" id="signin-email" name="email" type="email" autocomplete="email" placeholder="name@example.com" required />
-        </div>
-<div class="flex flex-col gap-1 relative">
-          <label class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider" for="signin-password">Password</label>
-          <input class="px-space-sm py-2 rounded-lg bg-surface-container-low font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary pr-10" id="signin-password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required />
-            <button type="button" class="absolute right-2 top-2 bg-surface-container-low hover:bg-surface-container-high rounded px-2 py-1 text-xs font-label-sm text-label-sm text-outline-variant transition-colors" data-toggle-password="signin-password" aria-label="Show password">Show</button>
-        </div>
-        <p id="auth-error" class="text-body-sm text-error font-label-sm hidden" role="alert"></p>
-        <button id="auth-submit" class="w-full py-2.5 rounded-lg bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-primary-container transition-colors shadow-sm flex items-center justify-center gap-space-xs" type="submit">
-          <span>Sign in</span><span class="material-symbols-outlined text-[16px]">arrow_forward</span>
-        </button>
-      </form>
-      <form id="register-form" class="flex flex-col gap-space-md hidden" role="tabpanel">
-        <div class="flex flex-col gap-1">
-          <label class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider" for="register-email">Email</label>
-          <input class="px-space-sm py-2 rounded-lg bg-surface-container-low font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary" id="register-email" name="email" type="email" autocomplete="email" placeholder="name@example.com" required />
-        <div class="flex flex-col gap-1 relative">
-        <div class="flex flex-col gap-1">
-          <label class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider" for="register-password">New password</label>
-          <input class="px-space-sm py-2 rounded-lg bg-surface-container-low font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary pr-10" id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required />
-              <button type="button" class="absolute right-2 top-2 bg-surface-container-low hover:bg-surface-container-high rounded px-2 py-1 text-xs font-label-sm text-label-sm text-outline-variant transition-colors" data-toggle-password="register-password" aria-label="Show password">Show</button>
-        </div>
-        <p id="register-error" class="text-body-sm text-error font-label-sm hidden" role="alert"></p>
-        <button id="register-submit" class="w-full py-2.5 rounded-lg bg-primary text-on-primary font-label-md text-label-md font-semibold hover:bg-primary-container transition-colors shadow-sm flex items-center justify-center gap-space-xs" type="submit">
-          <span>Create account</span><span class="material-symbols-outlined text-[16px]">person_add</span>
-        </button>
-      </form>
     </div>
-    <p class="text-center font-label-sm text-label-sm text-outline">Recognition results need a musician's review.</p>
-  </div>
+    <ul class="flex flex-wrap gap-x-8 gap-y-2 text-[13.5px] text-brand-100/90">
+      <li class="flex items-center gap-2"><span class="material-symbols-outlined icon-sm">check</span>Staff → sol-fa</li>
+      <li class="flex items-center gap-2"><span class="material-symbols-outlined icon-sm">check</span>Sol-fa → staff</li>
+      <li class="flex items-center gap-2"><span class="material-symbols-outlined icon-sm">check</span>PDF export and playback</li>
+    </ul>
+  </section>
+
+  <!-- Form panel -->
+  <section class="flex items-center justify-center p-6 sm:p-10 bg-white">
+    <div class="w-full max-w-[380px]">
+      <div class="lg:hidden flex items-center gap-2.5 mb-10">
+        <span class="w-9 h-9 rounded-lg bg-brand-600 text-white flex items-center justify-center font-mono text-[14px] font-bold">d·r</span>
+        <span class="font-semibold text-[17px]">SolfaSite</span>
+      </div>
+      <h2 class="text-[24px] font-semibold" id="form-title">Welcome back</h2>
+      <p class="text-muted mt-1 mb-6" id="form-subtitle">Sign in to open your scores.</p>
+
+      <div class="seg w-full mb-6" role="tablist">
+        <button type="button" class="flex-1" id="tab-signin" role="tab" aria-selected="true">Sign in</button>
+        <button type="button" class="flex-1" id="tab-register" role="tab" aria-selected="false">Create account</button>
+      </div>
+
+      <div id="session-alert" class="notice notice-warning mb-5 hidden"><span class="material-symbols-outlined">schedule</span><span>Your session expired. Please sign in again.</span></div>
+
+      <form id="auth-form" class="flex flex-col gap-4" novalidate>
+        <div>
+          <label class="label" for="email">Email</label>
+          <input class="input" id="email" name="email" type="email" autocomplete="email" placeholder="name@example.com" required/>
+        </div>
+        <div>
+          <label class="label" for="password">Password</label>
+          <div class="relative">
+            <input class="input pr-16" id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required/>
+            <button type="button" class="btn btn-ghost btn-sm absolute right-1 top-1/2 -translate-y-1/2" id="toggle-password" aria-label="Show password">Show</button>
+          </div>
+          <p class="hint hidden" id="password-hint">At least 12 characters.</p>
+        </div>
+        <div id="auth-error" class="notice notice-danger hidden" role="alert"><span class="material-symbols-outlined">error</span><span></span></div>
+        <button class="btn btn-primary btn-lg w-full mt-1" id="auth-submit" type="submit">Sign in</button>
+      </form>
+      <p class="text-[12.5px] text-muted mt-8 text-center">Results are read by a machine. A musician should check them before use.</p>
+    </div>
+  </section>
 </main>
 <script src="/shell.js"></script>
 <script>
 (function () {
-  const tabSignin = $("#tab-signin"), tabRegister = $("#tab-register");
-  const authForm = $("#auth-form"), registerForm = $("#register-form");
-  const authError = $("#auth-error"), registerError = $("#register-error");
-  const authSubmit = $("#auth-submit"), registerSubmit = $("#register-submit");
-  if (getToken()) { window.location.href = "/library.html"; return; }
-  if (new URLSearchParams(window.location.search).get("expired")) $("#session-alert").classList.remove("hidden");
-  function switchTab(tab) {
-    const isSignin = tab === "signin";
-    tabSignin.className = isSignin ? "flex-1 py-2 rounded-lg bg-surface-container-lowest text-on-surface font-label-md text-label-md font-semibold shadow-sm transition-all" : "flex-1 py-2 rounded-lg text-on-surface-variant hover:text-on-surface font-label-md text-label-md transition-all";
-    tabRegister.className = !isSignin ? "flex-1 py-2 rounded-lg bg-surface-container-lowest text-on-surface font-label-md text-label-md font-semibold shadow-sm transition-all" : "flex-1 py-2 rounded-lg text-on-surface-variant hover:text-on-surface font-label-md text-label-md transition-all";
-    authForm.classList.toggle("hidden", !isSignin); registerForm.classList.toggle("hidden", isSignin);
-    authError.classList.add("hidden"); registerError.classList.add("hidden");
+  if (getToken()) { window.location.href = pageAfterSignIn(); return; }
+  const query = new URLSearchParams(window.location.search);
+  if (query.get("idle")) $("#session-alert span:last-child").textContent = "You were signed out because the page was not in use. Sign in to carry on where you left off.";
+  if (query.get("idle") || query.get("expired")) $("#session-alert").classList.remove("hidden");
+  const form = $("#auth-form"), submit = $("#auth-submit"), errorBox = $("#auth-error");
+  const password = $("#password");
+  let mode = "signin";
+
+  function setMode(next) {
+    mode = next;
+    const signin = mode === "signin";
+    $("#tab-signin").setAttribute("aria-selected", String(signin));
+    $("#tab-register").setAttribute("aria-selected", String(!signin));
+    $("#form-title").textContent = signin ? "Welcome back" : "Create your account";
+    $("#form-subtitle").textContent = signin ? "Sign in to open your scores." : "It takes a few seconds. All you need is an email and a password.";
+    submit.textContent = signin ? "Sign in" : "Create account";
+    password.autocomplete = signin ? "current-password" : "new-password";
+    $("#password-hint").classList.toggle("hidden", signin);
+    errorBox.classList.add("hidden");
   }
-  tabSignin.addEventListener("click", () => switchTab("signin"));
-  tabRegister.addEventListener("click", () => switchTab("register"));
-  async function doAuth(endpoint, form, errorEl, button) {
-    errorEl.classList.add("hidden"); button.disabled = true;
+  $("#tab-signin").addEventListener("click", () => setMode("signin"));
+  $("#tab-register").addEventListener("click", () => setMode("register"));
+
+  $("#toggle-password").addEventListener("click", (e) => {
+    const show = password.type === "password";
+    password.type = show ? "text" : "password";
+    e.currentTarget.textContent = show ? "Hide" : "Show";
+    e.currentTarget.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  });
+
+  function showError(message) { errorBox.querySelector("span:last-child").textContent = message; errorBox.classList.remove("hidden"); }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errorBox.classList.add("hidden");
+    const email = $("#email").value.trim();
+    if (!email || !$("#email").checkValidity()) return showError("Enter a valid email address.");
+    if (password.value.length < 12) return showError("The password must be at least 12 characters.");
+    submit.disabled = true;
+    const label = submit.textContent;
+    submit.innerHTML = '<span class="spinner"></span>';
     try {
-      const data = Object.fromEntries(new FormData(form));
-      const result = await request(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-      setToken(result.access_token); sessionStorage.setItem("solfasite-user", data.email);
-      window.location.href = "/library.html";
-    } catch (err) { errorEl.textContent = err.message; errorEl.classList.remove("hidden"); }
-    finally { button.disabled = false; }
-  }
-  authForm.addEventListener("submit", (e) => { e.preventDefault(); doAuth("/auth/token", authForm, authError, authSubmit); });
-  $$("[data-toggle-password]").forEach(btn => { btn.addEventListener("click", () => { const input = $(`#${btn.dataset.togglePassword}`); const showing = input.type === "text"; input.type = showing ? "password" : "text"; btn.textContent = showing ? "Show" : "Hide"; }); });
-  registerForm.addEventListener("submit", (e) => { e.preventDefault(); doAuth("/auth/register", registerForm, registerError, registerSubmit); });
+      const result = await postJson(mode === "signin" ? "/auth/token" : "/auth/register", { email, password: password.value });
+      setToken(result.access_token);
+      sessionStorage.setItem("solfasite-user", email);
+      sessionStorage.setItem("solfasite-idle", String(result.idle_timeout_seconds));
+      window.location.href = pageAfterSignIn();
+    } catch (err) {
+      showError(err.message);
+      submit.disabled = false;
+      submit.textContent = label;
+    }
+  });
 })();
 </script>
 </body>
