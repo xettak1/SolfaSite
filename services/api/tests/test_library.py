@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from workers.tasks import process_musicxml
 
+from app.limits import upload_rate_limit
 from app.main import app
 
 SONG: dict[str, Any] = {
@@ -20,8 +21,10 @@ SONG: dict[str, Any] = {
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
+    app.dependency_overrides[upload_rate_limit] = lambda: None
     with TestClient(app) as test_client:
         yield test_client
+    app.dependency_overrides.clear()
 
 
 @pytest.fixture

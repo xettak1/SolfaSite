@@ -12,7 +12,8 @@ depends_on = None
 def upgrade() -> None:
     op.add_column("projects", sa.Column("last_accessed_at", sa.DateTime(timezone=True), nullable=True))
     op.execute("UPDATE projects SET last_accessed_at = created_at")
-    op.alter_column("projects", "last_accessed_at", nullable=False)
+    with op.batch_alter_table("projects") as batch_op:  # SQLite can only change a column this way
+        batch_op.alter_column("last_accessed_at", existing_type=sa.DateTime(timezone=True), nullable=False)
     op.create_index("ix_projects_last_accessed_at", "projects", ["last_accessed_at"])
     with op.batch_alter_table("revisions") as batch_op:
         batch_op.drop_constraint("uq_revision_interpretation", type_="unique")
