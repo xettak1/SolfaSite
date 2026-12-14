@@ -16,6 +16,7 @@ pitch and are flagged (no concert-pitch rewriting).
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -60,6 +61,11 @@ LiteralTie = Literal["none", "start", "stop", "continue"]
 MAX_XML_BYTES = 25 * 1024 * 1024
 MAX_MXL_MEMBERS = 64
 MAX_DECOMPRESSED_BYTES = 100 * 1024 * 1024
+
+# Characters XML has no place for, raw or as a reference (&#19;). Sibelius writes
+# them where a text font keeps a music sign on a control code.
+_CONTROL_BYTES = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_CHARACTER_REFERENCE = re.compile(rb"&#(x[0-9a-fA-F]{1,8}|[0-9]{1,10});")
 
 _ACCIDENTAL_ALTER: dict[str, int] = {
     "sharp": 1,
@@ -182,11 +188,30 @@ def _time_signature(time_el: Element, origin: str) -> tuple[TimeSignature | None
     return signature, note
 
 
+def _without_control_characters(raw: bytes) -> bytes:
+    """``raw`` without the control characters that make a whole file unreadable."""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw  # UTF-16: zero bytes are part of ordinary letters
+
+    def keep(match: re.Match[bytes]) -> bytes:
+        digits = match.group(1)
+        code = int(digits[1:], 16) if digits[:1] == b"x" else int(digits)
+        return b"" if code < 32 and code not in (9, 10, 13) else match.group(0)
+
+    return _CHARACTER_REFERENCE.sub(keep, _CONTROL_BYTES.sub(b"", raw))
+
+
 def _parse_xml_root(raw: bytes, origin: str, *, require_score_partwise: bool = True) -> Element:
     if len(raw) > MAX_XML_BYTES:
         raise ImportError_(f"{origin}: file exceeds the {MAX_XML_BYTES // (1024 * 1024)} MB cap")
     try:
-        root = cast(Element, DefusedET.parse(io.BytesIO(raw)).getroot())
+        try:
+            root = cast(Element, DefusedET.parse(io.BytesIO(raw)).getroot())
+        except ParseError:
+            cleaned = _without_control_characters(raw)
+            if cleaned == raw:
+                raise
+            root = cast(Element, DefusedET.parse(io.BytesIO(cleaned)).getroot())
     except ParseError as exc:
         raise ImportError_(f"{origin}: invalid XML: {exc}") from exc
     except (DTDForbidden, EntitiesForbidden, ExternalReferenceForbidden) as exc:
@@ -419,8 +444,9 @@ class _PartWalk:
     part_id: str
     label: str
     records: list[_MeasureRecord] = field(default_factory=list)
-    events_by_measure: dict[str, list[MusicEvent]] = field(default_factory=dict)
-    markings_by_measure: dict[str, list[Marking]] = field(default_factory=dict)
+    # By the bar's place in the part: printed numbers can repeat ("X", or 1 after a repeat).
+    events_by_measure: dict[int, list[MusicEvent]] = field(default_factory=dict)
+    markings_by_measure: dict[int, list[Marking]] = field(default_factory=dict)
     clef_by_staff: dict[int, str] = field(default_factory=dict)
     octave_shift_by_staff: dict[int, int] = field(default_factory=dict)
     transpose_semitones: int = 0
@@ -589,8 +615,8 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
                 ending=ending_here,
             )
         )
-        walk.events_by_measure[clean_label] = events_here
-        walk.markings_by_measure[clean_label] = markings_here
+        walk.events_by_measure[m_index - 1] = events_here
+        walk.markings_by_measure[m_index - 1] = markings_here
         measure_start += length
 
     # Clef state might be set after the first measure if attributes appear later;
@@ -977,23 +1003,37 @@ def _merge_measures(
             f"parts disagree on measure count: {counts}; SATB rendering requires aligned bars"
         )
     measures: list[Measure] = []
+    labels = {record.label for record in base.records}
+    measure_ids: set[str] = set()
+    start = base.records[0].start
     for idx, base_record in enumerate(base.records):
         label = base_record.label
-        start = base_record.start
-        length = base_record.length
+        measure_id, place = label, idx + 1
+        while measure_id in measure_ids or (measure_id != label and measure_id in labels):
+            measure_id, place = f"m{place}", place + 1
+        measure_ids.add(measure_id)
+        # A bar starts at one moment for every part. Where a part has too few or too
+        # many beats, the bar lasts as long as its longest part, so that the fault
+        # stays in this bar and doesn't push the part's later bars out of place.
+        length = max(w.records[idx].length for w in walks)
+        for w in walks:
+            shift = start - w.records[idx].start
+            if shift:
+                for event in w.events_by_measure[idx]:
+                    event.onset = format_fraction(event.onset_f + shift)
         for other in walks[1:]:
             rec = other.records[idx]
-            if rec.start != start or rec.length != length:
+            if rec.length != base_record.length:
                 findings.append(
                     VerificationFinding(
                         code="E_MEASURE_GRID_MISMATCH",
                         severity="error",
                         message=(
                             f"measure {label!r}: part {other.part_id!r} spans "
-                            f"{rec.length} quarters from {rec.start}, part {base.part_id!r} "
-                            f"spans {length} from {start}"
+                            f"{rec.length} quarters, part {base.part_id!r} "
+                            f"spans {base_record.length}"
                         ),
-                        affected=[label, other.part_id, base.part_id],
+                        affected=[measure_id, other.part_id, base.part_id],
                         origin="deterministic",
                     )
                 )
@@ -1010,25 +1050,27 @@ def _merge_measures(
         repeat_end = any(w.records[idx].repeat_end for w in walks)
         ending: int | None = next((w.records[idx].ending for w in walks if w.records[idx].ending is not None), None)
         for w in walks:
-            events.extend(w.events_by_measure.get(label, []))
+            events.extend(w.events_by_measure[idx])
         events.sort(key=lambda e: (e.onset_f, e.part_id))
         # Score-wide signs (segno, coda, jumps) are often written in every part: keep one.
         markings: list[Marking] = []
         seen: set[tuple[str, str, str, str | None]] = set()
         for w in walks:
-            for marking in w.markings_by_measure.get(label, []):
+            for marking in w.markings_by_measure[idx]:
                 key = (marking.kind, marking.value, marking.offset, marking.part_id)
                 if key not in seen:
                     seen.add(key)
                     markings.append(marking)
+        # A bar with all its beats is no pickup, whatever one short part suggests.
+        full = None if time_sig is None else Fraction(4 * time_sig.numerator, time_sig.denominator)
         measures.append(
             Measure(
-                measure_id=label,
+                measure_id=measure_id,
                 number=_safe_int(label),
                 label=label,
                 time_signature=time_sig,
                 key_signature=key_sig,
-                is_pickup=any(w.records[idx].is_pickup for w in walks),
+                is_pickup=any(w.records[idx].is_pickup for w in walks) and (full is None or length < full),
                 repeat_start=repeat_start,
                 repeat_end=repeat_end,
                 repeat_ending=ending,
@@ -1037,6 +1079,7 @@ def _merge_measures(
                 markings=markings,
             )
         )
+        start += length
     return measures, findings
 
 
