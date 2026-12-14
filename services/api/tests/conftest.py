@@ -18,6 +18,7 @@ os.environ["STORAGE_BACKEND"] = "local"
 os.environ["STORAGE_ROOT"] = str(_tmp_path / "uploads")
 os.environ["ACCOUNTS_PER_ADDRESS_PER_HOUR"] = "100000"  # every test registers from one address
 os.environ["SMTP_HOST"] = ""
+os.environ["REDIS_URL"] = "redis://127.0.0.1:1/0"  # nothing listens there: CI has no Redis, so no test may need one
 os.environ["SECRET_KEY"] = "api-test-secret-key-long-enough-for-tests"
 
 
