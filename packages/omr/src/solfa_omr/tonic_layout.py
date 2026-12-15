@@ -109,6 +109,8 @@ class Glyph:
 class TextLine:
     baseline: float
     glyphs: list[Glyph] = field(default_factory=list)
+    # Words set under a staff, a syllable under each note: syllables stand closer together.
+    tight: bool = False
 
     def text(self) -> str:
         out: list[str] = []
@@ -190,6 +192,9 @@ class TonicLayout:
     marks: list[list[tuple[float, str, str, str]]] = field(default_factory=list)
     composer: str | None = None
     subtitle: str | None = None
+    # Sol-fa printed with the staff counts every voice's octave marks from the same doh
+    # (the tenor's "d" is the soprano's); a sol-fa table counts the lower voices' from a lower one.
+    one_doh: bool = False
 
 
 # --------------------------------------------------------------------------- page geometry
@@ -268,6 +273,13 @@ def _text_lines(glyphs: list[Glyph]) -> list[TextLine]:
         for position, glyph in enumerate(line.glyphs):
             if glyph.text in _UNICODE_MARKS:
                 glyph.mark = _UNICODE_MARKS[glyph.text]
+            elif glyph.text == "|" and (glyph.top - glyph.bottom) < 0.7 * letter_height and position:
+                # A short stroke under the line right after a note: a low octave ("s|" is s,).
+                before = line.glyphs[position - 1]
+                note = line.glyphs[position - 2] if position > 1 and before.text == ":" else None
+                if before.mark < 0 or (before.text.isalpha() and glyph.x0 - before.x1 < 3) \
+                        or (note is not None and note.text.isalpha() and glyph.x0 - note.x1 < 6):
+                    glyph.mark = -1
             elif glyph.text in _MARK_GLYPHS:
                 # Measure against the note the mark follows: single cells are
                 # sometimes set a point or two off the row's baseline.
@@ -314,6 +326,8 @@ def _tokens(glyphs: list[Glyph], dividers: list[float]) -> list[Token]:
         if glyph.mark:
             if tokens and tokens[-1].kind == "note":
                 tokens[-1].rank += glyph.mark
+            elif glyph.mark < 0 and len(tokens) > 1 and tokens[-1].text == ":" and tokens[-2].kind == "note":
+                tokens[-2].rank += glyph.mark  # "m:|" - the stroke printed just past the colon
             else:
                 tokens.append(Token("unknown", glyph.text, glyph.x0))
             index += 1
@@ -321,6 +335,11 @@ def _tokens(glyphs: list[Glyph], dividers: list[float]) -> list[Token]:
         text = glyph.text
         if text in _UPPER_TICKS and tokens and tokens[-1].kind == "note":
             tokens[-1].rank += 1
+            index += 1
+            continue
+        if text in _UPPER_TICKS and len(tokens) > 1 and tokens[-1].kind == "sep" and tokens[-2].kind == "note" \
+                and glyph.x0 - tokens[-1].x < 3:
+            tokens[-2].rank += 1  # "m|'" - the tick printed just past the stroke after its note
             index += 1
             continue
         if text.isalpha():
@@ -597,6 +616,7 @@ class _System:
     labels: list[TextLine]
     words: list[TextLine] = field(default_factory=list)  # between alto and tenor, top first
     lower_words: list[TextLine] = field(default_factory=list)  # under the bass, inside the table
+    with_staff: bool = False  # sol-fa printed above and below the staves; bars from the system's barlines
 
 
 def _has_words(line: TextLine) -> bool:
@@ -606,8 +626,8 @@ def _has_words(line: TextLine) -> bool:
 def _systems(lines: list[TextLine], rules: list[Rule]) -> list[_System]:
     voice_lines = [line for line in lines if is_notation_line(line.notation())]
     solid = [rule for rule in rules if not rule.dashed]
-    systems: list[_System] = []
-    used: set[int] = set()
+    systems: list[_System] = _staff_systems(voice_lines, lines, rules)
+    used: set[int] = {id(line) for system in systems for line in system.lines}
     for line in voice_lines:
         if id(line) in used:
             continue
@@ -639,7 +659,110 @@ def _systems(lines: list[TextLine], rules: list[Rule]) -> list[_System]:
                 (o for o in others if bottom - 2 <= o.baseline < bass), key=lambda o: -o.baseline
             )
         systems.append(system)
+    return sorted(systems, key=lambda system: -max(line.baseline for line in system.lines))
+
+
+# A barline through a whole grand staff (both staves) is at least this tall; stems are far shorter.
+_SYSTEM_BARLINE = 60.0
+# Sol-fa printed with a staff sits this close above the upper staff or below the lower one.
+_STAFF_REACH = 30.0
+
+
+def _staff_systems(voice_lines: list[TextLine], lines: list[TextLine], rules: list[Rule]) -> list[_System]:
+    """Sol-fa printed with the staff: soprano over the upper staff, alto under it, tenor over
+    the lower staff, bass under it. The barlines through both staves divide the bars, and
+    the tall "|" in the sol-fa lines are those same barlines."""
+    tall = [rule for rule in rules if not rule.dashed and rule.top - rule.bottom >= _SYSTEM_BARLINE]
+    spans: list[tuple[float, float]] = []
+    for rule in sorted(tall, key=lambda rule: -rule.top):
+        if not any(abs(rule.top - top) < 6 and abs(rule.bottom - bottom) < 6 for bottom, top in spans):
+            spans.append((rule.bottom, rule.top))
+    systems: list[_System] = []
+    used: set[int] = set()
+    for bottom, top in spans:
+        members = [
+            line for line in voice_lines
+            if id(line) not in used and bottom - _STAFF_REACH <= line.baseline <= top + _STAFF_REACH
+        ]
+        # Soprano over the staves and bass under them; a sol-fa table has its barlines through all four.
+        if len(members) != 4 or max(line.baseline for line in members) <= top \
+                or min(line.baseline for line in members) >= bottom:
+            continue
+        used.update(id(line) for line in members)
+        barlines = [rule for rule in tall if abs(rule.top - top) < 6 and abs(rule.bottom - bottom) < 6]
+        ordered = sorted(members, key=lambda line: -line.baseline)
+        for line in ordered:
+            _reclaim_raised(line, [other for other in lines if other not in voice_lines])
+            _strip_staff_bars(line)
+        alto, tenor = ordered[1].baseline, ordered[2].baseline
+        between = [
+            other for other in lines
+            if other not in voice_lines and tenor < other.baseline < alto and _has_words(other)
+            and not _music_font(other)
+        ]
+        system = _System(ordered, barlines, [], [
+            other for other in lines if other not in voice_lines and ordered[0].baseline + 2 <= other.baseline
+            <= ordered[0].baseline + 30
+        ], with_staff=True)
+        # The words nearer the alto are the upper voices'; those nearer the tenor the lower voices'.
+        system.words = sorted(
+            (o for o in between if alto - o.baseline <= o.baseline - tenor), key=lambda o: -o.baseline
+        )
+        system.lower_words = sorted(
+            (o for o in between if alto - o.baseline > o.baseline - tenor), key=lambda o: -o.baseline
+        )
+        if not system.words:
+            system.words, system.lower_words = system.lower_words, []
+        for words_line in between:
+            words_line.tight = True
+        systems.append(system)
     return systems
+
+
+_STAFF_GLYPHS = set("œ™˙Œ‰∑&?{}jJn")
+
+
+def _reclaim_raised(line: TextLine, others: list[TextLine]) -> None:
+    """A hold dash and an upper tick sit a little above the sol-fa baseline, so a label line
+    printed just above ("2.", "cresc.") can take them; give back the ones at the sol-fa's height."""
+    letters = [g for g in line.glyphs if g.text.isalpha()]
+    if not letters:
+        return
+    left, right = min(g.x0 for g in letters) - 20, max(g.x1 for g in letters) + 40
+    for other in others:
+        if not 0 < other.baseline - line.baseline < 8:
+            continue
+        taken = [
+            g for g in other.glyphs if left <= g.x0 <= right and (
+                (g.text in _HOLDS and 1.5 <= g.bottom - line.baseline <= 3.2)
+                or (g.text in _UPPER_TICKS and any(0 <= g.x0 - n.x1 < 3 for n in letters)
+                    and 2 <= g.bottom - line.baseline <= 6)
+            )
+        ]
+        if taken:
+            other.glyphs = [g for g in other.glyphs if g not in taken]
+            line.glyphs = sorted(line.glyphs + taken, key=lambda g: g.x0)
+
+
+def _music_font(line: TextLine) -> bool:
+    """A line of staff symbols (notes, rests, clefs) that a music font prints as letters."""
+    return sum(glyph.text in _STAFF_GLYPHS for glyph in line.glyphs) * 2 >= len(line.glyphs)
+
+
+def _strip_staff_bars(line: TextLine) -> None:
+    """Keep the sol-fa: drop the barline strokes (the tallest "|"), staff symbols a music font
+    prints as letters, and digits (bar numbers and "1." "2." endings; octaves are strokes here)."""
+    line.glyphs = [
+        g for g in line.glyphs if g.text not in _STAFF_GLYPHS and not g.text.isdigit()
+        # a word printed just above the sol-fa ("so") is not a note
+        and not (g.text.isalpha() and g.bottom - line.baseline > 2.5)
+    ]
+    strokes = [g.top - g.bottom for g in line.glyphs if g.text == "|" and not g.mark]
+    letters = sorted(g.top - g.bottom for g in line.glyphs if g.text.isalpha())
+    if strokes and letters:
+        tallest = max(strokes)
+        if tallest > 1.6 * letters[len(letters) // 2]:
+            line.glyphs = [g for g in line.glyphs if not (g.text == "|" and g.top - g.bottom > 0.8 * tallest)]
 
 
 _HYPHENS = {"-", "–", "—", "‐", "‑"}
@@ -664,7 +787,7 @@ def _syllables(line: TextLine) -> list[Syllable]:
             hyphen = bool(pieces)
             previous = glyph
             continue
-        if text and (glyph.space_before or gap > 3.0):
+        if text and (glyph.space_before or gap > (1.4 if line.tight else 3.0)):
             pieces.append((text, x, joined))
             text = ""
             hyphen = hyphen or not glyph.space_before
@@ -787,8 +910,15 @@ def _syllables_in(line: TextLine, spans: list[tuple[float, float]]) -> list[Syll
     return [syl for syl in _syllables(line) if any(left < syl.x + 1 < right for left, right in spans)]
 
 
-def _barlines_for(line: TextLine, rules: list[Rule]) -> list[float]:
-    xs = sorted(rule.x for rule in rules if rule.bottom - 2 <= line.baseline <= rule.top + 2)
+def _system_top(system: _System) -> float:
+    """Where the music of a system begins at the top (the header is above it)."""
+    if system.with_staff:
+        return max(glyph.top for glyph in system.lines[0].glyphs)
+    return max(r.top for r in system.barlines if r.bottom - 2 <= system.lines[0].baseline <= r.top + 2)
+
+
+def _barlines_for(line: TextLine, rules: list[Rule], with_staff: bool = False) -> list[float]:
+    xs = sorted(rule.x for rule in rules if with_staff or rule.bottom - 2 <= line.baseline <= rule.top + 2)
     merged: list[float] = []
     for x in xs:
         if merged and x - merged[-1] < 4.5:
@@ -852,6 +982,7 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
     title = ""
     composer: str | None = None
     subtitle: str | None = None
+    with_staff = False
     try:
         for page_index, page in enumerate(document):
             glyphs = _page_glyphs(page)
@@ -859,9 +990,9 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
             rules = _page_rules(page)
             systems = _systems(lines, rules)
             sol_fa = {id(line) for system in systems for line in system.lines}
+            with_staff = with_staff or any(system.with_staff for system in systems)
             if page_index == 0:
-                first_top = max((max(r.top for r in s.barlines if r.bottom - 2 <= s.lines[0].baseline <= r.top + 2)
-                                 for s in systems if s.lines), default=0.0)
+                first_top = max((_system_top(s) for s in systems if s.lines), default=0.0)
                 header_lines = [line for line in lines if line.baseline > first_top + 2]
                 credit_lines = {id(line) for line in header_lines}
                 heading = max(header_lines, key=lambda line: max((g.top - g.bottom for g in line.glyphs), default=0.0),
@@ -890,7 +1021,8 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
                         )
                     )
                     continue
-                line_cells = [_cells(line, _barlines_for(line, system.barlines)) for line in system.lines]
+                line_cells = [_cells(line, _barlines_for(line, system.barlines, system.with_staff))
+                              for line in system.lines]
                 counts = {len(cells) for cells in line_cells}
                 if len(counts) == 1:
                     # A thin border beside a thick repeat bar leaves an empty sliver,
@@ -992,6 +1124,7 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
     return TonicLayout(
         title, doh, minor, numerator, denominator, voice_bars, findings,
         words=words, lower_words=lower_words, marks=marks, composer=composer, subtitle=subtitle,
+        one_doh=with_staff,
     )
 
 
@@ -1432,7 +1565,8 @@ def layout_to_score(
     ]
     references = {
         voice: doh_reference_for(
-            doh.pc, profile.octave_reference, profile.octave_tie_resolves, part_is_lower_staff(voice)
+            doh.pc, profile.octave_reference, profile.octave_tie_resolves,
+            part_is_lower_staff(voice) and not layout.one_doh,
         )
         for voice in voices
     }
