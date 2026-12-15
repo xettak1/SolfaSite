@@ -61,7 +61,7 @@ def test_hyphens_join_syllables_also_over_a_barline() -> None:
 def test_what_cannot_be_read_is_reported_and_the_rest_still_sounds() -> None:
     built = build_song(_song({"S": "- :x :d :d''''''", "words": "one two three"}), "x")
     assert [(p.bar, p.voice, p.pulse) for p in built.problems[:3]] == [(0, "S", 0), (0, "S", 1), (0, "S", 3)]
-    assert built.problems[3].verse == 1 and "3 syllables but 1 note " in built.problems[3].message
+    assert built.problems[3].verse == 1 and "3 syllables but notes in only 1 place" in built.problems[3].message
     assert _line(built.score.measures[0].events) == ["r/1", "r/1", "C4/1", "r/1"]
 
 
@@ -151,6 +151,34 @@ def test_a_voice_with_words_of_its_own_sings_them_and_the_sheet_prints_them() ->
     song.bars[0].part_words = {"B": ["one two three"]}
     problems = build_song(song, "Song").problems
     assert [(p.voice, p.verse) for p in problems] == [("B", 1)]
-    # Without the switch the bass's words are kept but not sung: it follows the main words.
+    # Without the switch the bass's words are kept but not sung: it sings the main words.
     song.own_words = []
-    assert not [e for e in build_song(song, "Song").score.measures[0].events if e.part_id == "B" and e.lyric]
+    sung_now = [e.lyric for e in build_song(song, "Song").score.measures[0].events if e.part_id == "B" and e.lyric]
+    assert sung_now == ["Glo", "to"]
+
+
+def _sung(built, voice: str) -> list[str]:
+    return [
+        f"{e.pitch.step}={e.lyric}" if e.lyric else e.pitch.step
+        for m in built.score.measures for e in m.events
+        if e.part_id == voice and e.kind == "note" and e.tie not in ("stop", "continue") and e.pitch
+    ]
+
+
+def test_the_main_words_are_the_whole_choirs() -> None:
+    # A syllable stands where some voice strikes a note; each voice with a note there sings it,
+    # a voice without one sings nothing then, and a note with no syllable goes on with the one before.
+    bar = {"S": "d :- :m :f", "T": "m :- :- .f :s", "B": "d :.s, :l, :t,", "words": "Ho-ly God"}
+    built = build_song(_song(bar), "x")
+    assert _sung(built, "S") == ["C=Ho", "E=ly", "F=God"]
+    assert _sung(built, "T") == ["E=Ho", "F", "G=God"]
+    assert _sung(built, "B") == ["C=Ho", "G", "A=ly", "B=God"]
+    assert not built.problems
+    # The upper voices hold: the lower ones carry the syllables, and that is no mistake.
+    built = build_song(_song({"S": "d :- :- :-", "A": "d :- :- :-", "T": "m :f :s :l", "B": "d :r :m :f",
+                              "words": "A-men a-men"}), "x")
+    assert _sung(built, "T") == ["E=A", "F=men", "G=a", "A=men"] and _sung(built, "S") == ["C=A"]
+    assert not built.problems
+    # Every syllable needs a note somewhere.
+    built = build_song(_song({"S": "d :- :- :-", "B": "d :- :s, :-", "words": "one two three"}), "x")
+    assert [p.message for p in built.problems] == ["3 syllables but notes in only 2 places of this bar."]
