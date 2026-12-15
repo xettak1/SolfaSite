@@ -1679,7 +1679,27 @@
     } finally { button.disabled = false; }
   });
 
-  loadRevision();
+  // After a refresh the page comes back as it was: tab, filter, selection, scroll, half-typed edits.
+  const view = viewMemory(`review-${pid}`), was = view.saved;
+  onLeave(() => view.keep({
+    tab: $("#tab-edit").getAttribute("aria-selected") === "true" ? "edit" : "checks", filter: state.filter,
+    selected: state.mode === "edit" ? state.selected : null, multi: state.mode === "multi" ? [...state.multi] : [],
+    edit: state.mode === "edit" ? fieldsOf($("#edit-form")) : null, scrollY: window.scrollY,
+    parts: $("#play-parts").value, bpm: $("#play-bpm").value, draft: dialogDraft(detailsDialog),
+  }));
+  loadRevision().then(() => {
+    if (!state.revision) return;
+    if (was.filter && was.filter !== "all") $(`#finding-filter [data-filter="${was.filter}"]`)?.click();
+    if (was.selected && state.events.has(was.selected)) {
+      selectEvent(was.selected, { reveal: false, switchTab: false });
+      if (was.edit) restoreDraft({ fields: was.edit });
+    } else if (was.multi?.length) selectMany(was.multi, { switchTab: false });
+    if (was.tab) showTab(was.tab);
+    if (was.parts !== undefined && [...$("#play-parts").options].some((o) => o.value === was.parts)) $("#play-parts").value = was.parts;
+    if (was.bpm) $("#play-bpm").value = was.bpm;
+    if (was.scrollY) requestAnimationFrame(() => window.scrollTo(0, was.scrollY));
+    if (was.draft?.id === "details-dialog") { openDetails(); restoreDraft(was.draft); }
+  });
 })();
 </script>
 </body>

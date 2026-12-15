@@ -921,11 +921,24 @@
     });
 
     // Typing from a sheet, or on a phone, needs the room; the staff opens with its button.
-    if ((pictures?.length && window.innerHeight < 1300) || window.innerWidth < 640 || window.innerHeight < 500) $("#dock-toggle").click();
+    // After a refresh the page comes back as it was: the same place, panels and half-typed details.
+    const view = viewMemory(`song-${projectId}`), was = view.saved;
+    onLeave(() => view.keep({
+      at: { ...at }, scrollY: window.scrollY, staff: $("#staff").scrollTop,
+      settings: $("#editor").classList.contains("show-settings"), dockClosed: $("#dock").classList.contains("is-closed"),
+      listen: $("#listen").value, draft: dialogDraft(creditsDialog),
+    }));
+    const dockClosed = was.dockClosed ?? ((pictures?.length && window.innerHeight < 1300) || window.innerWidth < 640 || window.innerHeight < 500);
+    if (dockClosed) $("#dock-toggle").click();
+    if (was.settings) $("#settings-toggle").click();
     settings();
+    if (was.listen && voices().includes(was.listen)) $("#listen").value = was.listen;
     dockHeight();
     render();
     if (dirty) { showState("Saving…"); save(); } else showState("Saved");
-    focusCell(0, at.voice, 0);
+    const back = was.at, fits = back && back.bar < song.bars.length && voices().includes(back.voice) && back.pulse < pulses(back.bar);
+    if (fits) focusCell(back.bar, back.voice, back.pulse); else focusCell(0, at.voice, 0);
+    if (was.scrollY !== undefined) requestAnimationFrame(() => { window.scrollTo(0, was.scrollY); $("#staff").scrollTop = was.staff || 0; });
+    if (was.draft?.id === "credits-dialog") { $("#credits-btn").click(); restoreDraft(was.draft); }
   }
 })();
