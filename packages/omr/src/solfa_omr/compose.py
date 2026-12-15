@@ -178,8 +178,8 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
                     held = event if event.kind == "note" else None
                     start += length
 
-    _put_words(song, voices[0], by_bar, problems, starts, pulse, lambda bar: bar.words)
-    # A voice with words of its own sings them; the others sing the main words.
+    _put_main_words(song, voices, by_bar, problems, starts, pulse)
+    # In a bar where a voice has words of its own it sings them; elsewhere it sings the main words.
     for voice in voices[1:]:
         if voice in song.own_words:
             _put_words(song, voice, by_bar, problems, starts, pulse,
@@ -291,6 +291,85 @@ def _put_words(
                     note.lyric, note.lyric_syllabic = text, part
                 else:
                     note.more_lyrics = [*note.more_lyrics, LyricVerse(verse=verse, text=text, syllabic=part)]
+
+
+def _struck(events: list[MusicEvent], voices: list[Voice]) -> list[MusicEvent]:
+    """The notes struck (not held on from before) in these voices."""
+    return [
+        event for event in events
+        if event.part_id in voices and event.kind == "note" and event.tie not in ("stop", "continue")
+    ]
+
+
+def _has_own(song: Song, voice: Voice, bar: SongBar, verse: int) -> bool:
+    """Whether a voice sings words of its own in this bar and verse (never the top voice)."""
+    lines = bar.part_words.get(voice, [])
+    return (
+        voice in song.own_words and voice != song.voices[0] and len(lines) >= verse and bool(lines[verse - 1].strip())
+    )
+
+
+def _sung_places(places: list[Fraction], count: int, pulse_of: Callable[[Fraction], int]) -> list[Fraction]:
+    """The moments that take the syllables of a bar, in order: as ``_sung_notes``, for moments."""
+    if count >= len(places):
+        return places
+    firsts = [place for number, place in enumerate(places)
+              if number == 0 or pulse_of(place) != pulse_of(places[number - 1])]
+    if count <= len(firsts):
+        return firsts
+    extra = [place for place in places if place not in firsts][: count - len(firsts)]
+    return [place for place in places if place in firsts or place in extra]
+
+
+def _put_main_words(
+    song: Song, voices: list[Voice], by_bar: list[list[MusicEvent]], problems: list[Problem],
+    starts: list[Fraction], pulse: Fraction,
+) -> None:
+    """The main words are the whole choir's.
+
+    A syllable stands at a moment where some voice singing the main words strikes a note; every
+    voice with a note struck there sings it, and a voice with none sings nothing then. Every
+    syllable needs a note in some voice; a note needs no syllable (it goes on with the one before).
+    With fewer syllables than such moments, the notes just above the words (soprano and alto) take
+    them, one a pulse as on a sol-fa sheet (see ``_sung_places``), then the other voices' notes."""
+    above = [voice for voice in voices if voice in ("S", "A")] or voices
+    verses = max((len(bar.words) for bar in song.bars), default=0)
+    for verse in range(1, verses + 1):
+        inside = False  # a word begun earlier goes on
+        for index, bar in enumerate(song.bars):
+            singing = [voice for voice in voices if not _has_own(song, voice, bar, verse)]
+            syllables = _syllables(bar.words[verse - 1]) if len(bar.words) >= verse else []
+            if not syllables:
+                continue
+            struck = _struck(by_bar[index], singing)
+            moments = sorted({event.onset_f for event in struck})
+            if len(syllables) > len(moments):
+                problems.append(Problem(
+                    bar=index, verse=verse,
+                    message=f"{len(syllables)} syllables but notes in only {len(moments)} "
+                    f"place{'' if len(moments) == 1 else 's'} of this bar.",
+                ))
+            first = sorted({event.onset_f for event in struck if event.part_id in above}) or moments
+            pulse_of = lambda moment, start=starts[index]: int((moment - start) // pulse)  # noqa: E731
+            if len(syllables) <= len(first):
+                chosen = _sung_places(first, len(syllables), pulse_of)
+            else:
+                others = [moment for moment in moments if moment not in first][: len(syllables) - len(first)]
+                chosen = sorted([*first, *others])
+            for moment, (text, goes_on) in zip(chosen, syllables, strict=False):
+                if text == "_":
+                    continue
+                part: Literal["single", "begin", "middle", "end"] = (
+                    ("middle" if goes_on else "end") if inside else ("begin" if goes_on else "single")
+                )
+                inside = goes_on
+                for note in struck:
+                    if note.onset_f != moment:
+                        continue
+                    if verse == 1:
+                        note.lyric, note.lyric_syllabic = text, part
+                    else:
+                        note.more_lyrics = [*note.more_lyrics, LyricVerse(verse=verse, text=text, syllabic=part)]
 
 
 def _own_lines(voice: Voice) -> Callable[[SongBar], list[str]]:

@@ -100,13 +100,17 @@ def _plain(text: str) -> str:
 
 
 def _differs(words: Words, main: Words) -> bool:
-    """Whether a voice sings something else than the main line of words in this bar."""
+    """Whether a voice sings something else than the main line of words in this bar.
+
+    Other words where both have one, or a rhythm of words of its own (two or more, none where the
+    main line has one). Words where the main line has none, beside shared ones, are the main words
+    on notes only this voice strikes (as when the upper voices hold): they join the main line."""
     if not main or not words:
         return False
     shared = [place for place in words if place in main]
     if any(_plain(words[place].text) != _plain(main[place].text) for place in shared):
         return True
-    return len(words) - len(shared) >= 2
+    return not shared and len(words) >= 2
 
 
 @dataclass
@@ -137,15 +141,14 @@ def word_rows(bars: list[Bar], parts: list[Part], verses: int) -> WordRows:
                     line.setdefault(place, word)
         for part in lowest:
             sung = [_voice_words(bar, part.part_id, verse) for bar in bars]
-            if any(main) and all(
-                place in line and _plain(line[place].text) == _plain(word.text)
-                for words, line in zip(sung, main, strict=True) for place, word in words.items()
-            ):
-                continue
-            if any(main):
-                low.append(sung)
-            else:
+            if not any(main):
                 main = sung
+            elif any(_differs(words, line) for words, line in zip(sung, main, strict=True)):
+                low.append(sung)  # its own words, under the bass
+            else:  # the main words, some perhaps on notes only the bass strikes
+                for words, line in zip(sung, main, strict=True):
+                    for place, word in words.items():
+                        line.setdefault(place, word)
         middle += [line for line in (main, *own) if any(line)]
     return WordRows(middle, low)
 

@@ -753,34 +753,55 @@
     // the bar. A word put down on another note of its bar rewrites that bar's line of words; the
     // words after it move along only when they are in the way, and "_" keeps a note without a word.
     const placeOf = (text) => { const [a, b] = String(text).split("/").map(Number); return b ? a / b : a; };
-    function sungNotes(bar) {
-      const top = ORDER.find((v) => song.voices.includes(v)), measure = score?.measures?.[bar];
+    // The moments of a bar where a voice singing the main words strikes a note (as in compose.py):
+    // the words are the whole choir's. ``event`` is the highest note struck then, ``above`` whether
+    // the soprano or alto (the notes just above the words) strikes one.
+    function sungNotes(bar, verse = 1) {
+      const measure = score?.measures?.[bar];
       if (!measure) return [];
-      const start = placeOf(measure.start_offset);
-      return measure.events
-        .filter((e) => e.part_id === top && e.kind === "note" && e.tie !== "stop" && e.tie !== "continue")
-        .map((e) => ({ at: placeOf(e.onset) - start, event: e }));
+      const own = (v) => v !== voices()[0] && song.own_words.includes(v) && !!(song.bars[bar].part_words?.[v]?.[verse - 1] || "").trim();
+      const singing = voices().filter((v) => !own(v)), high = singing.filter((v) => v === "S" || v === "A");
+      const start = placeOf(measure.start_offset), found = new Map();
+      for (const e of measure.events) {
+        if (!singing.includes(e.part_id) || e.kind !== "note" || e.tie === "stop" || e.tie === "continue") continue;
+        const at = placeOf(e.onset) - start, key = at.toFixed(6), seen = found.get(key);
+        const isAbove = high.includes(e.part_id);
+        if (!seen) found.set(key, { at, event: e, above: isAbove });
+        else {
+          if (ORDER.indexOf(e.part_id) < ORDER.indexOf(seen.event.part_id)) seen.event = e;
+          seen.above ||= isAbove;
+        }
+      }
+      const list = [...found.values()].sort((x, y) => x.at - y.at);
+      if (!high.length) list.forEach((m) => { m.above = true; });
+      return list;
     }
     function lyricOf(event, verse) {
       if (verse === 1) return event.lyric ? { text: event.lyric, on: ["begin", "middle"].includes(event.lyric_syllabic) } : null;
       const line = (event.more_lyrics || []).find((l) => l.verse === verse);
       return line?.text ? { text: line.text, on: ["begin", "middle"].includes(line.syllabic) } : null;
     }
-    // Which notes the server gives a bar's syllables to (as in compose.py: one a pulse when fewer).
+    // Which moments the server gives a bar's syllables to (as in compose.py): the soprano's and
+    // alto's first, one a pulse when there are fewer syllables, then the other voices' in order.
     function takers(notes, count) {
       if (count >= notes.length) return notes.map((_, k) => k);
-      const unit = 4 / song.beat_type, pulse = (n) => Math.floor(n.at / unit + 1e-9);
-      const firsts = notes.map((n, k) => k).filter((k) => k === 0 || pulse(notes[k]) !== pulse(notes[k - 1]));
+      const first = notes.map((_, k) => k).filter((k) => notes[k].above);
+      if (count > first.length) {
+        const others = notes.map((_, k) => k).filter((k) => !notes[k].above).slice(0, count - first.length);
+        return [...first, ...others].sort((x, y) => x - y);
+      }
+      const unit = 4 / song.beat_type, pulse = (k) => Math.floor(notes[k].at / unit + 1e-9);
+      const firsts = first.filter((k, n) => n === 0 || pulse(k) !== pulse(first[n - 1]));
       if (count <= firsts.length) return firsts.slice(0, count);
-      const extra = notes.map((_, k) => k).filter((k) => !firsts.includes(k)).slice(0, count - firsts.length);
-      return notes.map((_, k) => k).filter((k) => firsts.includes(k) || extra.includes(k));
+      const extra = first.filter((k) => !firsts.includes(k)).slice(0, count - firsts.length);
+      return first.filter((k) => firsts.includes(k) || extra.includes(k));
     }
     function moveWord(bar, verse, fromAt, toAt) {
-      const notes = sungNotes(bar);
+      const notes = sungNotes(bar, verse);
       const from = notes.findIndex((n) => Math.abs(n.at - fromAt) < 1e-6), to = notes.findIndex((n) => Math.abs(n.at - toAt) < 1e-6);
       if (from < 0 || to < 0 || from === to) return false;
       const typed = (song.bars[bar].words[verse - 1] || "").split(/\s+/).flatMap((w) => w.split(/(?<=[^-])-+/)).filter((p) => p.replace(/-/g, ""));
-      if (typed.length > notes.length) { toast("This bar has more syllables than notes: shorten its words first", "error"); return false; }
+      if (typed.length > notes.length) { toast("This bar has more syllables than places with a note: shorten its words first", "error"); return false; }
       const words = [], places = [];
       notes.forEach((n, k) => { const sung = lyricOf(n.event, verse); if (sung) { words.push(sung); places.push(k); } });
       const which = places.indexOf(from);
