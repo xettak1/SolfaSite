@@ -5,6 +5,7 @@ name: solfasite-prod
 
 x-app: &app
   image: solfasite
+  pull_policy: never  # built here from the code (by migrate), never downloaded
   restart: unless-stopped
   environment: &app-environment
     APP_ENV: production
@@ -38,6 +39,7 @@ services:
   migrate:
     <<: *app
     build: .
+    pull_policy: build
     command: ["uv", "run", "--no-sync", "alembic", "upgrade", "head"]
     restart: "no"
     healthcheck: {disable: true}
