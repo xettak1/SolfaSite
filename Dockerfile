@@ -19,7 +19,7 @@ WORKDIR /app
 RUN set -eux; \
     n=0; until apt-get -o Acquire::Retries=10 update \
          && apt-get install --yes -o Acquire::Retries=10 --no-install-recommends \
-            ca-certificates curl libgtk-3-0t64 tesseract-ocr; do \
+            ca-certificates curl libgtk-3-0t64 tesseract-ocr tzdata; do \
         n=$((n + 1)); \
         if [ "$n" -ge 8 ]; then \
             echo 'apt install failed after repeated attempts' >&2; exit 100; \
