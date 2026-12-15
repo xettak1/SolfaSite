@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
+import pypdfium2 as pdfium
 import pytest
 from fastapi.testclient import TestClient
 
@@ -119,6 +120,17 @@ def test_credits_reach_the_printed_and_musicxml_copies(client: TestClient) -> No
     song_id = _create(client, headers)
     musicxml = client.post(f"/api/v1/projects/{song_id}/exports", json={"format": "musicxml"}, headers=headers)
     assert b"Esi Boateng" in musicxml.content
+
+    # The year and the dedication print too, with the description.
+    credits = {"composer": "Ama Asante", "year": "2026", "subtitle": "For Easter", "dedication": "Dedicated to the choir"}
+    client.put(f"/api/v1/compositions/{song_id}", json={"title": "Glory", "version": 1, "song": SONG, **credits},
+               headers=headers)
+    pdf = client.post(f"/api/v1/projects/{song_id}/exports", json={"format": "solfa-pdf"}, headers=headers)
+    document = pdfium.PdfDocument(pdf.content)
+    text = "\n".join(page.get_textpage().get_text_range() for page in document)
+    document.close()
+    for value in credits.values():
+        assert value in text
 
 
 def test_another_account_cannot_read_save_export_share_or_delete_a_song(client: TestClient) -> None:

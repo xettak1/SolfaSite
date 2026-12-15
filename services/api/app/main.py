@@ -1081,8 +1081,10 @@ def song_as_revision(project: Project, song: Composition, owner: User) -> Revisi
     from music_engine.solfa.convert import convert_score
 
     built = build_song(Song.model_validate_json(song.song_json), project.name)
-    built.score.composer = composer_shown(song, owner)
-    built.score.subtitle = song.subtitle or None
+    # As choir sheets print them: who wrote it and when at the right, what it is for and
+    # whom it is for under the title.
+    built.score.composer = "\n".join(filter(None, [composer_shown(song, owner), song.year])) or None
+    built.score.subtitle = "\n".join(filter(None, [song.subtitle, song.dedication])) or None
     conversion = convert_score(built.score, built.context)
     return Revision(
         number=song.version, tonic=built.context.tonic, mode=built.context.mode, profile_id=conversion.profile_id,
