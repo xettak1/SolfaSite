@@ -5,7 +5,8 @@
 - A Linux server (VPS) with Docker, 2 or more processors, 4 GB of memory at the
   least (8 GB is comfortable: reading staff sheets is the heavy part) and 40 GB of disk.
   Shared web hosting will not do; it cannot run the score reader.
-- A domain name, with its A record pointing at the server.
+- A domain name, with A records for it and for its www. name pointing at the server
+  (www. sends visitors to the plain name).
 
 ## Steps
 
