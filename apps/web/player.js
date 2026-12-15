@@ -212,18 +212,52 @@
       const have = Object.keys(n.words).map(Number);
       return have.includes(n.pass) ? n.pass : have.includes(1) ? 1 : null;
     };
-    const struck = new Map();  // words struck at a moment, by verse
+    // The main words are those of the part with the most words (the top voice). Every part sings
+    // them, except in a bar where it has words of its own. A part holding a note keeps its syllable
+    // while the others go on; when it moves again it joins them on the syllable being sung then.
+    const count = new Map();
+    for (const n of notes) if (verse(n) !== null) count.set(n.part, (count.get(n.part) || 0) + 1);
+    const main = [...count].sort((x, y) => y[1] - x[1])[0]?.[0];
+    const own = new Set(notes.filter((n) => n.part !== main && verse(n) !== null).map((n) => `${n.part}|${n.bar}|${n.pass}`));
+    const lead = notes.filter((n) => n.part === main).sort((x, y) => x.start - y.start);
+    // The main part's syllable sounding at a moment: the last one begun at or before it, while its
+    // notes (and the slur after it) still sound. null when the main part rests.
+    const syllableAt = (time) => {
+      const sounding = lead.find((m) => m.start <= time + 1e-9 && time < m.start + m.length - 1e-9);
+      if (!sounding) return null;
+      let found = null;
+      for (const m of lead) { if (m.start > sounding.start + 1e-9) break; if (verse(m) !== null) found = m; }
+      return found;
+    };
+    const struck = new Map();  // any part's words struck at a moment (where the main part rests)
     for (const n of notes) {
-      const v = verse(n);
-      if (v !== null) struck.set(`${n.start}|${n.pass}`, n.words[v]);
+      const key = `${n.start}|${n.pass}`;
+      if (verse(n) !== null && !struck.has(key)) struck.set(key, n.words[verse(n)]);
     }
-    const last = new Map();
-    for (const n of notes) {
-      const v = verse(n), text = v !== null ? n.words[v] : struck.get(`${n.start}|${n.pass}`);
-      if (text) { n.sing = window.Singer.words(text); last.set(n.part, n.sing); continue; }
-      // A note with no syllable carries on the vowel before it (a slur over several notes).
+    const last = new Map(), joined = new Map();  // per part: what it sang, and the main syllable it is on
+    const carry = (n) => {
       const before = last.get(n.part);
-      n.sing = before ? { onset: [], vowels: before.vowels.slice(-1), coda: [] } : window.Singer.words("ah");
+      return before ? { onset: [], vowels: before.vowels.slice(-1), coda: [] } : window.Singer.words("ah");
+    };
+    for (const n of [...notes].sort((x, y) => x.start - y.start)) {
+      const v = verse(n);
+      if (n.part === main || own.has(`${n.part}|${n.bar}|${n.pass}`)) {
+        // Its own words; a note with no syllable carries on the vowel before it (a slur).
+        n.sing = v !== null ? window.Singer.words(n.words[v]) : carry(n);
+        if (v !== null) last.set(n.part, n.sing);
+        continue;
+      }
+      const syllable = syllableAt(n.start);
+      if (syllable) {
+        if (joined.get(n.part) === syllable) { n.sing = carry(n); continue; }  // still on it: a slur
+        n.sing = window.Singer.words(syllable.words[verse(syllable)]);
+        joined.set(n.part, syllable);
+        last.set(n.part, n.sing);
+        continue;
+      }
+      const text = struck.get(`${n.start}|${n.pass}`);
+      n.sing = text ? window.Singer.words(text) : carry(n);
+      if (text) last.set(n.part, n.sing);
     }
   }
 

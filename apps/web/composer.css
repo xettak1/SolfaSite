@@ -107,3 +107,5 @@
 .cbar.drop-after { box-shadow: inset -4px 0 0 var(--brand, #1f5f64); }
 .bar-ghost { position: fixed; z-index: 80; pointer-events: none; transform: translate(-50%, -140%); padding: 3px 10px; border-radius: 6px;
   background: var(--brand, #1f5f64); color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
+.gutter > span.own-mark { font-size: 10px; font-weight: 500; }
+.words[data-own] { font-style: italic; }

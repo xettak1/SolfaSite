@@ -14,7 +14,7 @@
   const options = (values) => values.map((v) => `<option>${v}</option>`).join("");
   const dohOptions = DOHS.map((d) => `<option value="${d}">${d.replace("b", "♭").replace("#", "♯")}</option>`).join("");
   const pickupOptions = (beats) => Array.from({ length: beats }, (_, n) => `<option value="${n}">${n || "None"}</option>`).join("");
-  const emptyBar = () => ({ cells: {}, words: [], repeat_start: false, repeat_end: false, ending: null });
+  const emptyBar = () => ({ cells: {}, words: [], part_words: {}, repeat_start: false, repeat_end: false, ending: null });
 
   const projectId = new URLSearchParams(location.search).get("project");
   if (projectId) openSong(); else startForm();
@@ -78,16 +78,22 @@
   async function openSong() {
     const path = `/compositions/${encodeURIComponent(projectId)}`;
     const backupKey = `solfasite-song-${projectId}`;
-    let song, title, version, score, problems, pictures, shared;
+    let song, title, version, score, problems, pictures, shared, credits = {}, composerShown = null;
     try {
       const got = await request(path);
       ({ song, title, version, score, problems, pictures, shared_id: shared } = got);
+      // Credits go back with every save: a save without them would clear them.
+      const c = got.credits || {};
+      credits = { composer: c.composer ?? null, subtitle: c.subtitle ?? null, year: c.year ?? null, dedication: c.dedication ?? null };
+      composerShown = c.composer_shown ?? null;
       $("#staff").innerHTML = got.staff_svg;
     } catch (err) {
       document.body.insertAdjacentHTML("beforeend", `<main class="max-w-[620px] mx-auto px-4 py-16 text-center"><h1 class="text-[20px] font-semibold">This song can't be opened</h1><p class="text-muted mt-2">${esc(err.message)}</p><a class="btn btn-primary mt-5" href="/library.html">Back to your scores</a></main>`);
       return;
     }
     $("#editor").classList.remove("hidden");
+    song.own_words = song.own_words || [];
+    for (const bar of song.bars) bar.part_words = bar.part_words || {};
     showPictures(pictures);
 
     const at = { bar: 0, voice: ORDER.find((v) => song.voices.includes(v)), pulse: 0 };  // where the writer is
@@ -177,11 +183,12 @@
       try {
         const res = await fetch(`${api}${path}`, {
           method: "PUT", headers: authHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({ title: title.trim() || "Untitled song", version, song }),
+          body: JSON.stringify({ title: title.trim() || "Untitled song", version, song, ...credits }),
         });
         const body = await res.json().catch(() => ({}));
         if (res.ok) {
           ({ version, score, problems } = body);
+          if (body.credits) composerShown = body.credits.composer_shown ?? null;
           $("#staff").innerHTML = body.staff_svg;
           if (!dirty) carryOn();
           if (dirty) keepCopy(); else { dropCopy(); showState("Saved"); }
@@ -211,6 +218,38 @@
     }
     window.addEventListener("beforeunload", (e) => { if (dirty && getToken()) e.preventDefault(); });
 
+    // --- Composer, year, description, dedication ------------------------------------
+    const creditsDialog = $("#credits-dialog");
+    closeOnBackdrop(creditsDialog);
+    $$("[data-close]", creditsDialog).forEach((b) => b.addEventListener("click", () => creditsDialog.close()));
+    $("#cr-nobody").addEventListener("change", (e) => { $("#cr-composer").disabled = e.target.checked; });
+    $("#credits-btn").addEventListener("click", () => {
+      // With no name of its own the song credits the account's name, shown here as the hint.
+      $("#cr-composer").value = credits.composer || "";
+      $("#cr-composer").placeholder = credits.composer === null && composerShown ? `${composerShown} (your account name)` : "Who wrote it";
+      $("#cr-nobody").checked = credits.composer === "";
+      $("#cr-composer").disabled = credits.composer === "";
+      $("#cr-year").value = credits.year || "";
+      $("#cr-subtitle").value = credits.subtitle || "";
+      $("#cr-dedication").value = credits.dedication || "";
+      creditsDialog.returnValue = "";
+      creditsDialog.showModal();
+    });
+    creditsDialog.addEventListener("close", () => {
+      if (creditsDialog.returnValue !== "ok") return;
+      const text = (id) => $(id).value.trim() || null;
+      const next = {
+        composer: $("#cr-nobody").checked ? "" : text("#cr-composer"),
+        year: text("#cr-year"), subtitle: text("#cr-subtitle"), dedication: text("#cr-dedication"),
+      };
+      const was = { composer: credits.composer, year: credits.year, subtitle: credits.subtitle, dedication: credits.dedication };
+      if (JSON.stringify(next) === JSON.stringify(was)) return;
+      credits = next;
+      dirty = true;
+      showState("Saving…");
+      saveSoon(0);
+    });
+
     // --- Drawing the grid -----------------------------------------------------------
     function separator(bar, pulse) {
       if (pulse === 0) return "";
@@ -221,15 +260,22 @@
     const widths = (bar) => Array.from({ length: pulses(bar) }, (_, p) =>
       `minmax(0, ${Math.max(3, ...voices().map((v) => cellText(bar, v, p).length + 1)) + 1}fr)`).join(" ");
     // Voices and verses from top to bottom; words stand between alto and tenor.
+    // A voice with words of its own (not the top one, which sings the main words) has them under it.
+    const ownVoices = () => voices().slice(1).filter((v) => song.own_words.includes(v));
     function rowPlan() {
       const words = Array.from({ length: verses() }, (_, n) => n);
-      const high = voices().filter((v) => v === "S" || v === "A"), low = voices().filter((v) => v === "T" || v === "B");
+      const withOwn = (list) => list.flatMap((v) => (ownVoices().includes(v) ? [v, ...words.map((n) => ({ own: v, verse: n }))] : [v]));
+      const high = withOwn(voices().filter((v) => v === "S" || v === "A")), low = withOwn(voices().filter((v) => v === "T" || v === "B"));
       return high.length ? [...high, ...words, ...low] : [...low, ...words];
     }
     const rowSizes = (plan) => `grid-template-rows:22px repeat(${plan.length},26px)`;
     function barHtml(index, plan) {
       const bar = song.bars[index], count = pulses(index), name = barName(index);
       const rows = plan.map((row, r) => {
+        if (typeof row === "object") {
+          const text = bar.part_words?.[row.own]?.[row.verse] || "";
+          return `<input class="words" data-letters="dock" style="grid-row:${r + 2}" data-bar="${index}" data-own="${row.own}" data-verse="${row.verse}" value="${esc(text)}" maxlength="300" spellcheck="false" autocomplete="off" aria-label="${NAMES[row.own]}'s own words, verse ${row.verse + 1}, bar ${name}"${index === 0 && !text ? ` placeholder="${NAMES[row.own]}'s words${row.verse ? `, verse ${row.verse + 1}` : ""}"` : ""}/>`;
+        }
         if (typeof row === "number") {
           const text = bar.words[row] || "";
           return `<input class="words" data-letters="dock" style="grid-row:${r + 2}" data-bar="${index}" data-verse="${row}" value="${esc(text)}" maxlength="300" spellcheck="false" autocomplete="off" aria-label="Words, verse ${row + 1}, bar ${name}"${index === 0 && !text ? ` placeholder="Words${row ? `, verse ${row + 1}` : ": A-men"}"` : ""}/>`;
@@ -244,7 +290,7 @@
     function render() {
       columns = fitColumns();
       const plan = rowPlan(), lines = [];
-      const gutter = `<div class="gutter" style="${rowSizes(plan)}" aria-hidden="true"><span></span>${plan.map((row) => `<span>${typeof row === "number" ? "" : row}</span>`).join("")}</div>`;
+      const gutter = `<div class="gutter" style="${rowSizes(plan)}" aria-hidden="true"><span></span>${plan.map((row) => (typeof row === "object" ? `<span class="own-mark" title="${NAMES[row.own]}'s own words">${row.own}♪</span>` : `<span>${typeof row === "number" ? "" : row}</span>`)).join("")}</div>`;
       for (let first = 0; first < song.bars.length; first += columns) {
         const last = Math.min(first + columns, song.bars.length);
         let bars = "";
@@ -318,7 +364,7 @@
     function showProblems() {
       $$("#grid .is-wrong").forEach((el) => { el.classList.remove("is-wrong"); el.removeAttribute("title"); el.removeAttribute("aria-invalid"); });
       for (const p of problems) {
-        const el = p.verse ? $(`.words[data-bar="${p.bar}"][data-verse="${p.verse - 1}"]`) : inputAt(p.bar, p.voice, p.pulse);
+        const el = p.verse ? $(`.words[data-bar="${p.bar}"][data-verse="${p.verse - 1}"]${p.voice ? `[data-own="${p.voice}"]` : ":not([data-own])"}`) : inputAt(p.bar, p.voice, p.pulse);
         if (!el) continue;
         el.classList.add("is-wrong");
         el.title = p.message;
@@ -378,9 +424,11 @@
         el.setSelectionRange(caret, caret);
         return;
       }
-      const bar = Number(el.dataset.bar), verse = Number(el.dataset.verse);
-      change(`words-${bar}-${verse}`, () => {
-        const words = song.bars[bar].words;
+      const bar = Number(el.dataset.bar), verse = Number(el.dataset.verse), own = el.dataset.own;
+      change(`words-${bar}-${verse}-${own || ""}`, () => {
+        const target = song.bars[bar];
+        if (own) target.part_words = { ...target.part_words, [own]: target.part_words?.[own] || [] };
+        const words = own ? target.part_words[own] : target.words;
         while (words.length <= verse) words.push("");
         words[verse] = el.value;
       });
@@ -391,7 +439,7 @@
       const go = (fn) => { e.preventDefault(); fn(); };
       if (el.dataset.verse !== undefined) {
         if (e.key !== "Enter") return;
-        go(() => $(`.words[data-bar="${at.bar + (e.shiftKey ? -1 : 1)}"][data-verse="${el.dataset.verse}"]`)?.focus());
+        go(() => $(`.words[data-bar="${at.bar + (e.shiftKey ? -1 : 1)}"][data-verse="${el.dataset.verse}"]${el.dataset.own ? `[data-own="${el.dataset.own}"]` : ":not([data-own])"}`)?.focus());
         return;
       }
       const start = el.selectionStart === 0 && el.selectionEnd === 0, end = el.selectionStart === el.value.length;
@@ -498,8 +546,8 @@
         const bars = song.bars, bar = bars[n];
         if (act === "before") bars.splice(n, 0, emptyBar());
         else if (act === "after") bars.splice(n + 1, 0, emptyBar());
-        else if (act === "copy") bars.splice(n + 1, 0, { ...emptyBar(), cells: structuredClone(bar.cells), words: [...bar.words] });
-        else if (act === "clear") { bar.cells = {}; bar.words = bar.words.map(() => ""); }
+        else if (act === "copy") bars.splice(n + 1, 0, { ...emptyBar(), cells: structuredClone(bar.cells), words: [...bar.words], part_words: structuredClone(bar.part_words || {}) });
+        else if (act === "clear") { bar.cells = {}; bar.words = bar.words.map(() => ""); bar.part_words = {}; }
         else if (act === "delete") bars.splice(n, 1);
         else if (act === "start") bar.repeat_start = !bar.repeat_start;
         else if (act === "end") bar.repeat_end = !bar.repeat_end;
@@ -582,7 +630,7 @@
       const next = verses();
       if (next >= 8) { toast("A song can have 8 verses", "error"); return; }
       change(null, () => { while (song.bars[0].words.length <= next) song.bars[0].words.push(""); }, true);
-      $(`.words[data-bar="0"][data-verse="${next}"]`)?.focus();
+      $(`.words[data-bar="0"][data-verse="${next}"]:not([data-own])`)?.focus();
     });
 
     // --- Settings ----------------------------------------------------------------------------
@@ -598,6 +646,7 @@
       $("#pickup").value = String(song.pickup);
       $("#tempo").value = song.tempo;
       $("#voices").innerHTML = ORDER.map((v) => `<button type="button" data-voice="${v}" aria-pressed="${song.voices.includes(v)}" aria-label="${NAMES[v]}" title="${NAMES[v]}">${v}</button>`).join("");
+      $("#own-words").innerHTML = voices().slice(1).map((v) => `<button type="button" data-voice="${v}" aria-pressed="${song.own_words.includes(v)}" aria-label="${NAMES[v]} has words of its own" title="${NAMES[v]} sings words of its own">${v}</button>`).join("") || `<span class="text-muted">-</span>`;
       $("#listen").innerHTML = `<option value="">All voices</option>${voices().map((v) => `<option value="${v}">${NAMES[v]}</option>`).join("")}`;
       $("#listen").value = voices().includes(heard) ? heard : "";
       showHistory();
@@ -627,6 +676,17 @@
       // A voice taken out keeps its notes, and has them again when it is put back.
       change(null, () => { song.voices = ORDER.filter((v) => (v === voice ? !has : song.voices.includes(v))); });
       if (!song.voices.includes(at.voice)) at.voice = voices()[0];
+      settings();
+      render();
+    });
+
+    $("#own-words").addEventListener("click", (e) => {
+      const voice = e.target.closest("[data-voice]")?.dataset.voice;
+      if (!voice) return;
+      // Switched off, the voice's own words are kept (and come back when it is switched on again).
+      change(null, () => {
+        song.own_words = song.own_words.includes(voice) ? song.own_words.filter((v) => v !== voice) : [...song.own_words, voice];
+      });
       settings();
       render();
     });
@@ -791,7 +851,7 @@
         h.target?.classList.remove("is-target");
         if (!drop) return;
         if (!h.moved) {  // a tap on a word: write the words of that bar
-          const input = $(`.words[data-bar="${h.bar}"][data-verse="${h.verse - 1}"]`);
+          const input = $(`.words[data-bar="${h.bar}"][data-verse="${h.verse - 1}"]:not([data-own])`);
           if (input) { input.focus(); input.scrollIntoView({ block: "nearest" }); }
           return;
         }

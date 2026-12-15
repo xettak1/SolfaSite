@@ -46,6 +46,7 @@
   <div class="bg-white border-b border-line">
     <div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3">
       <input class="title-input" id="title" data-letters maxlength="200" aria-label="Title" autocomplete="off"/>
+      <button class="btn btn-ghost btn-sm" id="credits-btn" type="button" title="Composer, year, description, dedication"><span class="material-symbols-outlined icon-xs">edit_note</span>Details</button>
       <span class="text-[13px] text-muted min-w-[92px]" id="save-state" role="status"></span>
       <div class="ml-auto flex flex-wrap items-center gap-2" id="song-actions">
         <button class="btn btn-ghost btn-icon btn-sm" id="undo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo"><span class="material-symbols-outlined icon-sm">undo</span></button>
@@ -75,6 +76,7 @@
       <label class="set">Pulses before bar 1 <select class="select select-sm" id="pickup"></select></label>
       <label class="set">Beats a minute <input class="input input-sm !w-[72px]" id="tempo" type="number" min="30" max="240"/></label>
       <div class="set" role="group" aria-label="Voices">Voices <span class="seg" id="voices"></span></div>
+      <div class="set" role="group" aria-label="Voices with words of their own" title="A voice switched on here gets its own line of words; the others sing the main words">Own words <span class="seg" id="own-words"></span></div>
       <button class="btn btn-ghost btn-sm" id="add-verse" type="button"><span class="material-symbols-outlined icon-xs">add</span>Verse</button>
       <label class="set cursor-pointer"><input type="checkbox" id="hints-on" class="accent-[#1f5f64]"/>Chord hints</label>
     </div>
@@ -114,6 +116,22 @@
 <script src="/singer.js"></script>
 <script src="/player.js"></script>
 <script src="/harmony.js"></script>
+<!-- Composer, year, description, dedication: printed at the top of the sheets -->
+<dialog class="modal" id="credits-dialog">
+  <form method="dialog">
+    <div class="modal-header"><h2>Top of the score</h2><button class="btn btn-ghost btn-icon btn-sm" type="button" data-close aria-label="Close"><span class="material-symbols-outlined icon-sm">close</span></button></div>
+    <div class="modal-body flex flex-col gap-4">
+      <div><label class="label" for="cr-composer">Composer</label><input class="input" id="cr-composer" data-letters maxlength="200" autocomplete="off"/>
+        <label class="hint flex items-center gap-2 mt-1"><input type="checkbox" id="cr-nobody" class="accent-[#1f5f64]"/>Print no composer</label></div>
+      <div><label class="label" for="cr-year">Year or date</label><input class="input" id="cr-year" data-letters maxlength="20" autocomplete="off" placeholder="e.g. 2026, or Easter 2026"/></div>
+      <div><label class="label" for="cr-subtitle">Description</label><input class="input" id="cr-subtitle" data-letters maxlength="300" autocomplete="off" placeholder="Occasion, or where the words come from"/></div>
+      <div><label class="label" for="cr-dedication">Dedication</label><input class="input" id="cr-dedication" data-letters maxlength="2000" autocomplete="off" placeholder="e.g. Dedicated to the church choir"/></div>
+      <p class="hint">The composer and the year print at the right under the title; the description and the dedication in the middle.</p>
+    </div>
+    <div class="modal-footer"><button class="btn btn-secondary" type="button" data-close>Cancel</button><button class="btn btn-primary" value="ok">Save</button></div>
+  </form>
+</dialog>
+
 <script src="/composer.js"></script>
 </body>
 </html>
