@@ -39,12 +39,13 @@
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <!-- Playback -->
-        <div class="flex items-center gap-1 rounded-[10px] border border-[#cfd5d5] bg-white p-1 shadow-[0_1px_2px_rgba(16,24,24,.05)]">
+        <div class="flex flex-wrap items-center gap-1 rounded-[10px] border border-[#cfd5d5] bg-white p-1 shadow-[0_1px_2px_rgba(16,24,24,.05)]">
           <button class="btn btn-primary btn-sm" id="play-btn" type="button" title="Play the score (space)"><span class="material-symbols-outlined icon-sm" id="play-icon">play_arrow</span><span id="play-label">Play</span></button>
           <select class="select select-sm w-auto border-0 shadow-none" id="play-parts" aria-label="Voices to play"><option value="">All voices</option></select>
           <label class="flex items-center gap-1 pr-2 text-[12.5px] text-muted" title="Tempo in beats per minute">
             <input class="input input-sm w-[62px] px-2" id="play-bpm" type="number" min="30" max="240" step="5" value="90" aria-label="Tempo"/>bpm
           </label>
+          <span class="sound-picks"><select class="select select-sm" id="sing-pick" aria-label="Singing" title="Singing"></select><select class="select select-sm" id="inst-pick" aria-label="Instrument" title="Instrument"></select></span>
           <div class="relative"><button class="btn btn-ghost btn-icon btn-sm" id="sound-btn" type="button" title="Sound, voices, metronome" aria-label="How the music plays" aria-haspopup="dialog" aria-expanded="false"><span class="material-symbols-outlined icon-sm">tune</span></button></div>
         </div>
         <!-- Export -->
@@ -1496,6 +1497,7 @@
     playScore(state.revision.score, part ? [part] : null, reached);
   }
   $("#play-parts").addEventListener("change", carryOn);
+  bindSoundPickers($("#sing-pick"), $("#inst-pick"), carryOn);
   $("#play-bpm").addEventListener("change", carryOn);
   bindPlaySettings($("#sound-btn"), carryOn, {
     score: () => state.revision?.score,

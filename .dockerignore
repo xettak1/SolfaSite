@@ -1,5 +1,8 @@
 .git
 .venv
+.venv*/
+*.log
+*.err
 .pytest_cache
 .pytest-tmp
 .mypy_cache

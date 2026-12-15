@@ -50,6 +50,7 @@ from app.schemas import (
     FindingAckRequest,
     InterpretationRequest,
     ProcessRequest,
+    ProfileUpdate,
     ProjectCreate,
     SolfaToStaffRequest,
 )
@@ -303,6 +304,17 @@ def login(body: Credentials, request: Request, db: Session = Depends(get_db)) ->
 def stay_signed_in(_: UserSession = Depends(current_session)) -> dict[str, int]:
     """Called by a page that is in use but has had nothing to ask the API for."""
     return {"idle_timeout_seconds": settings.session_idle_minutes * 60}
+
+
+@app.put("/api/v1/auth/profile")
+def update_profile(
+    body: ProfileUpdate, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict[str, str | None]:
+    """Set the account name. Songs that have no composer of their own credit this name."""
+    name = " ".join(body.display_name.split())
+    user.display_name = name or None
+    db.commit()
+    return {"display_name": user.display_name}
 
 
 @app.post("/api/v1/auth/logout", status_code=204)
@@ -1058,13 +1070,19 @@ def remove_finding_ack(
     return None
 
 
-def song_as_revision(project: Project, song: Composition) -> Revision:
-    """A written song in the shape exports read; never stored."""
+def song_as_revision(project: Project, song: Composition, owner: User) -> Revision:
+    """A written song in the shape exports read; never stored.
+
+    The credits go into the score, so printed sheets, MusicXML and shared copies all carry them.
+    """
+    from app.compositions import composer_shown
     from solfa_omr.compose import Song, build_song
 
     from music_engine.solfa.convert import convert_score
 
     built = build_song(Song.model_validate_json(song.song_json), project.name)
+    built.score.composer = composer_shown(song, owner)
+    built.score.subtitle = song.subtitle or None
     conversion = convert_score(built.score, built.context)
     return Revision(
         number=song.version, tonic=built.context.tonic, mode=built.context.mode, profile_id=conversion.profile_id,
@@ -1081,7 +1099,7 @@ def share_project(
     if not body.has_permission:
         raise HTTPException(422, "Share a score only if you wrote it or have permission to share it")
     song = db.get(Composition, project.id)
-    revision = song_as_revision(project, song) if song is not None else db.scalar(
+    revision = song_as_revision(project, song, user) if song is not None else db.scalar(
         select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
     )
     if revision is None:
@@ -1102,7 +1120,7 @@ def export_project(
     )
     song = db.get(Composition, project.id)
     if song is not None:
-        revision = song_as_revision(project, song)
+        revision = song_as_revision(project, song, user)
     if revision is None:
         raise HTTPException(409, "This score has not been converted yet")
     if body.format in ("solfa-pdf", "pdf", "combined-pdf", "musicxml"):

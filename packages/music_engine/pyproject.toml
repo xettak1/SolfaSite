@@ -2,7 +2,7 @@
 name = "music-engine"
 version = "0.1.0"
 description = "Pure-Python movable-do sol-fa engine: models, importers, conversion, rendering, deterministic verification"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.12,<3.16"
 dependencies = [
     "pydantic>=2.7,<3",
     "defusedxml>=0.7",

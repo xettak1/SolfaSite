@@ -57,7 +57,7 @@ ENV APP_ENV=development \
 EXPOSE 8000 9000 9001
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=5 \
-    CMD python3.12 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)" || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)" || exit 1
 
 ENTRYPOINT ["/usr/local/bin/allinone-entrypoint"]
 CMD []
