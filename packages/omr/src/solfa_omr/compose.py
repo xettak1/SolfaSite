@@ -330,6 +330,7 @@ def _put_main_words(
     A syllable stands at a moment where some voice singing the main words strikes a note; every
     voice with a note struck there sings it, and a voice with none sings nothing then. Every
     syllable needs a note in some voice; a note needs no syllable (it goes on with the one before).
+    A syllable is written once, on the highest note struck then: the others sing it from there.
     With fewer syllables than such moments, the notes just above the words (soprano and alto) take
     them, one a pulse as on a sol-fa sheet (see ``_sung_places``), then the other voices' notes."""
     above = [voice for voice in voices if voice in ("S", "A")] or voices
@@ -363,13 +364,12 @@ def _put_main_words(
                     ("middle" if goes_on else "end") if inside else ("begin" if goes_on else "single")
                 )
                 inside = goes_on
-                for note in struck:
-                    if note.onset_f != moment:
-                        continue
-                    if verse == 1:
-                        note.lyric, note.lyric_syllabic = text, part
-                    else:
-                        note.more_lyrics = [*note.more_lyrics, LyricVerse(verse=verse, text=text, syllabic=part)]
+                note = min((event for event in struck if event.onset_f == moment),
+                           key=lambda event: voices.index(event.part_id))  # type: ignore[arg-type]
+                if verse == 1:
+                    note.lyric, note.lyric_syllabic = text, part
+                else:
+                    note.more_lyrics = [*note.more_lyrics, LyricVerse(verse=verse, text=text, syllabic=part)]
 
 
 def _own_lines(voice: Voice) -> Callable[[SongBar], list[str]]:

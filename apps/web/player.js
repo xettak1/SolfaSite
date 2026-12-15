@@ -212,24 +212,34 @@
       const have = Object.keys(n.words).map(Number);
       return have.includes(n.pass) ? n.pass : have.includes(1) ? 1 : null;
     };
-    // A part sings the words on its own notes (a written song gives every part its syllables). In a
-    // bar where a part has none (a score read from a sheet often has words in one part only), it
-    // sings a syllable another part strikes with it: the main words, of the part with the most words,
-    // first. A note with no syllable goes on with the vowel before it; a part with no note when a
-    // syllable comes sings nothing then.
+    // The words are written once, on the highest note struck with each syllable, and belong to the
+    // whole choir: every part with a note struck at that moment sings the syllable; a part with no
+    // note then sings nothing; a note with no syllable goes on with the vowel before it. A part has
+    // words of its own in a bar where it has a syllable other than one written with it at the same
+    // moment: there it sings only its own.
+    const at = (n) => `${n.start}|${n.pass}`;
+    const written = new Map();  // moment -> [{ part, text }]
+    for (const n of notes) {
+      const v = verse(n);
+      if (v === null) continue;
+      if (!written.has(at(n))) written.set(at(n), []);
+      written.get(at(n)).push({ part: n.part, text: n.words[v] });
+    }
+    const plain = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    // Where two parts have different syllables at once, the main words are the top part's (the part
+    // with the most words); the other has its own.
     const count = new Map();
     for (const n of notes) if (verse(n) !== null) count.set(n.part, (count.get(n.part) || 0) + 1);
     const main = [...count].sort((x, y) => y[1] - x[1])[0]?.[0];
-    const worded = new Set(notes.filter((n) => verse(n) !== null).map((n) => `${n.part}|${n.bar}|${n.pass}`));
-    const struck = new Map();  // the syllable struck at a moment
-    for (const n of [...notes].sort((x, y) => (x.part === main ? 0 : 1) - (y.part === main ? 0 : 1))) {
-      const v = verse(n), key = `${n.start}|${n.pass}`;
-      if (v !== null && !struck.has(key)) struck.set(key, n.words[v]);
-    }
+    const ownBars = new Set(notes
+      .filter((n) => n.part !== main && verse(n) !== null
+        && written.get(at(n)).some((o) => o.part !== n.part && plain(o.text) !== plain(n.words[verse(n)])))
+      .map((n) => `${n.part}|${n.bar}|${n.pass}`));
     const last = new Map();
     for (const n of [...notes].sort((x, y) => x.start - y.start)) {
-      const v = verse(n);
-      const text = v !== null ? n.words[v] : worded.has(`${n.part}|${n.bar}|${n.pass}`) ? null : struck.get(`${n.start}|${n.pass}`);
+      const v = verse(n), mine = v !== null ? n.words[v] : null;
+      const shared = (written.get(at(n)) || []).find((w) => !ownBars.has(`${w.part}|${n.bar}|${n.pass}`))?.text;
+      const text = ownBars.has(`${n.part}|${n.bar}|${n.pass}`) ? mine : (mine ?? shared);
       if (text) { n.sing = window.Singer.words(text); last.set(n.part, n.sing); continue; }
       const before = last.get(n.part);
       n.sing = before ? { onset: [], vowels: before.vowels.slice(-1), coda: [] } : window.Singer.words("ah");
