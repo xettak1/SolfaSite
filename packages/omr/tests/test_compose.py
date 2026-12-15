@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 from solfa_omr.compose import Song, SongBar, build_song
 from solfa_omr.sheet import render_sheet_pdf, render_staff_svg
+from solfa_omr.sheet.bars import build_bars, word_rows
 from solfa_omr.tonic_layout import parse_tonic_pdf
 
 from music_engine.models.score import MusicEvent
@@ -154,7 +155,7 @@ def test_a_voice_with_words_of_its_own_sings_them_and_the_sheet_prints_them() ->
     # Without the switch the bass's words are kept but not sung: it sings the main words.
     song.own_words = []
     sung_now = [e.lyric for e in build_song(song, "Song").score.measures[0].events if e.part_id == "B" and e.lyric]
-    assert sung_now == ["Glo", "to"]
+    assert sung_now == []  # written once, on the soprano: the bass sings them from there
 
 
 def _sung(built, voice: str) -> list[str]:
@@ -165,20 +166,23 @@ def _sung(built, voice: str) -> list[str]:
     ]
 
 
-def test_the_main_words_are_the_whole_choirs() -> None:
-    # A syllable stands where some voice strikes a note; each voice with a note there sings it,
-    # a voice without one sings nothing then, and a note with no syllable goes on with the one before.
+def test_the_main_words_are_written_once_for_the_whole_choir() -> None:
+    # A syllable stands where some voice strikes a note and is written once, on the highest note
+    # struck then (every voice with a note there sings it from there); a note needs no syllable.
     bar = {"S": "d :- :m :f", "T": "m :- :- .f :s", "B": "d :.s, :l, :t,", "words": "Ho-ly God"}
     built = build_song(_song(bar), "x")
     assert _sung(built, "S") == ["C=Ho", "E=ly", "F=God"]
-    assert _sung(built, "T") == ["E=Ho", "F", "G=God"]
-    assert _sung(built, "B") == ["C=Ho", "G", "A=ly", "B=God"]
+    assert _sung(built, "T") == ["E", "F", "G"] and _sung(built, "B") == ["C", "G", "A", "B"]
     assert not built.problems
-    # The upper voices hold: the lower ones carry the syllables, and that is no mistake.
+    # The upper voices hold: the syllables go on the tenor's notes, and that is no mistake.
     built = build_song(_song({"S": "d :- :- :-", "A": "d :- :- :-", "T": "m :f :s :l", "B": "d :r :m :f",
                               "words": "A-men a-men"}), "x")
-    assert _sung(built, "T") == ["E=A", "F=men", "G=a", "A=men"] and _sung(built, "S") == ["C=A"]
+    assert _sung(built, "S") == ["C=A"] and _sung(built, "T") == ["E", "F=men", "G=a", "A=men"]
     assert not built.problems
+    # ... and the sheet prints them once, as one line.
+    rows = word_rows(build_bars(built.score), built.score.parts, 1)
+    assert len(rows.middle) == 1 and not rows.low
+    assert [word.text for word in rows.middle[0][0].values()] == ["A", "men", "a", "men"]
     # Every syllable needs a note somewhere.
     built = build_song(_song({"S": "d :- :- :-", "B": "d :- :s, :-", "words": "one two three"}), "x")
     assert [p.message for p in built.problems] == ["3 syllables but notes in only 2 places of this bar."]

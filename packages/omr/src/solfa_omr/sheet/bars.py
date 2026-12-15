@@ -100,17 +100,13 @@ def _plain(text: str) -> str:
 
 
 def _differs(words: Words, main: Words) -> bool:
-    """Whether a voice sings something else than the main line of words in this bar.
-
-    Other words where both have one, or a rhythm of words of its own (two or more, none where the
-    main line has one). Words where the main line has none, beside shared ones, are the main words
-    on notes only this voice strikes (as when the upper voices hold): they join the main line."""
+    """Whether a voice sings something else than the main line of words in this bar: another
+    syllable where both have one. The main words are written once, on the highest note struck with
+    each syllable, so words where the main line has none are more of them (on notes the upper
+    voices do not strike): they join the line."""
     if not main or not words:
         return False
-    shared = [place for place in words if place in main]
-    if any(_plain(words[place].text) != _plain(main[place].text) for place in shared):
-        return True
-    return not shared and len(words) >= 2
+    return any(_plain(words[place].text) != _plain(main[place].text) for place in words if place in main)
 
 
 @dataclass
