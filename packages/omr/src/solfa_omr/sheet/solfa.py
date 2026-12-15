@@ -20,7 +20,7 @@ from solfa_omr.sheet.bars import Bar, Grid, Places, Word, WordRows
 from solfa_omr.sheet.canvas import Canvas, text_width
 
 NOTE_FONT = "Courier"
-WORD_FONT = "Helvetica-Bold"
+WORD_FONT = "Times-Roman"  # the words as on the staff: a plain book face, not a heavy one
 _RAISED = {"¹": "1", "²": "2", "³": "3"}
 _LOWERED = {"₁": "1", "₂": "2", "₃": "3"}
 _MARK_SCALE = 0.62
@@ -30,7 +30,7 @@ _HALF, _QUARTER, _THREE = Fraction(1, 2), Fraction(1, 4), Fraction(3, 4)
 @dataclass
 class Style:
     note: float = 11.0
-    word: float = 10.0
+    word: float = 11.5
     number: float = 8.0
     markings: bool = True  # off when a staff above the table already shows them
     labels: bool = False  # the voice's letter before each row

@@ -134,3 +134,23 @@ def test_the_live_staff_marks_each_word_and_note_for_dragging() -> None:
     assert words == [("0", "0", "1"), ("0", "1", "1"), ("0", "2", "1"), ("0", "3", "1")]
     assert {("0", "0"), ("0", "1"), ("0", "3/2"), ("0", "2"), ("0", "3"), ("1", "0")} <= notes
     assert all(e.get("fill") == "transparent" for e in root.iter() if e.get("class") in ("word-spot", "note-spot"))
+
+
+def test_a_voice_with_words_of_its_own_sings_them_and_the_sheet_prints_them() -> None:
+    song = _song({"S": "d :r :m :f", "B": "d :- :s, :-", "words": "Glo-ry to God"})
+    song.own_words = ["B"]
+    song.bars[0].part_words = {"B": ["A-men"]}
+    built = build_song(song, "Song")
+    sung = {
+        voice: [e.lyric for e in built.score.measures[0].events if e.part_id == voice and e.lyric]
+        for voice in ("S", "B")
+    }
+    assert sung == {"S": ["Glo", "ry", "to", "God"], "B": ["A", "men"]}
+    assert not built.problems
+    # Too many syllables for the bass is reported on the bass's own line.
+    song.bars[0].part_words = {"B": ["one two three"]}
+    problems = build_song(song, "Song").problems
+    assert [(p.voice, p.verse) for p in problems] == [("B", 1)]
+    # Without the switch the bass's words are kept but not sung: it follows the main words.
+    song.own_words = []
+    assert not [e for e in build_song(song, "Song").score.measures[0].events if e.part_id == "B" and e.lyric]

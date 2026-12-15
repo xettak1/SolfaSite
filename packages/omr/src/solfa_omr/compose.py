@@ -8,6 +8,7 @@ read never stops the rest: it sounds as a rest and is reported with its place.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
@@ -42,6 +43,8 @@ MAX_BARS = 300
 class SongBar(BaseModel):
     cells: dict[Voice, list[str]] = Field(default_factory=dict)  # one text per pulse
     words: list[str] = Field(default_factory=list, max_length=8)  # one line per verse
+    # A voice with words of its own (one line per verse); the other voices sing ``words``.
+    part_words: dict[Voice, list[str]] = Field(default_factory=dict)
     repeat_start: bool = False
     repeat_end: bool = False
     ending: int | None = Field(default=None, ge=1, le=4)
@@ -61,6 +64,13 @@ class SongBar(BaseModel):
             raise ValueError("the words of one bar take at most 300 characters")
         return value
 
+    @field_validator("part_words")
+    @classmethod
+    def _short_part_words(cls, value: dict[Voice, list[str]]) -> dict[Voice, list[str]]:
+        if any(len(lines) > 8 or any(len(line) > 300 for line in lines) for lines in value.values()):
+            raise ValueError("the words of one bar take at most 300 characters")
+        return value
+
 
 class Song(BaseModel):
     doh: str = Field(default="C", pattern="^[A-G][b#]?$")
@@ -69,6 +79,7 @@ class Song(BaseModel):
     pickup: int = Field(default=0, ge=0, le=11)  # pulses in a short first bar
     tempo: int = Field(default=90, ge=30, le=240)
     voices: list[Voice] = Field(default=["S", "A", "T", "B"], min_length=1, max_length=4)
+    own_words: list[Voice] = Field(default_factory=list, max_length=4)  # voices that sing words of their own
     bars: list[SongBar] = Field(min_length=1, max_length=MAX_BARS)
 
     @model_validator(mode="after")
@@ -167,7 +178,12 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
                     held = event if event.kind == "note" else None
                     start += length
 
-    _put_words(song, voices[0], by_bar, problems, starts, pulse)
+    _put_words(song, voices[0], by_bar, problems, starts, pulse, lambda bar: bar.words)
+    # A voice with words of its own sings them; the others sing the main words.
+    for voice in voices[1:]:
+        if voice in song.own_words:
+            _put_words(song, voice, by_bar, problems, starts, pulse,
+                       _own_lines(voice), own=True)
     score = NormalizedScore(
         movement_title=title,
         parts=[
@@ -241,15 +257,17 @@ def _sung_notes(notes: list[MusicEvent], count: int, pulse_of: dict[str, int]) -
 
 
 def _put_words(
-    song: Song, voice: str, by_bar: list[list[MusicEvent]], problems: list[Problem],
-    starts: list[Fraction], pulse: Fraction,
+    song: Song, voice: Voice, by_bar: list[list[MusicEvent]], problems: list[Problem],
+    starts: list[Fraction], pulse: Fraction, lines_of: Callable[[SongBar], list[str]], own: bool = False,
 ) -> None:
-    """Give the syllables of a bar to the notes struck in the top voice (see ``_sung_notes``)."""
-    verses = max((len(bar.words) for bar in song.bars), default=0)
+    """Give the syllables of a bar to the notes struck in ``voice`` (see ``_sung_notes``):
+    the main words to the top voice, or a voice's own words to it (``own``)."""
+    verses = max((len(lines_of(bar)) for bar in song.bars), default=0)
     for verse in range(1, verses + 1):
         inside = False  # a word begun earlier goes on
         for index, bar in enumerate(song.bars):
-            syllables = _syllables(bar.words[verse - 1]) if len(bar.words) >= verse else []
+            lines = lines_of(bar)
+            syllables = _syllables(lines[verse - 1]) if len(lines) >= verse else []
             notes = [
                 event for event in by_bar[index]
                 if event.part_id == voice and event.kind == "note" and event.tie not in ("stop", "continue")
@@ -257,7 +275,7 @@ def _put_words(
             # A note held into the next bar was struck here: its tie is "start".
             if len(syllables) > len(notes):
                 problems.append(Problem(
-                    bar=index, verse=verse,
+                    bar=index, verse=verse, voice=voice if own else None,
                     message=f"{len(syllables)} syllables but {len(notes)} "
                     f"note{'' if len(notes) == 1 else 's'} in the {_NAMES[voice].lower()}.",
                 ))
@@ -273,3 +291,8 @@ def _put_words(
                     note.lyric, note.lyric_syllabic = text, part
                 else:
                     note.more_lyrics = [*note.more_lyrics, LyricVerse(verse=verse, text=text, syllabic=part)]
+
+
+def _own_lines(voice: Voice) -> Callable[[SongBar], list[str]]:
+    """The lines of a voice's own words in a bar."""
+    return lambda bar: bar.part_words.get(voice, [])

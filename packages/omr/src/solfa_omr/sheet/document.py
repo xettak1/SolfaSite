@@ -109,7 +109,7 @@ class _Sheet:
         self.bars = build_bars(score)
         self.dohs = dohs
         self.style = (
-            solfa.Style(note=10.5, word=9.0, number=8.0, markings=False, labels=True) if self.has_staff
+            solfa.Style(note=10.5, word=10.5, number=8.0, markings=False, labels=True) if self.has_staff
             else solfa.Style()
         )
         self.staves = staff.group_staves(self.parts, self.bars) if self.has_staff else []
