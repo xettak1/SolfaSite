@@ -25,11 +25,11 @@
   // Consonants: kind, place, voiced, and for noise its pitch and strength.
   const CONSONANTS = {
     p: { kind: "stop", place: "lips", noise: 900 }, b: { kind: "stop", place: "lips", voiced: true, noise: 900 },
-    t: { kind: "stop", place: "teeth", noise: 4200 }, d: { kind: "stop", place: "teeth", voiced: true, noise: 3800 },
+    t: { kind: "stop", place: "teeth", noise: 5500 }, d: { kind: "stop", place: "teeth", voiced: true, noise: 4500 },
     k: { kind: "stop", place: "back", noise: 2300 }, g: { kind: "stop", place: "back", voiced: true, noise: 2200 },
-    f: { kind: "hiss", place: "lips", noise: 5500, strength: 0.25 }, v: { kind: "hiss", place: "lips", voiced: true, noise: 5000, strength: 0.15 },
-    s: { kind: "hiss", place: "teeth", noise: 6500, strength: 0.6 }, z: { kind: "hiss", place: "teeth", voiced: true, noise: 6000, strength: 0.35 },
-    sh: { kind: "hiss", place: "back", noise: 3200, strength: 0.6 }, zh: { kind: "hiss", place: "back", voiced: true, noise: 3000, strength: 0.35 },
+    f: { kind: "hiss", place: "lips", noise: 5500, strength: 0.18 }, v: { kind: "hiss", place: "lips", voiced: true, noise: 5000, strength: 0.15 },
+    s: { kind: "hiss", place: "teeth", noise: 6500, strength: 0.3 }, z: { kind: "hiss", place: "teeth", voiced: true, noise: 6000, strength: 0.2 },
+    sh: { kind: "hiss", place: "back", noise: 3200, strength: 0.35 }, zh: { kind: "hiss", place: "back", voiced: true, noise: 3000, strength: 0.25 },
     h: { kind: "breath", place: "teeth", noise: 1500, strength: 0.35 },
     m: { kind: "hum", place: "lips" }, n: { kind: "hum", place: "teeth" }, ŋ: { kind: "hum", place: "back" },
     l: { kind: "glide", formants: [380, 1250, 2700, 3400] }, r: { kind: "glide", formants: [420, 1250, 1650, 3300] },
@@ -92,7 +92,12 @@
   const solfa = (name) => words(SOLFA[name] || name);
 
   // Sounds a voice of each part makes: its formants are higher in higher voices.
-  const VOICE = { S: { scale: 1.18, breath: 0.05 }, A: { scale: 1.1, breath: 0.04 }, T: { scale: 1.02, breath: 0.03 }, B: { scale: 0.94, breath: 0.03 } };
+  // ``level``: low voices come out quieter through the mouth's shapes (their strong harmonics lie
+  // below them), so they are raised to sing as loud as the high ones and their words are heard.
+  const VOICE = {
+    S: { scale: 1.18, breath: 0.03, level: 1 }, A: { scale: 1.1, breath: 0.025, level: 1.25 },
+    T: { scale: 1.02, breath: 0.02, level: 1.9 }, B: { scale: 0.94, breath: 0.02, level: 1.9 },
+  };
   // Made once for each audio context (one plays, others make files).
   const made = new WeakMap();
   const madeFor = (ctx) => { if (!made.has(ctx)) made.set(ctx, {}); return made.get(ctx); };
@@ -171,10 +176,11 @@
     /** Sing one note. ``joined``: it follows the last without a break; ``joinNext``: so does the next. */
     function sing(when, seconds, midi, level, sounds, { joined = false, joinNext = false } = {}) {
       const hz = 440 * Math.pow(2, (midi - 69) / 12), end = when + seconds;
-      const loud = 0.55 * level;
+      const loud = 0.55 * level * voice.level;
       const [first, second] = sounds.vowels.map(vowelShape);
-      // Consonants take a little of the note: at most a third, and never more than 0.1 s each.
-      const each = Math.min(0.1, seconds / (3 * Math.max(1, sounds.onset.length + sounds.coda.length)));
+      // Consonants take a little of the note: at most a third, and never more than 0.07 s each
+      // (a long s or f is heard as a sound of its own, hanging on the note before).
+      const each = Math.min(0.07, seconds / (3 * Math.max(1, sounds.onset.length + sounds.coda.length)));
       const onset = sounds.onset.map((name) => CONSONANTS[name]).filter(Boolean);
       const coda = sounds.coda.map((name) => CONSONANTS[name]).filter(Boolean);
       const vowelAt = when + each * onset.length, vowelEnd = end - each * coda.length;
@@ -217,6 +223,8 @@
       // After a closing m, n, l or s the voice sounds on a little; after a closing t or k it stays shut.
       if (coda.length && coda[coda.length - 1].kind !== "stop") slide(voiced.gain, loud * 0.5, at, 0.02);
       if (!joinNext) slide(voiced.gain, 0, Math.max(at, end - release), release);
+      // The breath stops with the voice: left on, it whispers on after the note ("mee-shh").
+      if (!joinNext) slide(breath.gain, 0, Math.max(at, end - release), release);
       slide(airGain.gain, 0, end - 0.01, 0.01);
       lastEnd = end;
     }
@@ -241,6 +249,7 @@
         const burst = Math.max(from, to - Math.min(0.03, length / 2));
         airFilter.frequency.setTargetAtTime(sound.noise, Math.max(from, burst - 0.012), 0.002);
         airFilter.Q.setTargetAtTime(1.2, Math.max(from, burst - 0.012), 0.002);
+        // A t's air is high and bright; low, it is heard as "ch" ("tee" as "chee").
         slide(airGain.gain, loud * (sound.voiced ? 0.15 : 0.3), burst, 0.012);
         slide(airGain.gain, 0, burst + 0.008, 0.04);
         shape(to, vowelBent, vowel[1], 0.02);
