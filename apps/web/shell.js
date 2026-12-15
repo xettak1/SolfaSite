@@ -485,7 +485,7 @@ const downloadExport = (projectId, format, name) => saveFile(`/projects/${encode
 // The two kinds of sheet. Each has its own reader; nothing is guessed.
 const SCORE_TYPES = {
   staff: { name: "Staff notation", icon: "music_note", detail: "Notes on five-line staves. PDF, scan or photo." },
-  solfa: { name: "Tonic sol-fa", icon: "table_rows", detail: "Letters like d :r :m. A typed PDF, not a photo." },
+  solfa: { name: "Tonic sol-fa", icon: "table_rows", detail: "Letters like d :r :m, also with the staff printed beside them. A typed PDF, not a photo." },
 };
 const scoreTypeChoices = (name, checked = "") => Object.entries(SCORE_TYPES).map(([id, s]) => `
   <label class="choice"><input type="radio" name="${name}" value="${id}" ${id === checked ? "checked" : ""}/>
