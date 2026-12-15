@@ -172,6 +172,15 @@
             <button class="btn btn-secondary multi-act" type="button" data-act="length">Apply</button>
           </div>
         </div>
+        <div class="move-voice" id="multi-move">
+          <label class="label" for="multi-to-part">Give to another voice</label>
+          <div class="flex gap-2">
+            <select class="select to-part" id="multi-to-part"></select>
+            <button class="btn btn-secondary to-part-act" type="button" data-swap="0" title="These notes go to that voice, replacing what it has there">Move</button>
+            <button class="btn btn-secondary to-part-act" type="button" data-swap="1" title="These notes and what that voice has there change places">Swap</button>
+          </div>
+          <p class="hint mt-1.5">For notes read into the wrong voice. Double-click a voice in a bar to pick all its notes there.</p>
+        </div>
         <div class="flex items-center justify-between gap-2 pt-2 border-t border-line">
           <button class="btn btn-danger-ghost btn-sm multi-act" type="button" data-act="delete"><span class="material-symbols-outlined icon-xs">delete</span>Delete</button>
           <button class="btn btn-secondary btn-sm multi-act" type="button" data-act="rest">Make rests</button>
@@ -229,6 +238,15 @@
           <label class="label" for="edit-words">Words</label>
           <input class="input" id="edit-words" data-letters type="text" maxlength="120" autocomplete="off" placeholder="Sung on this note"/>
           <p class="hint">End with a hyphen (Nya-) when the word carries on to the next note.</p>
+        </div>
+        <div class="move-voice" id="single-move">
+          <label class="label" for="single-to-part">Give to another voice</label>
+          <div class="flex gap-2">
+            <select class="select to-part" id="single-to-part"></select>
+            <button class="btn btn-secondary to-part-act" type="button" data-swap="0" title="These notes go to that voice, replacing what it has there">Move</button>
+            <button class="btn btn-secondary to-part-act" type="button" data-swap="1" title="These notes and what that voice has there change places">Swap</button>
+          </div>
+          <p class="hint mt-1.5">For notes read into the wrong voice. Double-click a voice in a bar to pick all its notes there.</p>
         </div>
         <div class="sheet-foot flex items-center justify-between gap-2 pt-2 border-t border-line">
           <button class="btn btn-danger-ghost btn-sm" id="delete-event-btn" type="button"><span class="material-symbols-outlined icon-xs">delete</span>Delete note</button>
@@ -966,6 +984,7 @@
   // --- Editing -----------------------------------------------------------------------
   function fillPartSelect(rev) {
     $("#edit-part").innerHTML = (rev.score?.parts || []).map((p) => `<option value="${esc(p.part_id)}">${esc(partLabel(p))}</option>`).join("");
+    $$(".to-part").forEach((box) => { box.innerHTML = $("#edit-part").innerHTML; });
   }
 
   function setKind(kind) {
@@ -1056,6 +1075,7 @@
     const voices = parts.filter((p) => picked.some(({ event }) => event.part_id === p.part_id)).map(partLabel);
     const barText = bars.length === 1 ? `Bar ${bars[0]}` : `Bars ${bars[0]}–${bars[bars.length - 1]}`;
     $("#multi-where").textContent = `${barText} · ${voices.join(", ")}`;
+    otherVoice("#multi-to-part", picked.map(({ event }) => event.part_id));
     showForm("multi");
     markSelected();
     if (switchTab) { showTab("edit"); openSheet(); }
@@ -1070,6 +1090,21 @@
     if (ids.size) selectMany([...ids], { switchTab: true }); else clearSelection();
   }
   $("#multi-close").addEventListener("click", () => clearSelection());
+
+  // Notes read into the wrong voice go to the right one; "Swap" trades the two voices' music there.
+  function otherVoice(box, partIds) {
+    const parts = (state.revision.score?.parts || []).map((p) => p.part_id);
+    const from = parts.indexOf(partIds[0]);
+    $(box).value = parts.find((p, k) => !partIds.includes(p) && k === from + 1)
+      || parts.find((p, k) => !partIds.includes(p) && k === from - 1) || parts.find((p) => !partIds.includes(p)) || parts[0];
+  }
+  $$(".to-part-act").forEach((btn) => btn.addEventListener("click", async () => {
+    const to = btn.parentElement.querySelector(".to-part").value;
+    const ids = selectedIds().filter((id) => state.events.get(id)?.event.part_id !== to);
+    if (!ids.length) { toast("They are already in that voice"); return; }
+    const done = await sendEdits([{ op: "move_to_part", event_ids: ids, to_part: to, swap: btn.dataset.swap === "1" }], btn);
+    if (done) clearSelection();
+  }));
 
   // One step along the scale of the bar's key (d -> r), keeping the octave count right.
   function stepped(pitch, dir, fifths) {
@@ -1114,6 +1149,8 @@
     const part = (state.revision.score?.parts || []).find((p) => p.part_id === e.part_id);
     showForm("single");
     $("#part-box").classList.add("hidden");
+    $("#single-move").classList.remove("hidden");
+    otherVoice("#single-to-part", [e.part_id]);
     $("#delete-event-btn").classList.remove("hidden");
     $("#edit-mode-label").textContent = "Selected note";
     $("#commit-correction-btn").textContent = "Save change";
@@ -1175,6 +1212,7 @@
   }
 
   function startAdd(measure, { partId, onset = 0, length } = {}) {
+    $("#single-move").classList.add("hidden");
     if (onset < -EPS) { toast("The song starts after this beat, so it stays empty"); return; }
     state.mode = "add"; state.addMeasure = measure; state.selected = null; state.baseline = null; state.multi = new Set();
     showForm("single");

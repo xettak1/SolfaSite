@@ -144,8 +144,24 @@ class SetDetailsOp(BaseModel):
     subtitle: str | None = Field(default=None, max_length=1000)
 
 
+class MoveToPartOp(BaseModel):
+    """Give notes to another voice, e.g. a tenor line the reader put in the bass.
+
+    In each bar, the chosen notes go to ``to_part`` and replace what it has from the first
+    of them to the end of the last. With ``swap`` that music goes the other way instead of
+    being dropped. The voice the notes leave keeps rests in their place. Notes keep their
+    sounding pitch and their words.
+    """
+
+    op: Literal["move_to_part"] = "move_to_part"
+    event_ids: list[str] = Field(min_length=1, max_length=500)
+    to_part: str = Field(min_length=1, max_length=200)
+    swap: bool = False
+
+
 ScoreEdit = Annotated[
-    AddNoteOp | UpdateNoteOp | DeleteNoteOp | InsertMeasureOp | DeleteMeasureOp | SetWordsOp | SetDetailsOp,
+    AddNoteOp | UpdateNoteOp | DeleteNoteOp | InsertMeasureOp | DeleteMeasureOp | SetWordsOp | SetDetailsOp
+    | MoveToPartOp,
     Field(discriminator="op"),
 ]
 
@@ -191,6 +207,8 @@ def apply_edits(score: NormalizedScore, edits: list[ScoreEdit]) -> NormalizedSco
                 _set_words(working, edit)
             elif isinstance(edit, SetDetailsOp):
                 _set_details(working, edit)
+            elif isinstance(edit, MoveToPartOp):
+                _move_to_part(working, edit)
             else:  # pragma: no cover - discriminated union covers all cases
                 raise EditError(f"unknown edit operation {edit!r}")
         except (ValidationError, ValueError) as exc:
@@ -532,6 +550,86 @@ def _delete_measure(score: NormalizedScore, op: DeleteMeasureOp) -> None:
             later.start_offset = format_fraction(later.start_offset_f - delta)
             for event in later.events:
                 event.onset = format_fraction(event.onset_f - delta)
+
+
+def _move_to_part(score: NormalizedScore, op: MoveToPartOp) -> None:
+    if op.to_part not in {part.part_id for part in score.parts}:
+        raise EditError(f"move_to_part: unknown part_id {op.to_part!r}")
+    chosen = [_find_event(score, event_id) for event_id in dict.fromkeys(op.event_ids)]
+    groups: dict[tuple[str, str], list[MusicEvent]] = {}
+    for measure, event in chosen:
+        if event.part_id != op.to_part:
+            groups.setdefault((measure.measure_id, event.part_id), []).append(event)
+    if not groups:
+        raise EditError("move_to_part: the notes are already in that voice")
+    voice = _default_voice(score, op.to_part)
+    staff = Counter(
+        e.source_staff for m in score.measures for e in m.events if e.part_id == op.to_part
+    ).most_common(1)
+    shift = _inherit_shift(score, op.to_part)
+    for (measure_id, from_part), moving in groups.items():
+        measure = _find_measure(score, measure_id)
+        start = min(event.onset_f for event in moving)
+        end = max(event.onset_f + event.duration_f for event in moving)
+        _split_at(measure, op.to_part, start)
+        _split_at(measure, op.to_part, end)
+        there = [e for e in measure.events if e.part_id == op.to_part and start <= e.onset_f < end]
+        for event in there:
+            measure.events.remove(event)
+        from_staff, from_voice, from_shift = (
+            moving[0].source_staff, _default_voice(score, from_part), _inherit_shift(score, from_part)
+        )
+        _carry(moving, op.to_part, voice, staff[0][0] if staff else None, shift)
+        if op.swap:
+            back = [e for e in there if e.kind != "rest"]
+            _carry(back, from_part, from_voice, from_staff, from_shift)
+            measure.events.extend(back)
+        for part_id in (from_part, op.to_part):
+            _fill_rests(measure, part_id, start, end)
+        _sort_events(measure)
+
+
+def _carry(events: list[MusicEvent], part_id: str, voice: str | None, staff: int | None, shift: int) -> None:
+    """Hand events to another part, keeping the pitch they sound at."""
+    for event in events:
+        if event.pitch is not None:
+            sounding = event.pitch.octave + event.pitch.sounding_octave_shift
+            event.pitch = event.pitch.model_copy(update={"octave": sounding - shift, "sounding_octave_shift": shift})
+        event.part_id, event.voice_id, event.source_staff = part_id, voice, staff
+
+
+def _split_at(measure: Measure, part_id: str, at: Fraction) -> None:
+    """Cut the part's event that crosses ``at`` in two (a note becomes two tied notes)."""
+    for event in list(measure.events):
+        stop = event.onset_f + event.duration_f
+        if event.part_id != part_id or not event.onset_f < at < stop:
+            continue
+        after = event.model_copy(deep=True)
+        after.event_id = f"edit-{uuid4().hex[:10]}"
+        after.onset, after.duration = format_fraction(at), format_fraction(stop - at)
+        after.lyric, after.lyric_syllabic, after.more_lyrics = None, None, []
+        event.duration = format_fraction(at - event.onset_f)
+        if event.kind == "note":
+            after.tie = "stop" if event.tie in ("none", "stop") else "continue"
+            event.tie = "start" if event.tie in ("none", "start") else "continue"
+        measure.events.append(after)
+
+
+def _fill_rests(measure: Measure, part_id: str, start: Fraction, end: Fraction) -> None:
+    """Rests wherever the part has nothing between ``start`` and ``end``."""
+    covered = sorted(
+        (e.onset_f, e.onset_f + e.duration_f) for e in measure.events
+        if e.part_id == part_id and e.onset_f < end and e.onset_f + e.duration_f > start
+    )
+    voice = next((e.voice_id for e in measure.events if e.part_id == part_id), None)
+    at = start
+    for begin, stop in [*covered, (end, end)]:
+        if begin > at:
+            measure.events.append(MusicEvent(
+                event_id=f"edit-{uuid4().hex[:10]}", part_id=part_id, measure_id=measure.measure_id,
+                onset=format_fraction(at), duration=format_fraction(begin - at), kind="rest", voice_id=voice,
+            ))
+        at = max(at, stop)
 
 
 def _renumber(score: NormalizedScore) -> None:
