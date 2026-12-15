@@ -1,0 +1,9 @@
+# The public front door: HTTPS for DOMAIN, and www.DOMAIN sends visitors there.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy api:8000
+}
+
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}
