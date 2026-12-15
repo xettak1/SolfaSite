@@ -214,7 +214,8 @@
       }
       // The note ends with a short fade, unless the next one follows straight on.
       const release = Math.min(0.05, seconds / 4);
-      if (coda.length) slide(voiced.gain, loud * 0.5, at, 0.01);
+      // After a closing m, n, l or s the voice sounds on a little; after a closing t or k it stays shut.
+      if (coda.length && coda[coda.length - 1].kind !== "stop") slide(voiced.gain, loud * 0.5, at, 0.02);
       if (!joinNext) slide(voiced.gain, 0, Math.max(at, end - release), release);
       slide(airGain.gain, 0, end - 0.01, 0.01);
       lastEnd = end;
@@ -233,14 +234,16 @@
       const vowelBent = [vowel[0][0] * 0.7, locus, vowel[0][2], vowel[0][3]];
       if (sound.kind === "stop") {
         // A closure (silence, or a murmur for b, d, g), a short burst, then the vowel from the closure.
-        slide(voiced.gain, sound.voiced ? loud * 0.15 : 0, from, 0.006);
-        shape(from, [250, locus, 2500, 3300], [1, 0.1, 0.05, 0.02], 0.006);
-        const burst = Math.max(from, to - Math.min(0.025, length / 2));
-        airFilter.frequency.setTargetAtTime(sound.noise, Math.max(from, burst - 0.01), 0.002);
-        airFilter.Q.setTargetAtTime(1.2, Math.max(from, burst - 0.01), 0.002);
-        slide(airGain.gain, loud * (sound.voiced ? 0.25 : 0.5), burst, 0.003);
-        slide(airGain.gain, 0, burst + 0.006, 0.02);
-        shape(to, vowelBent, vowel[1], 0.006);
+        // The burst swells and dies over some milliseconds: a burst of 1 ms is heard as a click,
+        // and so is a mouth shape that jumps while the voice still sounds.
+        slide(voiced.gain, sound.voiced ? loud * 0.15 : 0, from, 0.015);
+        shape(from, [250, locus, 2500, 3300], [1, 0.1, 0.05, 0.02], 0.02);
+        const burst = Math.max(from, to - Math.min(0.03, length / 2));
+        airFilter.frequency.setTargetAtTime(sound.noise, Math.max(from, burst - 0.012), 0.002);
+        airFilter.Q.setTargetAtTime(1.2, Math.max(from, burst - 0.012), 0.002);
+        slide(airGain.gain, loud * (sound.voiced ? 0.15 : 0.3), burst, 0.012);
+        slide(airGain.gain, 0, burst + 0.008, 0.04);
+        shape(to, vowelBent, vowel[1], 0.02);
         return;
       }
       // Hiss (s, f, sh) or breath (h): noise, with a voice under it when voiced.
