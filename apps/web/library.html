@@ -73,6 +73,12 @@
   if (!requireAuth()) return;
   buildShell("library");
   const state = { offset: 0, pageSize: 20, query: "", sort: "created" };
+  // After a refresh: the same search, order, page and place in the list.
+  const view = viewMemory("library"), was = view.saved;
+  Object.assign(state, { offset: was.offset || 0, query: was.query || "", sort: was.sort || "created" });
+  $("#filter-input").value = state.query;
+  if (was.sort) $("#sort-select").value = was.sort;
+  onLeave(() => view.keep({ offset: state.offset, query: state.query, sort: state.sort, scrollY: window.scrollY }));
   const list = $("#score-list");
 
   function row(p) {
@@ -157,7 +163,7 @@
   $("#sort-select").addEventListener("change", (e) => { state.sort = e.target.value; state.offset = 0; load(); });
   $("#prev-btn").addEventListener("click", () => { state.offset = Math.max(0, state.offset - state.pageSize); load(); });
   $("#next-btn").addEventListener("click", () => { state.offset += state.pageSize; load(); });
-  load();
+  load().then(() => { if (was.scrollY) window.scrollTo(0, was.scrollY); });
 })();
 </script>
 </body>

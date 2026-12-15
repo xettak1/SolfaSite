@@ -277,6 +277,43 @@ function confirmDialog({ title, message, confirmLabel = "Confirm", danger = fals
   });
 }
 
+// --- What a page looked like, so a refresh (even an accidental one) comes back to it ------------
+// Kept for this browser tab only: where the writer was, what was scrolled, open panels, what
+// was half typed in an open box. ``name`` tells pages (and songs) apart.
+function viewMemory(name) {
+  const key = `solfasite-view-${name}`;
+  let saved = {};
+  try { saved = JSON.parse(sessionStorage.getItem(key) || "{}") || {}; } catch {}
+  const keep = (patch) => {
+    saved = { ...saved, ...patch };
+    try { sessionStorage.setItem(key, JSON.stringify(saved)); } catch {}
+  };
+  return { saved, keep };
+}
+// Runs ``fn`` when the page is about to go away (refresh, closing, another page): it saves the view.
+function onLeave(fn) {
+  window.addEventListener("pagehide", fn);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") fn(); });
+}
+// The values typed in an open dialog, by field id; and putting them back.
+function fieldsOf(box) {
+  const fields = {};
+  for (const el of box?.querySelectorAll("input[id], textarea[id], select[id]") || []) {
+    if (el.type === "password" || el.type === "file") continue;
+    fields[el.id] = el.type === "checkbox" ? el.checked : el.value;
+  }
+  return fields;
+}
+function dialogDraft(dialog) { return dialog?.open ? { id: dialog.id, fields: fieldsOf(dialog) } : null; }
+function restoreDraft(draft) {
+  for (const [id, value] of Object.entries(draft?.fields || {})) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    if (el.type === "checkbox") { el.checked = !!value; el.dispatchEvent(new Event("change")); }
+    else if (el.value !== value) { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); }
+  }
+}
+
 // Close a <dialog> when its backdrop is clicked.
 function closeOnBackdrop(dialog) {
   dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
