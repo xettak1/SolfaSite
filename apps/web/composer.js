@@ -183,6 +183,7 @@
         if (res.ok) {
           ({ version, score, problems } = body);
           $("#staff").innerHTML = body.staff_svg;
+          if (!dirty) carryOn();
           if (dirty) keepCopy(); else { dropCopy(); showState("Saved"); }
           showProblems();
           showActive();
@@ -467,13 +468,16 @@
       const button = e.target.closest(".bar-no");
       if (!button) return;
       e.stopPropagation();
+      if (barDragged) { barDragged = false; return; }  // the end of a drag, not a click
       menuBar = Number(button.dataset.bar);
       const bar = song.bars[menuBar];
       const item = (act, label, icon) => `<button class="menu-item" type="button" role="menuitem" data-act="${act}"><span class="material-symbols-outlined">${icon}</span>${label}</button>`;
       const ticked = (act, label, on) => `<button class="menu-item" type="button" role="menuitemcheckbox" aria-checked="${on}" data-act="${act}"><span class="material-symbols-outlined"${on ? "" : ' style="visibility:hidden"'}>check</span>${label}</button>`;
       menu.innerHTML = item("before", "Add a bar before", "add") + item("after", "Add a bar after", "add")
         + item("copy", "Copy this bar after it", "content_copy") + item("clear", "Empty this bar", "backspace")
-        + (song.bars.length > 1 ? item("delete", "Delete this bar", "delete") : "") + '<div class="menu-sep"></div>'
+        + (song.bars.length > 1 ? item("delete", "Delete this bar", "delete") : "")
+        + (canMove(menuBar, menuBar - 1) ? item("left", "Move left", "arrow_back") : "")
+        + (canMove(menuBar, menuBar + 1) ? item("right", "Move right", "arrow_forward") : "") + '<div class="menu-sep"></div>'
         + ticked("start", "Repeat starts here", bar.repeat_start) + ticked("end", "Repeat ends here", bar.repeat_end)
         + ticked("first", "1st time bar", bar.ending === 1) + ticked("second", "2nd time bar", bar.ending === 2);
       const box = button.getBoundingClientRect();
@@ -488,6 +492,7 @@
     window.addEventListener("scroll", closeMenu, { passive: true });
     menu.addEventListener("click", (e) => {
       const act = e.target.closest("[data-act]")?.dataset.act, n = menuBar;
+      if (act === "left" || act === "right") { moveBar(n, n + (act === "left" ? -1 : 1)); return; }
       if (!act || (["before", "after", "copy"].includes(act) && full())) return;
       change(null, () => {
         const bars = song.bars, bar = bars[n];
@@ -503,6 +508,71 @@
       });
       goTo(act === "after" || act === "copy" ? n + 1 : n, at.voice, 0);
     });
+    // Moving a bar: its notes, words and repeat marks go with it. A pickup bar stays first.
+    const canMove = (from, to) => to >= 0 && to < song.bars.length && from !== to && !(song.pickup && (from === 0 || to === 0));
+    function moveBar(from, to, quiet = false) {
+      if (!canMove(from, to)) {
+        if (!quiet && song.pickup && (from === 0 || to === 0)) toast("The pickup bar stays at the start");
+        return;
+      }
+      change(null, () => { const [bar] = song.bars.splice(from, 1); song.bars.splice(to, 0, bar); });
+      goTo(to, at.voice, at.bar === from ? at.pulse : 0);
+      showState("Saving…");
+    }
+    // Alt+Shift+← / → moves the bar being written.
+    grid.addEventListener("keydown", (e) => {
+      if (!e.altKey || !e.shiftKey || e.ctrlKey || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      moveBar(at.bar, at.bar + (e.key === "ArrowLeft" ? -1 : 1));
+    }, true);
+    // Dragging a bar by its number to another place.
+    let barDragged = false, barHeld = null;
+    grid.addEventListener("pointerdown", (e) => {
+      const button = e.target.closest(".bar-no");
+      if (!button || e.button > 0) return;
+      barHeld = { from: Number(button.dataset.bar), x: e.clientX, y: e.clientY, moving: false, to: null, ghost: null, mark: null };
+    });
+    const unmark = () => { barHeld?.mark?.classList.remove("drop-before", "drop-after"); };
+    document.addEventListener("pointermove", (e) => {
+      const h = barHeld;
+      if (!h) return;
+      if (!h.moving) {
+        if (Math.hypot(e.clientX - h.x, e.clientY - h.y) < 8) return;
+        h.moving = true;
+        h.ghost = document.createElement("div");
+        h.ghost.className = "bar-ghost";
+        h.ghost.textContent = `Bar ${$(`.bar-no[data-bar="${h.from}"]`)?.textContent || h.from + 1}`;
+        document.body.append(h.ghost);
+        $(`.cbar[data-bar="${h.from}"]`)?.classList.add("is-moving");
+      }
+      e.preventDefault();
+      h.ghost.style.left = `${e.clientX}px`;
+      h.ghost.style.top = `${e.clientY}px`;
+      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".cbar");
+      unmark();
+      h.mark = null; h.to = null;
+      if (!over) return;
+      const t = Number(over.dataset.bar), box = over.getBoundingClientRect(), after = e.clientX > box.left + box.width / 2;
+      const to = after ? (t >= h.from ? t : t + 1) : (t > h.from ? t - 1 : t);
+      if (!canMove(h.from, to)) return;
+      h.to = to; h.mark = over;
+      over.classList.add(after ? "drop-after" : "drop-before");
+    }, { passive: false });
+    const dropBar = (keep) => {
+      const h = barHeld;
+      barHeld = null;
+      if (!h || !h.moving) return;
+      barDragged = true;
+      setTimeout(() => { barDragged = false; }, 400);
+      unmark();
+      h.ghost.remove();
+      $(`.cbar.is-moving`)?.classList.remove("is-moving");
+      if (keep && h.to !== null) moveBar(h.from, h.to, true);
+    };
+    document.addEventListener("pointerup", () => dropBar(true));
+    document.addEventListener("pointercancel", () => dropBar(false));
+
     $("#add-bar").addEventListener("click", () => {
       if (full()) return;
       change(null, () => song.bars.push(emptyBar()));
@@ -591,10 +661,12 @@
         dohAt: () => (doh + 12) % 12,
       };
     }
-    async function play(first) {
+    let playedFrom = 0;  // the bar the music was started from
+    async function play(first, resume = 0) {
+      playedFrom = first;
       await save();
       const started = ScorePlayer.play(fromBar(score, first), {
-        ...playPrefs(), ...playing(),
+        ...playPrefs(), ...playing(), resume,
         onMeasure: (index) => showPlaying(first + index),
         onEnd: () => { showPlaying(null); playButton(false); },
       });
@@ -603,15 +675,140 @@
     }
     $("#play").addEventListener("click", () => { if (ScorePlayer.isPlaying()) ScorePlayer.stop(); else play(0); });
     $("#play-here").addEventListener("click", () => play(at.bar));
-    bindPlaySettings($("#sound-btn"), () => { if (ScorePlayer.isPlaying()) { ScorePlayer.stop(); play(at.bar); } }, {
+    // A change while the music plays (sound, voices, tempo, notes, words) is heard from the bar it has reached.
+    function carryOn() {
+      if (!ScorePlayer.isPlaying()) return;
+      const reached = ScorePlayer.position() || 0;
+      ScorePlayer.stop();
+      play(playedFrom, reached);
+    }
+    $("#listen").addEventListener("change", carryOn);
+    bindPlaySettings($("#sound-btn"), carryOn, {
       score: () => score, options: playing, name: () => title,
     });
+
+    // --- Words dragged on the staff ----------------------------------------------------------------
+    // The staff marks each word (.word-spot) and each note (.note-spot) with its bar and its place in
+    // the bar. A word put down on another note of its bar rewrites that bar's line of words; the
+    // words after it move along only when they are in the way, and "_" keeps a note without a word.
+    const placeOf = (text) => { const [a, b] = String(text).split("/").map(Number); return b ? a / b : a; };
+    function sungNotes(bar) {
+      const top = ORDER.find((v) => song.voices.includes(v)), measure = score?.measures?.[bar];
+      if (!measure) return [];
+      const start = placeOf(measure.start_offset);
+      return measure.events
+        .filter((e) => e.part_id === top && e.kind === "note" && e.tie !== "stop" && e.tie !== "continue")
+        .map((e) => ({ at: placeOf(e.onset) - start, event: e }));
+    }
+    function lyricOf(event, verse) {
+      if (verse === 1) return event.lyric ? { text: event.lyric, on: ["begin", "middle"].includes(event.lyric_syllabic) } : null;
+      const line = (event.more_lyrics || []).find((l) => l.verse === verse);
+      return line?.text ? { text: line.text, on: ["begin", "middle"].includes(line.syllabic) } : null;
+    }
+    // Which notes the server gives a bar's syllables to (as in compose.py: one a pulse when fewer).
+    function takers(notes, count) {
+      if (count >= notes.length) return notes.map((_, k) => k);
+      const unit = 4 / song.beat_type, pulse = (n) => Math.floor(n.at / unit + 1e-9);
+      const firsts = notes.map((n, k) => k).filter((k) => k === 0 || pulse(notes[k]) !== pulse(notes[k - 1]));
+      if (count <= firsts.length) return firsts.slice(0, count);
+      const extra = notes.map((_, k) => k).filter((k) => !firsts.includes(k)).slice(0, count - firsts.length);
+      return notes.map((_, k) => k).filter((k) => firsts.includes(k) || extra.includes(k));
+    }
+    function moveWord(bar, verse, fromAt, toAt) {
+      const notes = sungNotes(bar);
+      const from = notes.findIndex((n) => Math.abs(n.at - fromAt) < 1e-6), to = notes.findIndex((n) => Math.abs(n.at - toAt) < 1e-6);
+      if (from < 0 || to < 0 || from === to) return false;
+      const typed = (song.bars[bar].words[verse - 1] || "").split(/\s+/).flatMap((w) => w.split(/(?<=[^-])-+/)).filter((p) => p.replace(/-/g, ""));
+      if (typed.length > notes.length) { toast("This bar has more syllables than notes: shorten its words first", "error"); return false; }
+      const words = [], places = [];
+      notes.forEach((n, k) => { const sung = lyricOf(n.event, verse); if (sung) { words.push(sung); places.push(k); } });
+      const which = places.indexOf(from);
+      if (which < 0) return false;
+      places[which] = to;
+      for (let k = which + 1; k < places.length; k++) places[k] = Math.max(places[k], places[k - 1] + 1);
+      for (let k = which - 1; k >= 0; k--) places[k] = Math.min(places[k], places[k + 1] - 1);
+      if (places[0] < 0 || places[places.length - 1] >= notes.length) { toast("There is no room for the other words of this bar", "error"); return false; }
+      // As few marks as will do: the words alone when the server would put them there anyway.
+      const plain = takers(notes, words.length);
+      let text;
+      if (plain.every((k, n) => k === places[n])) text = words.map((w) => w.text + (w.on ? "-" : "")).join(" ");
+      else {
+        const last = places[places.length - 1];
+        text = notes.slice(0, last + 1).map((_, k) => { const n = places.indexOf(k); return n < 0 ? "_" : words[n].text + (words[n].on ? "-" : ""); }).join(" ");
+        if (!takers(notes, last + 1).every((k, n) => k === n)) text += " _".repeat(notes.length - last - 1);
+      }
+      change(null, () => {
+        const line = song.bars[bar].words;
+        while (line.length < verse) line.push("");
+        line[verse - 1] = text;
+      }, true);
+      return true;
+    }
+    function dragWords() {
+      const view = $("#staff");
+      let held = null;
+      const spotsOf = (bar) => [...view.querySelectorAll(`.note-spot[data-bar="${bar}"]`)]
+        .filter((s) => sungNotes(bar).some((n) => Math.abs(n.at - placeOf(s.dataset.at)) < 1e-6));
+      const nearest = (x) => {
+        let best = null, gap = Infinity;
+        for (const s of held.targets) {
+          const box = s.getBoundingClientRect(), d = Math.abs(box.left + box.width / 2 - x);
+          if (d < gap) { gap = d; best = s; }
+        }
+        return best;
+      };
+      view.addEventListener("pointerdown", (e) => {
+        const spot = e.target.closest?.(".word-spot");
+        if (!spot || e.button > 0) return;
+        e.preventDefault();
+        const bar = Number(spot.dataset.bar), verse = Number(spot.dataset.verse || 1), at = placeOf(spot.dataset.at);
+        const note = sungNotes(bar).find((n) => Math.abs(n.at - at) < 1e-6);
+        const ghost = document.createElement("div");
+        ghost.className = "word-ghost";
+        ghost.textContent = (note && lyricOf(note.event, verse)?.text) || "";
+        document.body.append(ghost);
+        held = { spot, bar, verse, at, ghost, x0: e.clientX, y0: e.clientY, moved: false, target: null, targets: spotsOf(bar) };
+        spot.classList.add("is-held");
+        spot.setPointerCapture?.(e.pointerId);
+        place(e);
+      });
+      const place = (e) => {
+        held.ghost.style.left = `${e.clientX}px`;
+        held.ghost.style.top = `${e.clientY}px`;
+        if (Math.hypot(e.clientX - held.x0, e.clientY - held.y0) > 5) held.moved = true;
+        held.ghost.classList.toggle("hidden", !held.moved);
+        const target = held.moved ? nearest(e.clientX) : null;
+        if (target !== held.target) { held.target?.classList.remove("is-target"); target?.classList.add("is-target"); held.target = target; }
+      };
+      view.addEventListener("pointermove", (e) => { if (held) place(e); });
+      const end = async (e, drop) => {
+        if (!held) return;
+        const h = held;
+        held = null;
+        h.ghost.remove();
+        h.spot.classList.remove("is-held");
+        h.target?.classList.remove("is-target");
+        if (!drop) return;
+        if (!h.moved) {  // a tap on a word: write the words of that bar
+          const input = $(`.words[data-bar="${h.bar}"][data-verse="${h.verse - 1}"]`);
+          if (input) { input.focus(); input.scrollIntoView({ block: "nearest" }); }
+          return;
+        }
+        if (!h.target) return;
+        await save();  // the notes and words as the server last made them
+        moveWord(h.bar, h.verse, h.at, placeOf(h.target.dataset.at));
+      };
+      view.addEventListener("pointerup", (e) => end(e, true));
+      view.addEventListener("pointercancel", (e) => end(e, false));
+      document.addEventListener("keydown", (e) => { if (held && e.key === "Escape") end(e, false); });
+    }
 
     // --- Staff, export ---------------------------------------------------------------------------------
     $("#staff").addEventListener("click", (e) => {
       const area = e.target.closest(".bar-area");
       if (area) focusCell(Number(area.dataset.bar), at.voice, 0);
     });
+    dragWords();
     const dockHeight = () => document.documentElement.style.setProperty("--dock", `${$("#dock").offsetHeight}px`);
     $("#dock-toggle").addEventListener("click", () => {
       const closed = $("#dock").classList.toggle("is-closed");

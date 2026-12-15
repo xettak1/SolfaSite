@@ -60,6 +60,13 @@
 .staff-svg .bar-area:hover { fill: rgba(31, 95, 100, .05); }
 .staff-svg .bar-area.is-active { fill: rgba(31, 95, 100, .09); }
 .staff-svg .bar-area.is-playing { fill: #ffeebf; }
+.staff-svg text { pointer-events: none; }
+.staff-svg .word-spot { cursor: grab; touch-action: none; }
+.staff-svg .word-spot:hover, .staff-svg .word-spot.is-held { fill: rgba(31, 95, 100, .12); }
+.staff-svg .note-spot { pointer-events: none; }
+.staff-svg .note-spot.is-target { fill: rgba(31, 95, 100, .16); }
+.word-ghost { position: fixed; z-index: 80; pointer-events: none; transform: translate(-50%, -130%); padding: 2px 8px; border-radius: 6px;
+  background: var(--brand, #1f5f64); color: #fff; font: italic 14px/1.4 Georgia, serif; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
 #settings-toggle { display: none; }
 @media (pointer: coarse) {
   .title-input { font-size: 18px; }
@@ -92,3 +99,11 @@
   #picture { position: sticky; top: 72px; }
   #picture-view { max-height: calc(100vh - var(--dock, 60px) - 130px); min-height: 220px; }
 }
+
+/* Moving a bar by dragging its number */
+.bar-no { touch-action: none; cursor: grab; }
+.cbar.is-moving { opacity: .45; }
+.cbar.drop-before { box-shadow: inset 4px 0 0 var(--brand, #1f5f64); }
+.cbar.drop-after { box-shadow: inset -4px 0 0 var(--brand, #1f5f64); }
+.bar-ghost { position: fixed; z-index: 80; pointer-events: none; transform: translate(-50%, -140%); padding: 3px 10px; border-radius: 6px;
+  background: var(--brand, #1f5f64); color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,.2); }

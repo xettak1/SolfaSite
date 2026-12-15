@@ -18,7 +18,9 @@
 // - A fermata holds its notes longer before the music goes on.
 //
 // options: { bpm = 90, parts = null (all) or [part_id, ...],
-//            sound = "plain" | "piano" | "organ" | "choir" | "solfa" | "words",
+//            singing = "none" | "ah" | "solfa" | "words", instrument = "none" | "plain" | "piano" | "epiano" | "organ" | "guitar" | "strings" | "flute" | "clarinet" | "trumpet"
+//            (both at once: the instrument plays softly under the voices; the older
+//            sound = "plain" | "piano" | "organ" | "choir" | "solfa" | "words" picks one of them),
 //            mix = { S, A, T, B: loudness, 0 = silent, 1 = as written },
 //            countIn = false, metronome = false, loop = false,
 //            dohAt(index) = pitch class of doh in a bar (for singing sol-fa),
@@ -308,6 +310,115 @@
     env.gain.setValueAtTime(gainLevel, when + Math.max(0.03, seconds - 0.03));
     env.gain.linearRampToValueAtTime(0, when + seconds + 0.04);
   }
+  // --- More instruments, each made from a few oscillators (no recordings) ---------------------------
+  const waves = new WeakMap();  // context -> name -> PeriodicWave
+  function waveOf(name, harmonics) {
+    const made = waves.get(ctx) || new Map();
+    waves.set(ctx, made);
+    if (!made.has(name)) {
+      const real = new Float32Array(harmonics.length + 1), imag = new Float32Array(harmonics.length + 1);
+      harmonics.forEach((level, k) => { imag[k + 1] = level; });
+      made.set(name, ctx.createPeriodicWave(real, imag));
+    }
+    return made.get(name);
+  }
+  const hz = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
+  // A slight, slowly growing wobble of the pitch, as players and singers give a long note.
+  function vibrato(osc, when, seconds, freq, depth, rate = 5.2) {
+    if (seconds < 0.35) return;
+    const lfo = ctx.createOscillator(), amount = ctx.createGain();
+    lfo.frequency.value = rate;
+    amount.gain.setValueAtTime(0, when);
+    amount.gain.linearRampToValueAtTime(freq * depth, when + Math.min(0.6, seconds * 0.6));
+    lfo.connect(amount).connect(osc.frequency);
+    lfo.start(when);
+    lfo.stop(when + seconds + 0.1);
+  }
+  // A held tone: a wave shaped by a filter and an envelope (attack, steady, release).
+  function held(when, seconds, freq, gainLevel, out, { wave, attack, release, bright, swell = 0, wobble = 0 }) {
+    const osc = ctx.createOscillator(), tone = ctx.createBiquadFilter(), env = ctx.createGain();
+    osc.setPeriodicWave(wave);
+    osc.frequency.value = freq;
+    tone.type = "lowpass";
+    tone.frequency.setValueAtTime(Math.min(16000, freq * (swell ? bright / 3 : bright)), when);
+    if (swell) tone.frequency.linearRampToValueAtTime(Math.min(16000, freq * bright), when + swell);
+    if (wobble) vibrato(osc, when, seconds, freq, wobble);
+    osc.connect(tone).connect(env).connect(out);
+    const end = when + seconds;
+    env.gain.setValueAtTime(0, when);
+    env.gain.linearRampToValueAtTime(gainLevel, when + Math.min(attack, seconds / 2));
+    env.gain.setValueAtTime(gainLevel, Math.max(when + Math.min(attack, seconds / 2), end - release));
+    env.gain.linearRampToValueAtTime(0, end + 0.02);
+    osc.start(when);
+    osc.stop(end + 0.05);
+  }
+  // A blown pipe: few overtones, a soft start and a little breath in the pitch.
+  function flute(when, seconds, midi, gainLevel, out) {
+    held(when, seconds, hz(midi), gainLevel * 1.1, out,
+      { wave: waveOf("flute", [1, 0.25, 0.08, 0.03]), attack: 0.07, release: 0.06, bright: 8, wobble: 0.004 });
+  }
+  // A reed with a hollow sound: the odd overtones only.
+  function clarinet(when, seconds, midi, gainLevel, out) {
+    held(when, seconds, hz(midi), gainLevel, out,
+      { wave: waveOf("clarinet", [1, 0.02, 0.55, 0.02, 0.3, 0.01, 0.16, 0, 0.08]), attack: 0.04, release: 0.05, bright: 9 });
+  }
+  // Brass: the tone opens up just after the start.
+  function trumpet(when, seconds, midi, gainLevel, out) {
+    held(when, seconds, hz(midi), gainLevel * 0.9, out, {
+      wave: waveOf("trumpet", [1, 0.85, 0.7, 0.55, 0.42, 0.3, 0.22, 0.15, 0.1, 0.07]),
+      attack: 0.035, release: 0.05, bright: 7, swell: 0.08, wobble: 0.003,
+    });
+  }
+  // Bowed strings: two players a little apart in pitch, a slow start.
+  function strings(when, seconds, midi, gainLevel, out) {
+    const wave = waveOf("strings", Array.from({ length: 14 }, (_, k) => 1 / (k + 1)));
+    for (const cents of [-6, 6]) {
+      held(when, seconds, hz(midi) * Math.pow(2, cents / 1200), gainLevel * 0.55, out,
+        { wave, attack: 0.14, release: 0.12, bright: 5, wobble: 0.005 });
+    }
+  }
+  // A plucked string: bright at first, then mellow and dying away.
+  function guitar(when, seconds, midi, gainLevel, out) {
+    const freq = hz(midi), osc = ctx.createOscillator(), tone = ctx.createBiquadFilter(), env = ctx.createGain();
+    const ring = Math.max(0.3, Math.min(seconds + 0.25, 3));
+    osc.setPeriodicWave(waveOf("guitar", Array.from({ length: 16 }, (_, k) => Math.sin((k + 1) * 0.6) / (k + 1))));
+    osc.frequency.value = freq;
+    tone.type = "lowpass";
+    tone.Q.value = 1.5;
+    tone.frequency.setValueAtTime(Math.min(14000, freq * 12), when);
+    tone.frequency.exponentialRampToValueAtTime(Math.max(freq * 1.5, 250), when + ring);
+    osc.connect(tone).connect(env).connect(out);
+    env.gain.setValueAtTime(0, when);
+    env.gain.linearRampToValueAtTime(gainLevel * 1.3, when + 0.004);
+    env.gain.exponentialRampToValueAtTime(gainLevel * 0.05, when + ring);
+    env.gain.linearRampToValueAtTime(0, when + ring + 0.05);
+    osc.start(when);
+    osc.stop(when + ring + 0.1);
+  }
+  // An electric piano: a bell-like tine over a soft, round tone that fades.
+  function epiano(when, seconds, midi, gainLevel, out) {
+    const freq = hz(midi), carrier = ctx.createOscillator(), modulator = ctx.createOscillator();
+    const depth = ctx.createGain(), env = ctx.createGain(), ring = Math.max(0.3, Math.min(seconds + 0.15, 3.5));
+    carrier.frequency.value = freq;
+    modulator.frequency.value = freq;
+    depth.gain.setValueAtTime(freq * 2.2, when);
+    depth.gain.exponentialRampToValueAtTime(freq * 0.15, when + 0.5);
+    modulator.connect(depth).connect(carrier.frequency);
+    carrier.connect(env).connect(out);
+    const tine = ctx.createOscillator(), tineEnv = ctx.createGain();
+    tine.frequency.value = freq * 7;
+    tineEnv.gain.setValueAtTime(gainLevel * 0.12, when);
+    tineEnv.gain.exponentialRampToValueAtTime(0.0001, when + 0.25);
+    tine.connect(tineEnv).connect(out);
+    env.gain.setValueAtTime(0, when);
+    env.gain.linearRampToValueAtTime(gainLevel * 1.1, when + 0.006);
+    env.gain.exponentialRampToValueAtTime(gainLevel * 0.3, when + Math.min(ring, 1.5));
+    env.gain.setValueAtTime(gainLevel * 0.3, when + Math.max(0.01, Math.min(seconds, ring) - 0.05));
+    env.gain.linearRampToValueAtTime(0, when + Math.min(seconds, ring) + 0.08);
+    for (const o of [carrier, modulator, tine]) { o.start(when); o.stop(when + ring + 0.15); }
+  }
+  const INSTRUMENTS = { plain: voice, piano, epiano, organ, guitar, strings, flute, clarinet, trumpet };
+
   // A short tick for counting in and for the metronome.
   function click(when, first, out) {
     const osc = ctx.createOscillator(), env = ctx.createGain();
@@ -345,27 +456,43 @@
     if (done) done();
   }
 
+  // What sings and what plays, from the options (the older single ``sound`` too).
+  function sounds(options) {
+    if (options.singing || options.instrument) {
+      return { singing: options.singing || "none", instrument: options.instrument || "none" };
+    }
+    const sound = options.sound || "plain", sings = { choir: "ah", solfa: "solfa", words: "words" }[sound];
+    return sings ? { singing: sings, instrument: "none" } : { singing: "none", instrument: sound };
+  }
+
   // Everything that will sound, in quarters from the first note: notes, clicks, bar starts.
   function arrange(score, options) {
-    const sound = options.sound || "plain", sung = ["choir", "solfa", "words"].includes(sound) && !!window.Singer;
+    const { singing, instrument } = sounds(options), sung = singing !== "none" && !!window.Singer;
     const roles = new Map((score.parts || []).map((p) => [p.part_id, p.voice_role]));
     const mixOf = (part) => { const level = options.mix?.[roles.get(part) || part]; return level === undefined ? 1 : level; };
-    const { notes: all, barStarts, from } = performance(score, options.parts || null);
-    const notes = all.filter((n) => mixOf(n.part) > 0);
+    const whole = performance(score, options.parts || null);
+    // Carrying on from a played bar (after a change while playing): the music from there.
+    const resume = Math.max(0, Math.min(options.resume || 0, whole.barStarts.length - 1)), t0 = whole.barStarts[resume] || 0;
+    const barStarts = whole.barStarts.slice(resume).map((t) => t - t0), from = whole.from.slice(resume);
+    const notes = whole.notes.filter((n) => mixOf(n.part) > 0 && n.at >= t0 - 1e-6).map((n) => (t0 ? { ...n, at: n.at - t0 } : n));
     if (!notes.length) return null;
-    if (sung) syllables(notes, sound, options.dohAt);
+    if (sung) syllables(notes, singing === "ah" ? "choir" : singing, options.dohAt);
     // Counting in: one full bar of beats before the music (before a pickup, too).
     const ts = (score.measures || [])[0]?.time_signature || { numerator: 4, denominator: 4 };
     const compound = ts.denominator === 8 && ts.numerator % 3 === 0 && ts.numerator > 3;
-    const beat = (4 / ts.denominator) * (compound ? 3 : 1), lead = options.countIn ? (4 * ts.numerator) / ts.denominator : 0;
+    const beat = (4 / ts.denominator) * (compound ? 3 : 1), lead = options.countIn && !resume ? (4 * ts.numerator) / ts.denominator : 0;
     const clicks = [];
     for (let t = 0; t < lead - 1e-6; t += beat) clicks.push({ at: t - lead, first: t === 0 });
-    if (options.metronome) clicks.push(...beatsOf(unroll(score).score, barStarts));
+    if (options.metronome) {
+      clicks.push(...beatsOf(unroll(score).score, whole.barStarts).filter((c) => c.at >= t0 - 1e-6).map((c) => ({ ...c, at: c.at - t0 })));
+    }
     clicks.sort((x, y) => x.at - y.at);
     return {
-      sound, sung, roles, mixOf, notes, clicks, barStarts, from, lead,
+      instrument: sung || instrument !== "none" ? instrument : "plain", sung, roles, mixOf, notes, clicks, barStarts, from, lead, resume,
       secondsPerQuarter: 60 / (options.bpm || 90),
-      base: (sung ? 0.5 : 0.32) / Math.sqrt(Math.max(1, new Set(notes.map((n) => n.part)).size)),
+      base: 0.5 / Math.sqrt(Math.max(1, new Set(notes.map((n) => n.part)).size)),
+      // Under the voices an instrument plays softly; alone, at its usual level.
+      under: (sung ? 0.12 : 0.32) / Math.sqrt(Math.max(1, new Set(notes.map((n) => n.part)).size)),
       end: Math.max(...notes.map((n) => n.at + n.hold)),
     };
   }
@@ -394,8 +521,12 @@
       }
       while (next < notes.length && notes[next].at <= horizon) {
         const n = notes[next++], when = origin + n.at * spq, seconds = n.hold * spq;
+        if (plan.instrument !== "none") {
+          const played = Math.min(0.6, plan.under * n.level) * plan.mixOf(n.part);
+          (INSTRUMENTS[plan.instrument] || voice)(when, seconds, n.midi, played, out);
+        }
+        if (!plan.sung) continue;
         const level = Math.min(0.6, plan.base * n.level) * plan.mixOf(n.part);
-        if (!plan.sung) { ({ piano, organ }[plan.sound] || voice)(when, seconds, n.midi, level, out); continue; }
         const lane = singerFor(n);
         const joined = lane.last !== null && Math.abs(lane.last.at + lane.last.hold - n.at) < 1e-6;
         // Whether the next note of this part follows on, so the voice need not stop.
@@ -409,6 +540,10 @@
     return { upTo, singers };
   }
 
+  // The bar being played now, counted in played order from the start (repeats counted);
+  // null when nothing plays. ``play(score, { ...options, resume: position() })`` carries on.
+  function position() { return session ? session.played || 0 : null; }
+
   function play(score, options = {}) {
     stop();
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
@@ -420,16 +555,18 @@
     const origin = ctx.currentTime + 0.1 + plan.lead * secondsPerQuarter;
     const work = scheduler(plan, out, origin);
     let shownMeasure = -1;
-    const s = { out, timer: 0, onEnd: options.onEnd, singers: work.singers, again: 0 };
+    const s = { out, timer: 0, onEnd: options.onEnd, singers: work.singers, again: 0, played: plan.resume };
     session = s;
     const tick = () => {
       if (session !== s) return;
       work.upTo((ctx.currentTime - origin + LOOKAHEAD_S) / secondsPerQuarter);
       const nowQ = (ctx.currentTime - origin) / secondsPerQuarter;
-      if (options.onMeasure) {
-        let index = 0;
-        while (index + 1 < barStarts.length && barStarts[index + 1] <= nowQ) index++;
-        if (index !== shownMeasure && nowQ >= 0) { shownMeasure = index; options.onMeasure(from[index]); }
+      let index = 0;
+      while (index + 1 < barStarts.length && barStarts[index + 1] <= nowQ) index++;
+      if (index !== shownMeasure && nowQ >= 0) {
+        shownMeasure = index;
+        s.played = plan.resume + index;
+        if (options.onMeasure) options.onMeasure(from[index]);
       }
       if (nowQ > end + 0.1) {
         if (!options.loop) { stop(); return; }
@@ -437,7 +574,7 @@
         clearInterval(s.timer);
         s.timer = 0;
         for (const singer of work.singers) singer.stop();
-        s.again = setTimeout(() => { if (session === s) { session = null; play(score, options); } }, 600);
+        s.again = setTimeout(() => { if (session === s) { session = null; play(score, { ...options, resume: 0 }); } }, 600);
       }
     };
     s.timer = setInterval(tick, TICK_MS);
@@ -484,5 +621,5 @@
     return new Blob([bytes], { type: "audio/wav" });
   }
 
-  window.ScorePlayer = { play, stop, render, wav, isPlaying: () => session !== null, buildNotes, playOrder, unroll, performance, syllables };
+  window.ScorePlayer = { play, stop, position, render, wav, isPlaying: () => session !== null, buildNotes, playOrder, unroll, performance, syllables };
 })();

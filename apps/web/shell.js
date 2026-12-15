@@ -59,7 +59,7 @@ function esc(value) {
 }
 
 // --- Preferences (per browser; never required for the app to work) --------
-const PLAY_DEFAULTS = { sound: "plain", mix: { S: 1, A: 1, T: 1, B: 1 }, countIn: false, metronome: false, loop: false };
+const PLAY_DEFAULTS = { singing: "none", instrument: "plain", mix: { S: 1, A: 1, T: 1, B: 1 }, countIn: false, metronome: false, loop: false };
 const PREF_DEFAULTS = { profile: "curwen_la_minor_v1", bpm: 90, hints: true, play: PLAY_DEFAULTS };
 function getPrefs() {
   try { return { ...PREF_DEFAULTS, ...JSON.parse(localStorage.getItem("solfasite-prefs") || "{}") }; }
@@ -76,15 +76,23 @@ const PROFILES = {
 const profileName = (id) => PROFILES[id]?.name || id || "—";
 
 // --- How the music plays: kept per browser, used by every page that plays ------------------
-const SOUNDS = [
-  ["plain", "Plain tone"], ["piano", "Piano"], ["organ", "Organ"],
-  ["choir", "Voices singing \"ah\""], ["solfa", "Voices singing sol-fa"], ["words", "Voices singing the words"],
+const SINGING = [["none", "No singing"], ["ah", "Singing \"ah\""], ["solfa", "Singing the sol-fa names"], ["words", "Singing the words"]];
+const INSTRUMENTS = [
+  ["none", "No instrument"], ["plain", "Plain tone"], ["piano", "Piano"], ["epiano", "Electric piano"], ["organ", "Organ"],
+  ["guitar", "Guitar"], ["strings", "Strings"], ["flute", "Flute"], ["clarinet", "Clarinet"], ["trumpet", "Trumpet"],
 ];
 const MIX = [[0, "Off"], [0.35, "Soft"], [1, "Normal"], [1.7, "Loud"]];
 const VOICE_NAMES = { S: "Soprano", A: "Alto", T: "Tenor", B: "Bass" };
 function playPrefs() {
   const saved = getPrefs().play || {};
-  return { ...PLAY_DEFAULTS, ...saved, mix: { ...PLAY_DEFAULTS.mix, ...(saved.mix || {}) } };
+  const p = { ...PLAY_DEFAULTS, ...saved, mix: { ...PLAY_DEFAULTS.mix, ...(saved.mix || {}) } };
+  if (saved.sound && !saved.singing) {  // saved before singing and instrument were two choices
+    const sings = { choir: "ah", solfa: "solfa", words: "words" }[saved.sound];
+    Object.assign(p, sings ? { singing: sings, instrument: "none" } : { singing: "none", instrument: saved.sound });
+  }
+  delete p.sound;
+  if (p.singing === "none" && p.instrument === "none") p.instrument = "plain";
+  return p;
 }
 // A panel under ``button`` to choose the sound, each voice's loudness, counting in,
 // the metronome and playing again. ``changed`` is told after every choice; ``options()``
@@ -98,8 +106,9 @@ function bindPlaySettings(button, changed = () => {}, { score, options, name } =
   const draw = () => {
     const p = playPrefs();
     panel.innerHTML = `<div class="menu-heading">Sound</div>
-      <select class="select select-sm" data-sound aria-label="Sound">${SOUNDS.map(([id, name]) => `<option value="${id}" ${id === p.sound ? "selected" : ""}>${name}</option>`).join("")}</select>
-      <p class="hint ${["choir", "solfa", "words"].includes(p.sound) ? "" : "hidden"}">The voices are made by the computer: they sound like a machine, not a choir.</p>
+      <label class="choice-row"><span>Singing</span><select class="select select-sm" data-singing aria-label="Singing">${SINGING.map(([id, name]) => `<option value="${id}" ${id === p.singing ? "selected" : ""}>${name}</option>`).join("")}</select></label>
+      <label class="choice-row"><span>Instrument</span><select class="select select-sm" data-instrument aria-label="Instrument">${INSTRUMENTS.map(([id, name]) => `<option value="${id}" ${id === p.instrument ? "selected" : ""}>${name}</option>`).join("")}</select></label>
+      <p class="hint ${p.singing !== "none" ? "" : "hidden"}">The voices are made by the computer: they sound like a machine, not a choir.${p.instrument !== "none" ? " The instrument plays softly under them." : ""}</p>
       <div class="menu-heading">Voices</div>
       ${Object.entries(VOICE_NAMES).map(([v, name]) => `<div class="mix-row"><span>${name}</span><span class="seg seg-sm" role="radiogroup" aria-label="${name}">${MIX.map(([level, label]) =>
         `<button type="button" role="radio" data-voice="${v}" data-level="${level}" aria-checked="${p.mix[v] === level}">${label}</button>`).join("")}</span></div>`).join("")}
@@ -119,7 +128,8 @@ function bindPlaySettings(button, changed = () => {}, { score, options, name } =
     changed(p);
   };
   panel.addEventListener("change", (e) => {
-    if (e.target.matches("[data-sound]")) save((p) => { p.sound = e.target.value; });
+    if (e.target.matches("[data-singing]")) save((p) => { p.singing = e.target.value; });
+    else if (e.target.matches("[data-instrument]")) save((p) => { p.instrument = e.target.value; });
     else if (e.target.dataset.opt) save((p) => { p[e.target.dataset.opt] = e.target.checked; });
   });
   panel.addEventListener("click", (e) => {

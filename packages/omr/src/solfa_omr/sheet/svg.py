@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from fractions import Fraction
 from html import escape
 
 from solfa_omr.sheet.canvas import Canvas, Point, text_width
@@ -71,6 +72,15 @@ class SvgCanvas(Canvas):
 
     def hidden_text(self, x: float, y: float, value: str, size: float) -> None:
         """Search text is for the PDF only."""
+
+    def spot(self, kind: str, bar: int, place: Fraction, x: float, y: float, width: float, height: float,
+             verse: int = 0) -> None:
+        """An invisible area over one word or one note of a bar (y is its bottom)."""
+        more = f' data-verse="{verse}"' if verse else ""
+        self._add(
+            f'<rect class="{kind}-spot" data-bar="{bar}" data-at="{place}"{more} fill="transparent" x="{x:.2f}" '
+            f'y="{self.height - y - height:.2f}" width="{width:.2f}" height="{height:.2f}"/>'
+        )
 
     def bar_area(self, index: int, x: float, y: float, width: float, height: float) -> None:
         """An invisible area over a bar, for clicking on it and lighting it up."""

@@ -101,3 +101,36 @@ def test_the_live_staff_is_one_svg_with_an_area_per_bar() -> None:
     areas = [e.get("data-bar") for e in root.iter() if e.get("class") == "bar-area"]
     assert areas == [str(n) for n in range(10)]
     assert "ɔbɛ" in "".join(root.itertext()) and "<ba>" in "".join(root.itertext())
+
+
+def test_fewer_syllables_than_notes_go_one_to_a_pulse() -> None:
+    # "r.d" is sung on one syllable, as written under a sol-fa sheet.
+    song = _song({"S": "s :f :m :- .f", "words": "me nkwa me anka"}, {"S": "-.m :r.d :t, :d", "words": "me sɛ mfa ta"},
+                 {"S": "m :-,f :-.m :r", "words": "a wo nwa de"})
+    built = build_song(song, "x")
+    assert not built.problems
+    first, second = (
+        [e.lyric for e in m.events if e.kind == "note" and e.tie != "stop"] for m in built.score.measures[1:]
+    )
+    assert first == ["me", "sɛ", None, "mfa", "ta"]
+    assert second == ["a", "wo", "nwa", "de"]
+
+
+def test_a_syllable_for_every_note_still_goes_one_to_a_note() -> None:
+    built = build_song(_song({"S": "d :r.m :f :s", "words": "Ye-su a-dɔ nyɛ"}), "x")
+    assert [e.lyric for e in built.score.measures[0].events] == ["Ye", "su", "a", "dɔ", "nyɛ"]
+    # One syllable more than the pulses: the second note of the pulse takes it.
+    built = build_song(_song({"S": "d :r.m .f :s :l", "words": "a b c d e"}), "x")
+    assert [e.lyric for e in built.score.measures[0].events] == ["a", "b", "c", None, "d", "e"]
+
+
+def test_the_live_staff_marks_each_word_and_note_for_dragging() -> None:
+    song = _song({"S": "d :r.m :f :s", "words": "Ye-su ɔ-dɔ"}, {"S": "d :- :- :-"})
+    root = ET.fromstring(render_staff_svg(build_song(song, "x").score))
+    words = [
+        (e.get("data-bar"), e.get("data-at"), e.get("data-verse")) for e in root.iter() if e.get("class") == "word-spot"
+    ]
+    notes = {(e.get("data-bar"), e.get("data-at")) for e in root.iter() if e.get("class") == "note-spot"}
+    assert words == [("0", "0", "1"), ("0", "1", "1"), ("0", "2", "1"), ("0", "3", "1")]
+    assert {("0", "0"), ("0", "1"), ("0", "3/2"), ("0", "2"), ("0", "3"), ("1", "0")} <= notes
+    assert all(e.get("fill") == "transparent" for e in root.iter() if e.get("class") in ("word-spot", "note-spot"))

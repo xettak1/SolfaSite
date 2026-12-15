@@ -12,6 +12,7 @@ from __future__ import annotations
 import unicodedata
 import zlib
 from collections.abc import Callable, Sequence
+from fractions import Fraction
 
 Point = tuple[float, float]
 
@@ -216,6 +217,10 @@ class Canvas:
             cursor += width
         flush()
         return total
+
+    def spot(self, kind: str, bar: int, place: Fraction, x: float, y: float, width: float, height: float,
+             verse: int = 0) -> None:
+        """Where a word or a note sits, for dragging words on screen; nothing in a PDF."""
 
     def hidden_text(self, x: float, y: float, value: str, size: float) -> None:
         """The name of a drawn sign, for search and for reading the sheet back; not visible."""

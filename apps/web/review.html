@@ -1474,11 +1474,10 @@
     bpm: Math.min(240, Math.max(30, Number($("#play-bpm").value) || 90)),
     dohAt: (index) => (((state.dohOf.get(score.measures[index]?.measure_id) ?? 0) * 7) % 12 + 12) % 12,
   });
-  function playScore(score, parts) {
+  function playScore(score, parts, resume = 0) {
     if (window.ScorePlayer.isPlaying()) { window.ScorePlayer.stop(); return; }
-    const bpm = Math.min(240, Math.max(30, Number($("#play-bpm").value) || 90));
     const started = window.ScorePlayer.play(score, {
-      ...playPrefs(), ...playing(score), parts,
+      ...playPrefs(), ...playing(score), parts, resume,
       onMeasure(index) {
         const id = score.measures[index]?.measure_id;
         clearPlaying();
@@ -1489,8 +1488,16 @@
     });
     if (started) setPlaying(true); else toast("There are no notes to play");
   }
-  // A change of sound starts the music again with it.
-  bindPlaySettings($("#sound-btn"), () => { if (window.ScorePlayer.isPlaying()) { window.ScorePlayer.stop(); $("#play-btn").click(); } }, {
+  // A change while the music plays (sound, voices, tempo) is heard from the bar it has reached.
+  function carryOn() {
+    if (!window.ScorePlayer.isPlaying() || !state.revision?.score) return;
+    const reached = window.ScorePlayer.position() || 0, part = $("#play-parts").value;
+    window.ScorePlayer.stop();
+    playScore(state.revision.score, part ? [part] : null, reached);
+  }
+  $("#play-parts").addEventListener("change", carryOn);
+  $("#play-bpm").addEventListener("change", carryOn);
+  bindPlaySettings($("#sound-btn"), carryOn, {
     score: () => state.revision?.score,
     options: () => ({ ...playing(state.revision.score), parts: $("#play-parts").value ? [$("#play-parts").value] : null }),
     name: () => state.revision?.project_name,

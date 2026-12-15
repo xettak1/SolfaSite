@@ -26,8 +26,10 @@ JetBrains Mono fonts, and Material Symbols icons.
 | `ui.css` | Buttons, cards, form fields, badges, notices, menus, dialogs, tabs and the sol-fa sheet |
 | `tailwind.config.js` | Tailwind theme: brand colours and fonts |
 | `harmony.js` | Chord hints for the composer: notes that make a good chord with the other voices (tests: `node --test apps/tests/harmony.test.js`) |
-| `player.js` | Score playback with the Web Audio API: plain tone, piano, organ, or voices singing (oo, the sol-fa names, or the words); the level of each voice, count-in, metronome, playing again, and saving as a WAV file |
+| `player.js` | Score playback with the Web Audio API: voices singing ("ah", the sol-fa names, or the words) and an instrument (plain tone, piano, electric piano, organ, guitar, strings, flute, clarinet, trumpet), alone or together; the level of each voice, count-in, metronome, playing again, saving as a WAV file; a change while playing carries on from the bar reached |
 | `singer.js` | The singing voice, made in the browser from formants (no recordings): reads Akan, Ewe, Ga and English spellings into sounds (tests: `node --test apps/tests/singer.test.js`) |
+
+Composer: a bar moves by its menu (Move left / Move right), by Alt+Shift+← / →, or by dragging its number; words on the staff can be dragged onto another note of their bar.
 
 ## Navigation flow
 
