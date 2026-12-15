@@ -138,6 +138,9 @@ a { color: inherit; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--surface-2); outline: none; }
 .menu-item .material-symbols-outlined { color: var(--muted); font-size: 18px; }
 .menu-item small { display: block; color: var(--muted); font-size: 12px; }
+.menu-key { display: flex; align-items: center; gap: 10px; padding: 6px 10px; font-size: 14px; }
+.menu-key .material-symbols-outlined { color: var(--muted); font-size: 18px; }
+.menu-key select { margin-left: auto; }
 .menu-sep { height: 1px; margin: 6px 4px; background: var(--line); }
 .menu-heading { padding: 6px 10px 4px; font-size: 11.5px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
 

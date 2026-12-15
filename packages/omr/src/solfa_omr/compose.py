@@ -48,6 +48,7 @@ class SongBar(BaseModel):
     repeat_start: bool = False
     repeat_end: bool = False
     ending: int | None = Field(default=None, ge=1, le=4)
+    doh: str | None = Field(default=None, pattern="^[A-G][b#]?$")  # a new key from this bar on
 
     @field_validator("cells")
     @classmethod
@@ -88,7 +89,8 @@ class Song(BaseModel):
             raise ValueError("a pickup is shorter than a full bar")
         if len(set(self.voices)) != len(self.voices):
             raise ValueError("a voice can be listed only once")
-        signature_of(self.doh)
+        for doh in [self.doh, *(bar.doh for bar in self.bars if bar.doh)]:
+            signature_of(doh)
         return self
 
     def pulses(self, index: int) -> int:
@@ -123,15 +125,23 @@ def signature_of(doh: str) -> int:
 
 def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> BuiltSong:
     profile = ProfileRegistry().get(profile_id)
-    tonic, fifths = parse_tonic(song.doh), signature_of(song.doh)
-    pitch_class = (_SEMITONES[tonic.letter] + tonic.alter) % 12
     voices = [voice for voice in ("S", "A", "T", "B") if voice in song.voices]
-    references = {
-        voice: doh_reference_for(
-            pitch_class, profile.octave_reference, profile.octave_tie_resolves, part_is_lower_staff(voice)
-        )
-        for voice in voices
-    }
+    dohs: list[str] = []
+    for bar in song.bars:  # the key set at a bar holds until another bar sets one
+        dohs.append(bar.doh or (dohs[-1] if dohs else song.doh))
+    fifths_of = {doh: signature_of(doh) for doh in set(dohs)}
+
+    def references_of(doh: str) -> dict[Voice, int]:
+        tonic = parse_tonic(doh)
+        pitch_class = (_SEMITONES[tonic.letter] + tonic.alter) % 12
+        return {
+            voice: doh_reference_for(
+                pitch_class, profile.octave_reference, profile.octave_tie_resolves, part_is_lower_staff(voice)
+            )
+            for voice in voices
+        }
+
+    references = {doh: references_of(doh) for doh in fifths_of}
     pulse = Fraction(4, song.beat_type)
     starts = [Fraction(0)]
     for index in range(len(song.bars)):
@@ -149,7 +159,9 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
                 start = starts[index] + pulse * number
                 try:
                     slots = _pulse_slots(text)
-                    pitches = [_pitch(symbol, song.doh, fifths, references[voice], profile_id) for symbol, _ in slots]
+                    pitches = [_pitch(
+                        symbol, dohs[index], fifths_of[dohs[index]], references[dohs[index]][voice], profile_id
+                    ) for symbol, _ in slots]
                 except SolfaPDFError as exc:
                     problems.append(Problem(bar=index, voice=voice, pulse=number, message=_plain(text, exc)))
                     slots, pitches = [("", Fraction(1))], [None]
@@ -198,7 +210,7 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
                 measure_id=f"m{index + 1}",
                 number=index + (0 if song.pickup else 1), label=str(index + (0 if song.pickup else 1)),
                 time_signature=TimeSignature(numerator=song.beats, denominator=song.beat_type),
-                key_signature=KeySignature(fifths=fifths, mode="major"),
+                key_signature=KeySignature(fifths=fifths_of[dohs[index]], mode="major"),
                 is_pickup=index == 0 and song.pickup > 0,
                 repeat_start=bar.repeat_start, repeat_end=bar.repeat_end, repeat_ending=bar.ending,
                 start_offset=format_fraction(starts[index]), events=by_bar[index],

@@ -12,7 +12,8 @@
   const CHROMATIC = new Set(["de", "re", "fe", "se", "le", "ra", "ma", "ba", "lo", "ta"]);
   const MAX_BARS = 300;
   const options = (values) => values.map((v) => `<option>${v}</option>`).join("");
-  const dohOptions = DOHS.map((d) => `<option value="${d}">${d.replace("b", "♭").replace("#", "♯")}</option>`).join("");
+  const keyName = (d) => d.replace("b", "♭").replace("#", "♯");
+  const dohOptions = DOHS.map((d) => `<option value="${d}">${keyName(d)}</option>`).join("");
   const pickupOptions = (beats) => Array.from({ length: beats }, (_, n) => `<option value="${n}">${n || "None"}</option>`).join("");
   const emptyBar = () => ({ cells: {}, words: [], part_words: {}, repeat_start: false, repeat_end: false, ending: null });
 
@@ -283,7 +284,8 @@
         return Array.from({ length: count }, (_, p) =>
           `<label class="cell" style="grid-row:${r + 2};grid-column:${p + 1}"><i aria-hidden="true">${separator(index, p)}</i><input data-bar="${index}" data-voice="${row}" data-pulse="${p}" value="${esc(cellText(index, row, p))}" maxlength="24" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="${NAMES[row]}, bar ${name}, pulse ${p + 1}"/></label>`).join("");
       }).join("");
-      const ending = bar.ending ? `<span class="ending">${["", "1st", "2nd", "3rd", "4th"][bar.ending]} time</span>` : "";
+      const ending = (bar.doh ? `<span class="key-mark" title="The key changes here">Doh = ${keyName(bar.doh)}</span>` : "")
+        + (bar.ending ? `<span class="ending">${["", "1st", "2nd", "3rd", "4th"][bar.ending]} time</span>` : "");
       return `<div class="cbar${bar.repeat_start ? " repeat-start" : ""}${bar.repeat_end ? " repeat-end" : ""}" data-bar="${index}" style="grid-template-columns:${widths(index)};${rowSizes(plan)};flex-grow:${count}"><div class="cbar-head" style="grid-row:1;grid-column:1/-1"><button type="button" class="bar-no" data-bar="${index}" aria-haspopup="menu" aria-label="Bar ${name} options" title="Bar options">${name}</button>${ending}</div>${rows}</div>`;
     }
     const fitColumns = () => Math.max(1, Math.min(6, Math.floor(($("#grid").clientWidth - 24) / Math.max(song.beats * 58, 150))));
@@ -511,6 +513,11 @@
     // --- Bars -----------------------------------------------------------------------------
     const menu = $("#bar-menu");
     let menuBar = 0;
+    // The doh in a bar: the last key set at or before it, else the song's.
+    const dohAt = (index) => {
+      for (let i = Math.min(index, song.bars.length - 1); i >= 0; i--) if (song.bars[i].doh) return song.bars[i].doh;
+      return song.doh;
+    };
     const closeMenu = () => menu.classList.add("hidden");
     grid.addEventListener("click", (e) => {
       const button = e.target.closest(".bar-no");
@@ -527,7 +534,12 @@
         + (canMove(menuBar, menuBar - 1) ? item("left", "Move left", "arrow_back") : "")
         + (canMove(menuBar, menuBar + 1) ? item("right", "Move right", "arrow_forward") : "") + '<div class="menu-sep"></div>'
         + ticked("start", "Repeat starts here", bar.repeat_start) + ticked("end", "Repeat ends here", bar.repeat_end)
-        + ticked("first", "1st time bar", bar.ending === 1) + ticked("second", "2nd time bar", bar.ending === 2);
+        + ticked("first", "1st time bar", bar.ending === 1) + ticked("second", "2nd time bar", bar.ending === 2)
+        + '<div class="menu-sep"></div>'
+        + `<label class="menu-key"><span class="material-symbols-outlined">music_note</span>Doh from here
+            <select class="select select-sm" data-key aria-label="Key from bar ${barName(menuBar)} on">
+            <option value="">${menuBar ? `as before (${keyName(dohAt(menuBar - 1))})` : `the song's (${keyName(song.doh)})`}</option>${dohOptions}</select></label>`;
+      menu.querySelector("[data-key]").value = bar.doh || "";
       const box = button.getBoundingClientRect();
       menu.classList.remove("hidden");
       menu.style.position = "fixed";
@@ -536,6 +548,15 @@
       menu.querySelector("button").focus({ preventScroll: true });
     });
     document.addEventListener("click", closeMenu);
+    // A new key from a bar on: the notes there are read in that doh until another bar sets one.
+    menu.addEventListener("click", (e) => { if (e.target.closest(".menu-key")) e.stopPropagation(); });
+    menu.addEventListener("change", (e) => {
+      if (!e.target.matches("[data-key]")) return;
+      const n = menuBar, doh = e.target.value || null;
+      change(null, () => { song.bars[n].doh = doh; });
+      closeMenu();
+      goTo(n, at.voice, 0);
+    });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
     window.addEventListener("scroll", closeMenu, { passive: true });
     menu.addEventListener("click", (e) => {
@@ -711,14 +732,14 @@
       $("#play .material-symbols-outlined").textContent = on ? "stop" : "play_arrow";
       $("#play [data-label]").textContent = on ? "Stop" : "Play";
     }
-    // Tempo, voices and doh as the song has them.
-    function playing() {
+    // Tempo, voices and doh as the song has them; the music starts at bar `first`.
+    function playing(first = 0) {
       const heard = $("#listen").value;
-      const doh = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[song.doh[0]] + (song.doh[1] === "#" ? 1 : song.doh[1] === "b" ? -1 : 0);
+      const pitch = (d) => ({ C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[d[0]] + (d[1] === "#" ? 1 : d[1] === "b" ? -1 : 0) + 12) % 12;
       return {
         bpm: (song.tempo * (compound() ? 3 : 1) * 4) / song.beat_type,  // the player counts quarters
         parts: heard ? [heard] : null,
-        dohAt: () => (doh + 12) % 12,
+        dohAt: (index) => pitch(dohAt(first + index)),
       };
     }
     let playedFrom = 0;  // the bar the music was started from
@@ -726,7 +747,7 @@
       playedFrom = first;
       await save();
       const started = ScorePlayer.play(fromBar(score, first), {
-        ...playPrefs(), ...playing(), resume,
+        ...playPrefs(), ...playing(first), resume,
         onMeasure: (index) => showPlaying(first + index),
         onEnd: () => { showPlaying(null); playButton(false); },
       });
