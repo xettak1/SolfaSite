@@ -176,8 +176,10 @@ class _Sheet:
         staves = cells = None
         height = 0.0
         if self.has_staff:
+            # With the sol-fa table under it the words are printed once, in the table.
+            sung = WordRows([], []) if self.has_solfa else words
             staves = staff.StaffSystem(
-                bars, places, self.staves, words, self.left, [0.0, *lead_ins[1:]], bars[0].new_meter, is_last,
+                bars, places, self.staves, sung, self.left, [0.0, *lead_ins[1:]], bars[0].new_meter, is_last,
                 numbered=not self.has_solfa,
             )
             height += staves.height
