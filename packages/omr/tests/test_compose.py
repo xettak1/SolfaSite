@@ -218,3 +218,26 @@ def test_the_melody_takes_the_syllables_before_a_lower_voice_on_the_beat() -> No
     built = build_song(song, "Melody first")
     sung = {(e.part_id, e.onset): e.lyric for e in built.score.measures[0].events if e.lyric}
     assert sung == {("S", "0"): "a", ("S", "3/2"): "wo", ("S", "5/2"): "nwa", ("S", "3"): "de"}
+
+
+def test_notes_read_into_the_wrong_voice_can_be_moved_or_swapped() -> None:
+    from music_engine.editing import MoveToPartOp, apply_edits
+
+    # Bar 2: the tenor's line was read into the bass, and the bass's into the tenor.
+    built = build_song(_song(
+        {"T": "m :r :d :-", "B": "d, :s, :d, :-"},
+        {"T": "d :s, :d :-", "B": "m :r :d :-", "words": "A-men"},
+    ), "Swap")
+    wrong = built.score.measures[1]
+    bass = [e.event_id for e in wrong.events if e.part_id == "B" and e.kind == "note"]
+    swapped = apply_edits(built.score, [MoveToPartOp(event_ids=bass, to_part="T", swap=True)])
+    fixed = swapped.measures[1].events
+    assert _line(fixed, "T") == ["E3/1", "D3/1", "C3/2"]
+    assert _line(fixed, "B") == ["C3/1", "G2/1", "C3/2"]
+    assert [e.lyric for e in fixed if e.part_id == "T" and e.lyric] == [e.lyric for e in wrong.events
+                                                                        if e.event_id in bass and e.lyric]
+    # Without swap the tenor's notes there are replaced and the bass keeps a rest.
+    moved = apply_edits(built.score, [MoveToPartOp(event_ids=bass[:2], to_part="T")])
+    events = moved.measures[1].events
+    assert _line(events, "T") == ["E3/1", "D3/1", "C3/2"]
+    assert _line(events, "B") == ["r/2", "C3/2"]
