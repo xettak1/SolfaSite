@@ -122,7 +122,9 @@ def test_credits_reach_the_printed_and_musicxml_copies(client: TestClient) -> No
     assert b"Esi Boateng" in musicxml.content
 
     # The year and the dedication print too, with the description.
-    credits = {"composer": "Ama Asante", "year": "2026", "subtitle": "For Easter", "dedication": "Dedicated to the choir"}
+    credits = {
+        "composer": "Ama Asante", "year": "2026", "subtitle": "For Easter", "dedication": "Dedicated to the choir",
+    }
     client.put(f"/api/v1/compositions/{song_id}", json={"title": "Glory", "version": 1, "song": SONG, **credits},
                headers=headers)
     pdf = client.post(f"/api/v1/projects/{song_id}/exports", json={"format": "solfa-pdf"}, headers=headers)
@@ -143,7 +145,8 @@ def test_another_account_cannot_read_save_export_share_or_delete_a_song(client: 
     assert client.get(url, headers=thief).status_code == 404
     assert client.put(url, json=saving, headers=thief).status_code == 404
     assert client.post(f"/api/v1/projects/{song_id}/exports", json={"format": "json"}, headers=thief).status_code == 404
-    assert client.post(f"/api/v1/projects/{song_id}/share", json={"has_permission": True}, headers=thief).status_code == 404
+    shared = client.post(f"/api/v1/projects/{song_id}/share", json={"has_permission": True}, headers=thief)
+    assert shared.status_code == 404
     assert client.delete(f"/api/v1/projects/{song_id}", headers=thief).status_code == 404
 
     # The owner's song is untouched by the attempts above.

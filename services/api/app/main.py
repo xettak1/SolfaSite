@@ -1075,9 +1075,9 @@ def song_as_revision(project: Project, song: Composition, owner: User) -> Revisi
 
     The credits go into the score, so printed sheets, MusicXML and shared copies all carry them.
     """
-    from app.compositions import composer_shown
     from solfa_omr.compose import Song, build_song
 
+    from app.compositions import composer_shown
     from music_engine.solfa.convert import convert_score
 
     built = build_song(Song.model_validate_json(song.song_json), project.name)
