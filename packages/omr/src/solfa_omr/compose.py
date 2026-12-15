@@ -343,8 +343,8 @@ def _put_main_words(
     voice with a note struck there sings it, and a voice with none sings nothing then. Every
     syllable needs a note in some voice; a note needs no syllable (it goes on with the one before).
     A syllable is written once, on the highest note struck then: the others sing it from there.
-    With fewer syllables than such moments, the notes just above the words (soprano and alto) take
-    them, one a pulse as on a sol-fa sheet (see ``_sung_places``), then the other voices' notes."""
+    With fewer syllables than such moments, the melody's notes take them first, one a pulse as on
+    a sol-fa sheet (see ``_sung_places``), then the alto's, then the other voices' notes."""
     above = [voice for voice in voices if voice in ("S", "A")] or voices
     verses = max((len(bar.words) for bar in song.bars), default=0)
     for verse in range(1, verses + 1):
@@ -362,13 +362,16 @@ def _put_main_words(
                     message=f"{len(syllables)} syllables but notes in only {len(moments)} "
                     f"place{'' if len(moments) == 1 else 's'} of this bar.",
                 ))
-            first = sorted({event.onset_f for event in struck if event.part_id in above}) or moments
             pulse_of = lambda moment, start=starts[index]: int((moment - start) // pulse)  # noqa: E731
-            if len(syllables) <= len(first):
-                chosen = _sung_places(first, len(syllables), pulse_of)
-            else:
-                others = [moment for moment in moments if moment not in first][: len(syllables) - len(first)]
-                chosen = sorted([*first, *others])
+            # The melody's notes first, then the rest of soprano and alto, then the lower voices.
+            tiers = [[voices[0]], above, voices]
+            chosen: list[Fraction] = []
+            for tier in tiers:
+                need = len(syllables) - len(chosen)
+                if need <= 0:
+                    break
+                new = sorted({event.onset_f for event in struck if event.part_id in tier} - set(chosen))
+                chosen = sorted([*chosen, *_sung_places(new, need, pulse_of)[:need]])
             for moment, (text, goes_on) in zip(chosen, syllables, strict=False):
                 if text == "_":
                     continue

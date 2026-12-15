@@ -786,11 +786,12 @@
       for (const e of measure.events) {
         if (!singing.includes(e.part_id) || e.kind !== "note" || e.tie === "stop" || e.tie === "continue") continue;
         const at = placeOf(e.onset) - start, key = at.toFixed(6), seen = found.get(key);
-        const isAbove = high.includes(e.part_id);
-        if (!seen) found.set(key, { at, event: e, above: isAbove });
+        const isAbove = high.includes(e.part_id), isTop = e.part_id === voices()[0];
+        if (!seen) found.set(key, { at, event: e, above: isAbove, top: isTop });
         else {
           if (ORDER.indexOf(e.part_id) < ORDER.indexOf(seen.event.part_id)) seen.event = e;
           seen.above ||= isAbove;
+          seen.top ||= isTop;
         }
       }
       const list = [...found.values()].sort((x, y) => x.at - y.at);
@@ -802,20 +803,26 @@
       const line = (event.more_lyrics || []).find((l) => l.verse === verse);
       return line?.text ? { text: line.text, on: ["begin", "middle"].includes(line.syllabic) } : null;
     }
-    // Which moments the server gives a bar's syllables to (as in compose.py): the soprano's and
-    // alto's first, one a pulse when there are fewer syllables, then the other voices' in order.
+    // Which moments the server gives a bar's syllables to (as in compose.py): the melody's first,
+    // then the rest of soprano and alto, then the other voices'; within each, one a pulse first.
     function takers(notes, count) {
       if (count >= notes.length) return notes.map((_, k) => k);
-      const first = notes.map((_, k) => k).filter((k) => notes[k].above);
-      if (count > first.length) {
-        const others = notes.map((_, k) => k).filter((k) => !notes[k].above).slice(0, count - first.length);
-        return [...first, ...others].sort((x, y) => x - y);
-      }
       const unit = 4 / song.beat_type, pulse = (k) => Math.floor(notes[k].at / unit + 1e-9);
-      const firsts = first.filter((k, n) => n === 0 || pulse(k) !== pulse(first[n - 1]));
-      if (count <= firsts.length) return firsts.slice(0, count);
-      const extra = first.filter((k) => !firsts.includes(k)).slice(0, count - firsts.length);
-      return first.filter((k) => firsts.includes(k) || extra.includes(k));
+      const pick = (pool, need) => {
+        if (need >= pool.length) return pool;
+        const firsts = pool.filter((k, n) => n === 0 || pulse(k) !== pulse(pool[n - 1]));
+        if (need <= firsts.length) return firsts.slice(0, need);
+        const extra = pool.filter((k) => !firsts.includes(k)).slice(0, need - firsts.length);
+        return pool.filter((k) => firsts.includes(k) || extra.includes(k));
+      };
+      let chosen = [];
+      for (const inTier of [(n) => n.top, (n) => n.above, () => true]) {
+        const need = count - chosen.length;
+        if (need <= 0) break;
+        const pool = notes.map((_, k) => k).filter((k) => inTier(notes[k]) && !chosen.includes(k));
+        chosen = [...chosen, ...pick(pool, need)].sort((x, y) => x - y);
+      }
+      return chosen;
     }
     function moveWord(bar, verse, fromAt, toAt) {
       const notes = sungNotes(bar, verse);

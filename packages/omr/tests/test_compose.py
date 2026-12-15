@@ -210,3 +210,11 @@ def test_a_key_set_at_a_bar_holds_from_there_on() -> None:
 def test_a_bar_key_must_have_a_signature() -> None:
     with pytest.raises(ValidationError):
         Song(bars=[SongBar(), SongBar(doh="Fb")])
+
+
+def test_the_melody_takes_the_syllables_before_a_lower_voice_on_the_beat() -> None:
+    # The soprano holds over beat 2 and moves half a beat later; the alto strikes on beat 2.
+    song = _song({"S": "m :-.f :-.m :r", "A": "l, :l, :-.l, :l,", "words": "a wo nwa de"})
+    built = build_song(song, "Melody first")
+    sung = {(e.part_id, e.onset): e.lyric for e in built.score.measures[0].events if e.lyric}
+    assert sung == {("S", "0"): "a", ("S", "3/2"): "wo", ("S", "5/2"): "nwa", ("S", "3"): "de"}
