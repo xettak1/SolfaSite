@@ -1211,6 +1211,17 @@ def solfa_to_staff(
         raise HTTPException(400, f"The sol-fa couldn't be read. {exc}") from exc
 
 
+class _WebFiles(StaticFiles):
+    """The pages and scripts, which browsers must check again each time (a cheap
+    "not modified" when unchanged): otherwise a browser may keep an old script
+    for hours after the app is updated, and old and new pages mix."""
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 web_directory = Path(__file__).resolve().parents[3] / "apps" / "web"
 if web_directory.is_dir():
-    app.mount("/", StaticFiles(directory=web_directory, html=True), name="web")
+    app.mount("/", _WebFiles(directory=web_directory, html=True), name="web")

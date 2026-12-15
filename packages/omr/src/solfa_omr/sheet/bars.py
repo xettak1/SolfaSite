@@ -14,6 +14,7 @@ ORDER = ("S", "A", "T", "B")
 class Word:
     text: str
     joined: bool  # more of the same word follows
+    verse: int = 1
 
 
 Words = dict[Fraction, Word]  # place in the bar -> syllable
@@ -90,7 +91,7 @@ def _voice_words(bar: Bar, part_id: str, verse: int) -> Words:
     for event in bar.voices[part_id]:
         sung = event.lyric_for(verse)
         if sung is not None and sung[0].strip() and event.kind == "note":
-            words[bar.at(event)] = Word(sung[0].strip(), sung[1] in ("begin", "middle"))
+            words[bar.at(event)] = Word(sung[0].strip(), sung[1] in ("begin", "middle"), verse)
     return words
 
 

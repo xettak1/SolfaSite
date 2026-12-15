@@ -339,10 +339,18 @@ class StaffSystem:
                 draw_notes(canvas, staff, bar, self.places[index], notes, bottom)
             self._draw_ties(canvas, per_bar, bottom, right)
         self._draw_barlines(canvas, bottoms)
+        indexes = [bar.index for bar in self.bars]
+        if self.rows[0]:  # the notes of the top staff, where a dragged word may be put down
+            low = first + self.word_y[0] - len(self.rows[0]) * WORD_SIZE * 1.15
+            for index, notes in enumerate(self.notes[0]):
+                for place in sorted({note.place for note in notes if note.degree is not None}):
+                    x = self.places[index].at(place) + 0.6 * s
+                    canvas.spot("note", indexes[index], place, x - 0.9 * s, low, 1.8 * s, first + 5 * s - low)
         for base, rows in zip(self.word_y, self.rows, strict=True):
             for number, row in enumerate(rows):
                 y = first + base - number * WORD_SIZE * 1.15
-                draw_words(canvas, row, self.places, y, WORD_FONT, WORD_SIZE, centred=True, offset=0.6 * s)
+                draw_words(canvas, row, self.places, y, WORD_FONT, WORD_SIZE, centred=True, offset=0.6 * s,
+                           bars=indexes)
         self._draw_signs(canvas, first)
 
     def _draw_prefix(self, canvas: Canvas, staff: Staff, bottom: float) -> None:

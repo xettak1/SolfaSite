@@ -109,6 +109,14 @@ def test_project_library_search_sort_revision_filter_and_counts(
     assert all(item["revision_count"] == 0 for item in unconverted["items"])
 
 
+def test_browsers_check_for_new_pages_and_scripts(client: TestClient) -> None:
+    for path in ("/composer.html", "/player.js", "/singer.js"):
+        got = client.get(path)
+        assert got.status_code == 200 and got.headers["cache-control"] == "no-cache"
+        again = client.get(path, headers={"If-None-Match": got.headers["etag"]})
+        assert again.status_code == 304
+
+
 def test_score_library_controls_are_served(client: TestClient) -> None:
     page = client.get("/library.html")
     script = client.get("/shell.js")

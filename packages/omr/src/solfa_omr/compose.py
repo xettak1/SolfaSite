@@ -167,7 +167,7 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
                     held = event if event.kind == "note" else None
                     start += length
 
-    _put_words(song, voices[0], by_bar, problems)
+    _put_words(song, voices[0], by_bar, problems, starts, pulse)
     score = NormalizedScore(
         movement_title=title,
         parts=[
@@ -223,8 +223,28 @@ def _syllables(line: str) -> list[tuple[str, bool]]:
     return found
 
 
-def _put_words(song: Song, voice: str, by_bar: list[list[MusicEvent]], problems: list[Problem]) -> None:
-    """Give each syllable of a bar to the next note struck in the top voice."""
+def _sung_notes(notes: list[MusicEvent], count: int, pulse_of: dict[str, int]) -> list[MusicEvent]:
+    """The notes that take the syllables of a bar, in order.
+
+    A syllable for every note: each note has its own. Fewer: as on a sol-fa
+    sheet, a syllable goes under a pulse, so the first note struck in each pulse
+    takes it and the rest of that pulse (the "d" of "r.d") is sung on the same
+    syllable; any syllables left over go to those notes, from the first."""
+    if count >= len(notes):
+        return notes
+    firsts = [note for number, note in enumerate(notes)
+              if number == 0 or pulse_of[note.event_id] != pulse_of[notes[number - 1].event_id]]
+    if count <= len(firsts):
+        return firsts
+    extra = [note for note in notes if note not in firsts][: count - len(firsts)]
+    return [note for note in notes if note in firsts or note in extra]
+
+
+def _put_words(
+    song: Song, voice: str, by_bar: list[list[MusicEvent]], problems: list[Problem],
+    starts: list[Fraction], pulse: Fraction,
+) -> None:
+    """Give the syllables of a bar to the notes struck in the top voice (see ``_sung_notes``)."""
     verses = max((len(bar.words) for bar in song.bars), default=0)
     for verse in range(1, verses + 1):
         inside = False  # a word begun earlier goes on
@@ -241,7 +261,8 @@ def _put_words(song: Song, voice: str, by_bar: list[list[MusicEvent]], problems:
                     message=f"{len(syllables)} syllables but {len(notes)} "
                     f"note{'' if len(notes) == 1 else 's'} in the {_NAMES[voice].lower()}.",
                 ))
-            for note, (text, goes_on) in zip(notes, syllables, strict=False):
+            pulse_of = {note.event_id: int((note.onset_f - starts[index]) // pulse) for note in notes}
+            for note, (text, goes_on) in zip(_sung_notes(notes, len(syllables), pulse_of), syllables, strict=False):
                 if text == "_":
                     continue
                 part: Literal["single", "begin", "middle", "end"] = (

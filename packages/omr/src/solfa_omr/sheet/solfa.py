@@ -183,16 +183,19 @@ def reserve_words(
 
 def draw_words(
     canvas: Canvas, rows: list[dict[Fraction, Word]], places: list[Places], y: float, font: str, size: float,
-    centred: bool, offset: float = 0.0,
+    centred: bool, offset: float = 0.0, bars: list[int] | None = None,
 ) -> None:
     """One line of words across a system; hyphens join the syllables of a word."""
     line: list[tuple[float, float, Word]] = []
-    for row, spots in zip(rows, places, strict=True):
+    for number, (row, spots) in enumerate(zip(rows, places, strict=True)):
         for place in sorted(row):
             word = row[place]
             width = text_width(word.text, font, size)
             x = spots.at(place) + offset - (width / 2 if centred else 0)
             line.append((x, x + width, word))
+            if bars is not None:  # an area to take hold of the word by
+                canvas.spot("word", bars[number], place, x - size * 0.3, y - size * 0.3, width + size * 0.6,
+                            size * 1.3, word.verse)
     barlines = [*(spots.x for spots in places[1:]), places[-1].right]
     clear = size * 0.45
     for index, (left, right, word) in enumerate(line):
