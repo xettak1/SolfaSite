@@ -581,12 +581,20 @@
       $("#play .material-symbols-outlined").textContent = on ? "stop" : "play_arrow";
       $("#play [data-label]").textContent = on ? "Stop" : "Play";
     }
-    async function play(first) {
-      await save();
+    // Tempo, voices and doh as the song has them.
+    function playing() {
       const heard = $("#listen").value;
-      const started = ScorePlayer.play(fromBar(score, first), {
+      const doh = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[song.doh[0]] + (song.doh[1] === "#" ? 1 : song.doh[1] === "b" ? -1 : 0);
+      return {
         bpm: (song.tempo * (compound() ? 3 : 1) * 4) / song.beat_type,  // the player counts quarters
         parts: heard ? [heard] : null,
+        dohAt: () => (doh + 12) % 12,
+      };
+    }
+    async function play(first) {
+      await save();
+      const started = ScorePlayer.play(fromBar(score, first), {
+        ...playPrefs(), ...playing(),
         onMeasure: (index) => showPlaying(first + index),
         onEnd: () => { showPlaying(null); playButton(false); },
       });
@@ -595,6 +603,9 @@
     }
     $("#play").addEventListener("click", () => { if (ScorePlayer.isPlaying()) ScorePlayer.stop(); else play(0); });
     $("#play-here").addEventListener("click", () => play(at.bar));
+    bindPlaySettings($("#sound-btn"), () => { if (ScorePlayer.isPlaying()) { ScorePlayer.stop(); play(at.bar); } }, {
+      score: () => score, options: playing, name: () => title,
+    });
 
     // --- Staff, export ---------------------------------------------------------------------------------
     $("#staff").addEventListener("click", (e) => {

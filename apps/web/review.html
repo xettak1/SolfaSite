@@ -45,6 +45,7 @@
           <label class="flex items-center gap-1 pr-2 text-[12.5px] text-muted" title="Tempo in beats per minute">
             <input class="input input-sm w-[62px] px-2" id="play-bpm" type="number" min="30" max="240" step="5" value="90" aria-label="Tempo"/>bpm
           </label>
+          <div class="relative"><button class="btn btn-ghost btn-icon btn-sm" id="sound-btn" type="button" title="Sound, voices, metronome" aria-label="How the music plays" aria-haspopup="dialog" aria-expanded="false"><span class="material-symbols-outlined icon-sm">tune</span></button></div>
         </div>
         <!-- Export -->
         <div class="relative">
@@ -316,6 +317,7 @@
 </dialog>
 
 <script src="/shell.js"></script>
+<script src="/singer.js"></script>
 <script src="/player.js"></script>
 <script>
 (function () {
@@ -1467,11 +1469,16 @@
     $("#play-label").textContent = on ? "Stop" : "Play";
     if (!on) clearPlaying();
   }
+  // Tempo, and the doh of each bar for singing sol-fa, as the sheet shows it.
+  const playing = (score) => ({
+    bpm: Math.min(240, Math.max(30, Number($("#play-bpm").value) || 90)),
+    dohAt: (index) => (((state.dohOf.get(score.measures[index]?.measure_id) ?? 0) * 7) % 12 + 12) % 12,
+  });
   function playScore(score, parts) {
     if (window.ScorePlayer.isPlaying()) { window.ScorePlayer.stop(); return; }
     const bpm = Math.min(240, Math.max(30, Number($("#play-bpm").value) || 90));
     const started = window.ScorePlayer.play(score, {
-      bpm, parts,
+      ...playPrefs(), ...playing(score), parts,
       onMeasure(index) {
         const id = score.measures[index]?.measure_id;
         clearPlaying();
@@ -1482,6 +1489,12 @@
     });
     if (started) setPlaying(true); else toast("There are no notes to play");
   }
+  // A change of sound starts the music again with it.
+  bindPlaySettings($("#sound-btn"), () => { if (window.ScorePlayer.isPlaying()) { window.ScorePlayer.stop(); $("#play-btn").click(); } }, {
+    score: () => state.revision?.score,
+    options: () => ({ ...playing(state.revision.score), parts: $("#play-parts").value ? [$("#play-parts").value] : null }),
+    name: () => state.revision?.project_name,
+  });
   $("#play-btn").addEventListener("click", () => {
     if (!state.revision?.score) return;
     const part = $("#play-parts").value;
