@@ -2,7 +2,7 @@
 name = "solfa-omr"
 version = "0.1.0"
 description = "Review-first PDF/image OMR adapter for the SolfaSite music engine"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.12,<3.16"
 dependencies = ["music-engine", "pypdfium2>=4.30,<6", "pillow>=10,<13"]
 
 [project.scripts]

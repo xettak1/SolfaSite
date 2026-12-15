@@ -3,7 +3,7 @@
 ## Local commands that match this repo (AGENTS.md Part 14 rule: commands must match files)
 
 ```bash
-# Install (uv workspace; Python >=3.11 <3.13)
+# Install (uv workspace; Python >=3.12 <3.16; the Docker image runs 3.15)
 uv sync                     # creates .venv, installs music-engine and solfa-omr editable
 
 # Tests
@@ -92,7 +92,7 @@ exposing the service.
 - The browser client is build-free and served by FastAPI; a Node/pnpm workspace
   is not required for the current frontend.
 - GitHub Actions CI (.github/workflows/ci.yml) is written to run lint, mypy,
-  boundary check, pytest, and the golden runner on a 3.11/3.12 matrix, but there
+  boundary check, pytest, and the golden runner on a 3.12/3.15 matrix, but there
   is no remote repository in this environment, so a green CI run is NOT claimed.
 - No secrets are committed; `.env.example` contains placeholders only.
 

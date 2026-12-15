@@ -32,7 +32,7 @@
 // through a repeat the second verse is sung.
 (function () {
   const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-  const LOOKAHEAD_S = 0.6;   // schedule notes this far ahead
+  const LOOKAHEAD_S = 1.2;   // schedule notes this far ahead (a busy or hidden tab wakes late)
   const TICK_MS = 100;       // how often the scheduler wakes
   const DYNAMIC_LEVEL = {
     pppp: 0.2, ppp: 0.28, pp: 0.38, p: 0.5, mp: 0.68, mf: 0.85, f: 1, ff: 1.18, fff: 1.32, ffff: 1.42,
@@ -264,7 +264,7 @@
     const release = Math.min(0.08, seconds / 3);
     env.gain.setValueAtTime(0, when);
     env.gain.linearRampToValueAtTime(gainLevel, when + 0.015);
-    env.gain.setValueAtTime(gainLevel * 0.8, when + Math.max(0.02, seconds - release));
+    env.gain.linearRampToValueAtTime(gainLevel * 0.8, when + Math.max(0.02, seconds - release));
     env.gain.linearRampToValueAtTime(0, when + seconds);
     osc.start(when); overtone.start(when);
     osc.stop(when + seconds + 0.02); overtone.stop(when + seconds + 0.02);
@@ -277,20 +277,26 @@
     tone.frequency.setValueAtTime(Math.min(12000, freq * 8), when);
     tone.frequency.exponentialRampToValueAtTime(Math.max(freq * 1.5, 300), when + Math.max(0.3, seconds));
     const ring = Math.max(0.25, Math.min(seconds, 4));
+    const silent = struck(env, when, seconds, ring, gainLevel * 1.2, 0.25, 1.2, 0.007);
     for (const [times, level] of [[1, 1], [2, 0.45], [3, 0.2], [4, 0.12]]) {
       const osc = ctx.createOscillator(), g = ctx.createGain();
       osc.frequency.value = freq * times * (1 + 0.0004 * times * times);
       g.gain.value = level;
       osc.connect(g).connect(tone);
       osc.start(when);
-      osc.stop(when + ring + 0.1);
+      osc.stop(silent);
     }
     tone.connect(env).connect(out);
+  }
+  // Struck or plucked: a quick rise to ``peak``, a fall to ``rest`` of it over ``fall`` seconds,
+  // and a short smooth fade when the note is let go. Returns when the sound has died away.
+  function struck(env, when, seconds, ring, peak, rest, fall, rise) {
+    const off = when + Math.max(rise * 3, Math.min(seconds, ring));
     env.gain.setValueAtTime(0, when);
-    env.gain.linearRampToValueAtTime(gainLevel * 1.2, when + 0.005);
-    env.gain.exponentialRampToValueAtTime(gainLevel * 0.25, when + Math.min(ring, 1.2));
-    env.gain.setValueAtTime(gainLevel * 0.25, when + Math.max(0.01, Math.min(seconds, ring) - 0.06));
-    env.gain.linearRampToValueAtTime(0, when + Math.min(seconds, ring) + 0.04);
+    env.gain.linearRampToValueAtTime(peak, when + rise);
+    env.gain.exponentialRampToValueAtTime(peak * rest, Math.max(when + rise * 2, Math.min(off, when + fall)));
+    env.gain.setTargetAtTime(0, off, 0.025);
+    return off + 0.25;
   }
   // Pipes: steady for as long as the note lasts.
   function organ(when, seconds, midi, gainLevel, out) {
@@ -389,7 +395,7 @@
     tone.frequency.exponentialRampToValueAtTime(Math.max(freq * 1.5, 250), when + ring);
     osc.connect(tone).connect(env).connect(out);
     env.gain.setValueAtTime(0, when);
-    env.gain.linearRampToValueAtTime(gainLevel * 1.3, when + 0.004);
+    env.gain.linearRampToValueAtTime(gainLevel * 1.3, when + 0.006);
     env.gain.exponentialRampToValueAtTime(gainLevel * 0.05, when + ring);
     env.gain.linearRampToValueAtTime(0, when + ring + 0.05);
     osc.start(when);
@@ -407,15 +413,12 @@
     carrier.connect(env).connect(out);
     const tine = ctx.createOscillator(), tineEnv = ctx.createGain();
     tine.frequency.value = freq * 7;
-    tineEnv.gain.setValueAtTime(gainLevel * 0.12, when);
+    tineEnv.gain.setValueAtTime(0, when);
+    tineEnv.gain.linearRampToValueAtTime(gainLevel * 0.12, when + 0.004);
     tineEnv.gain.exponentialRampToValueAtTime(0.0001, when + 0.25);
     tine.connect(tineEnv).connect(out);
-    env.gain.setValueAtTime(0, when);
-    env.gain.linearRampToValueAtTime(gainLevel * 1.1, when + 0.006);
-    env.gain.exponentialRampToValueAtTime(gainLevel * 0.3, when + Math.min(ring, 1.5));
-    env.gain.setValueAtTime(gainLevel * 0.3, when + Math.max(0.01, Math.min(seconds, ring) - 0.05));
-    env.gain.linearRampToValueAtTime(0, when + Math.min(seconds, ring) + 0.08);
-    for (const o of [carrier, modulator, tine]) { o.start(when); o.stop(when + ring + 0.15); }
+    const silent = struck(env, when, seconds, ring, gainLevel * 1.1, 0.3, 1.5, 0.006);
+    for (const o of [carrier, modulator, tine]) { o.start(when); o.stop(silent); }
   }
   const INSTRUMENTS = { plain: voice, piano, epiano, organ, guitar, strings, flute, clarinet, trumpet };
 
@@ -446,11 +449,14 @@
   function stop() {
     if (!session) return;
     clearTimeout(session.again);
-    for (const singer of session.singers || []) singer.stop();
+    const now = ctx.currentTime, out = session.out;
+    for (const singer of session.singers || []) singer.stop(now);
     clearInterval(session.timer);
-    session.out.gain.cancelScheduledValues(ctx.currentTime);
-    session.out.gain.setValueAtTime(0, ctx.currentTime);
-    session.out.disconnect();
+    // A short fade, not a cut: a cut is heard as a click (also when a change starts the music again).
+    out.gain.cancelScheduledValues(now);
+    out.gain.setValueAtTime(out.gain.value, now);
+    out.gain.linearRampToValueAtTime(0, now + 0.04);
+    setTimeout(() => { try { out.disconnect(); } catch {} }, 150);
     const done = session.onEnd;
     session = null;
     if (done) done();
@@ -505,7 +511,8 @@
     const singerFor = (n) => {
       const list = lanes.get(n.part) || [];
       lanes.set(n.part, list);
-      let lane = list.find((l) => l.free <= n.at + 1e-6);
+      // The singer whose note ends just as this one starts carries on into it; otherwise any free one.
+      let lane = list.find((l) => l.last && Math.abs(l.free - n.at) < 1e-6) || list.find((l) => l.free <= n.at + 1e-6);
       if (!lane) {
         lane = { free: 0, last: null, singer: window.Singer.part(ctx, plan.roles.get(n.part) || "T", out) };
         singers.push(lane.singer);
@@ -521,6 +528,7 @@
       }
       while (next < notes.length && notes[next].at <= horizon) {
         const n = notes[next++], when = origin + n.at * spq, seconds = n.hold * spq;
+        if (when < ctx.currentTime) continue;  // too late to start cleanly (the page was held up)
         if (plan.instrument !== "none") {
           const played = Math.min(0.6, plan.under * n.level) * plan.mixOf(n.part);
           (INSTRUMENTS[plan.instrument] || voice)(when, seconds, n.midi, played, out);
@@ -546,7 +554,8 @@
 
   function play(score, options = {}) {
     stop();
-    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    // "playback": larger sound buffers, so a busy computer does not break the sound up.
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "playback" });
     if (ctx.state === "suspended") ctx.resume();
     const plan = arrange(score, options);
     if (!plan) { if (options.onEnd) options.onEnd(); return false; }
@@ -585,12 +594,12 @@
   // The last stage before the speakers: a limiter, so loud voices and the click never crackle.
   function master(context) {
     const out = context.createGain(), limit = context.createDynamicsCompressor();
-    out.gain.value = 0.8;
-    limit.threshold.value = -9;
-    limit.knee.value = 4;
-    limit.ratio.value = 20;
-    limit.attack.value = 0.002;
-    limit.release.value = 0.15;
+    out.gain.value = 0.75;
+    limit.threshold.value = -8;
+    limit.knee.value = 6;
+    limit.ratio.value = 12;
+    limit.attack.value = 0.004;
+    limit.release.value = 0.25;
     out.connect(limit).connect(context.destination);
     return out;
   }

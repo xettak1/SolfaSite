@@ -28,6 +28,12 @@ router = APIRouter(prefix="/api/v1/compositions", tags=["compositions"])
 class SongRequest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     song: Song
+    # Credits. Leave ``composer`` out (None) to credit the account's own name;
+    # send "" to credit nobody. The others are free text.
+    composer: str | None = Field(default=None, max_length=200)
+    subtitle: str | None = Field(default=None, max_length=300)
+    year: str | None = Field(default=None, max_length=20)
+    dedication: str | None = Field(default=None, max_length=2000)
 
     @field_validator("title")
     @classmethod
@@ -35,6 +41,11 @@ class SongRequest(BaseModel):
         if not value.strip():
             raise ValueError("give the song a title")
         return value.strip()
+
+    @field_validator("composer", "subtitle", "year", "dedication")
+    @classmethod
+    def _tidy(cls, value: str | None) -> str | None:
+        return None if value is None else " ".join(value.split())
 
 
 class SongSave(SongRequest):
@@ -52,12 +63,36 @@ def owned_composition(db: Session, project_id: str, user: User) -> tuple[Project
     return row[0], row[1]
 
 
-def _view(built: BuiltSong) -> dict[str, Any]:
+def composer_shown(composition: Composition, owner: User) -> str | None:
+    """The composer credited on the score: the song's own name, else the owner's account name.
+
+    ``None`` on the song means "follow the account", so a later change to the
+    account name reaches the song too, unless the writer typed a name of their own.
+    An empty string means no composer is printed.
+    """
+    if composition.composer is None:
+        name = (owner.display_name or "").strip()
+        return name or None
+    return composition.composer or None
+
+
+def _credits(body: SongRequest | SongSave) -> dict[str, str | None]:
+    return {"composer": body.composer, "subtitle": body.subtitle, "year": body.year, "dedication": body.dedication}
+
+
+def _view(built: BuiltSong, composition: Composition, owner: User) -> dict[str, Any]:
     """What the page shows beside the grid: the staff, what to play, what could not be read."""
     return {
         "score": built.score.model_dump(mode="json"),
         "staff_svg": render_staff_svg(built.score),
         "problems": [problem.model_dump() for problem in built.problems],
+        "credits": {
+            "composer": composition.composer,
+            "composer_shown": composer_shown(composition, owner),
+            "subtitle": composition.subtitle,
+            "year": composition.year,
+            "dedication": composition.dedication,
+        },
     }
 
 
@@ -68,9 +103,12 @@ def create_composition(
     project = Project(owner_id=user.id, name=body.title, kind="composition")
     db.add(project)
     db.flush()
-    db.add(Composition(project_id=project.id, version=1, song_json=body.song.model_dump_json()))
+    composition = Composition(
+        project_id=project.id, version=1, song_json=body.song.model_dump_json(), **_credits(body)
+    )
+    db.add(composition)
     db.commit()
-    return {"id": project.id, "version": 1}
+    return {"id": project.id, "version": 1, "composer_shown": composer_shown(composition, user)}
 
 
 @router.post("/from-upload/{upload_id}", status_code=201)
@@ -112,7 +150,7 @@ def open_composition(
             {"upload_id": upload.id, "pages": upload.page_count or 1}
             for upload in db.scalars(select(Upload).where(Upload.project_id == project.id).order_by(Upload.created_at))
         ],
-        **_view(build_song(song, project.name)),
+        **_view(build_song(song, project.name), composition, user),
     }
     project.last_accessed_at = now_utc()
     db.commit()
@@ -123,12 +161,16 @@ def open_composition(
 def save_composition(
     project_id: str, body: SongSave, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
-    project, _ = owned_composition(db, project_id, user)
-    built = _view(build_song(body.song, body.title))
+    project, composition = owned_composition(db, project_id, user)
+    # Credits are saved only with the song, so a stale tab cannot overwrite them either.
+    values = {"composer": body.composer, "subtitle": body.subtitle, "year": body.year, "dedication": body.dedication}
     saved = db.execute(
         update(Composition)
         .where(Composition.project_id == project_id, Composition.version == body.version)
-        .values(version=body.version + 1, song_json=body.song.model_dump_json(), updated_at=now_utc())
+        .values(
+            version=body.version + 1, song_json=body.song.model_dump_json(), updated_at=now_utc(), **values
+        )
+        .execution_options(synchronize_session=False)
     )
     if saved.rowcount != 1:  # type: ignore[attr-defined]
         db.rollback()
@@ -136,4 +178,6 @@ def save_composition(
     project.name = body.title
     project.last_accessed_at = now_utc()
     db.commit()
+    db.refresh(composition)
+    built = _view(build_song(body.song, body.title), composition, user)
     return {"version": body.version + 1, **built}

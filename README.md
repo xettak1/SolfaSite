@@ -41,6 +41,31 @@ B: d :s, :d :m | d :s, :d :d
 (Use `--marks ascii` for the plain-text `d,`/`d'` octave fallback. Soprano and alto marks
 count from the doh nearest middle C; tenor and bass from the bass-staff doh an octave lower.)
 
+## In the browser
+
+Run the stack (`docker compose up --build -d`, see `docs/OPERATIONS.md`) and open
+`http://localhost:8000/`. Signed-in users can:
+
+- **Convert** a MusicXML file, PDF or picture of staff notation into tonic sol-fa, or a
+  sol-fa sheet into staff notation, then check and correct it note by note (every change
+  is a new version) and export printable PDFs, MusicXML, JSON, CSV or HTML.
+- **Compose** in tonic sol-fa: type notes pulse by pulse (`d :r :d.r :m`), with the staff
+  drawn live underneath, several verses of words, repeats and 1st/2nd-time bars, and
+  **chord hints** that suggest notes making a good chord with the other voices.
+  Bars can be moved by their menu, by Alt+Shift+←/→, or by dragging their number.
+- **Place words** the way a sol-fa sheet does: one syllable under each pulse (a pulse
+  such as `r.d` is sung on one syllable) unless there is a syllable for every note;
+  a word on the staff can be dragged onto another note, and `_` leaves a note without one.
+- **Type Ghanaian letters** (ɛ ɔ ŋ ɖ ƒ ɣ ʋ) from keys shown under any text field, or
+  with Alt+E, O, N, D, F, G, V; they print correctly in the PDFs.
+- **Listen**: next to Play, choose the **singing** (none, "ah", the sol-fa names, or the
+  words) and the **instrument** (plain tone, piano, electric piano, organ, guitar,
+  strings, flute, clarinet, trumpet), alone or together. The sound menu sets each
+  voice's level (a practice track: your part loud, the others soft), count-in,
+  metronome and playing again, and saves the music as a WAV file. A change while the
+  music plays carries on from the bar it has reached. All sound is made in the browser.
+- **Share** scores in a shared library, and set a default sol-fa style and tempo.
+
 ## Engine boundaries
 
 `packages/music_engine` is pure Python: no framework, DB, OMR or AI imports.
@@ -56,8 +81,9 @@ scripts/                  build_golden_fixtures.py, check_import_boundary.py, ev
 docs/                     IMPLEMENTATION_PLAN, DECISIONS, OPEN_QUESTIONS, OPERATIONS, DEPENDENCIES
 services/api/              authenticated API for MusicXML, PDF, and image uploads
 workers/                   Celery conversion and local Audiveris OMR tasks
-packages/omr/              PDF/image validation, preview, and Audiveris adapter
-apps/web/                  build-free browser upload and review interface
+packages/omr/              PDF/image validation, Audiveris adapter, composer (compose.py), sheet PDF/SVG drawing
+apps/web/                  build-free browser app (see apps/web/README.md)
+apps/tests/                node tests for the browser's chord hints and singing voice
 ```
 
 ## Honest limitations (current)
@@ -79,8 +105,11 @@ apps/web/                  build-free browser upload and review interface
   Scores stay until their owner deletes them.
 - A sign-in that is not used for `SESSION_IDLE_MINUTES` (30 by default) ends, in
   the page and in the database.
-- The current browser UI covers authentication, projects, PDF/image upload,
-  queued conversion, and source-linked result review. Advanced correction and
-  export controls remain API-only pending the generated high-fidelity templates.
+- The singing voices and instruments are made by the computer in the browser (no
+  recordings): the singing sounds like a machine, not a choir, and English spelling is
+  read only roughly. Words can be dragged on the composer's staff, not yet on the staff
+  of a converted score.
+- The page styling (Tailwind), fonts and icons are loaded from CDNs: on a slow or no
+  connection the icons show as words such as `play_arrow`.
 - M5 Postgres/Redis/MinIO integration gates passed. Production deployment still
   needs operational review, secret management, and backups.

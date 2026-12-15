@@ -24,6 +24,8 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(256))
+    # The name printed as composer on songs that do not name one of their own.
+    display_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     projects: Mapped[list[Project]] = relationship(back_populates="owner", cascade="all, delete-orphan")
 
@@ -87,6 +89,11 @@ class Composition(Base):
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
     version: Mapped[int] = mapped_column(Integer, default=1)  # goes up with every save
     song_json: Mapped[str] = mapped_column(Text)
+    # None: follow the owner's account name. An empty string: no composer is credited.
+    composer: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    subtitle: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    year: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    dedication: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
 

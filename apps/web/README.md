@@ -14,7 +14,7 @@ JetBrains Mono fonts, and Material Symbols icons.
 | `converter.html` | Upload a score and say whether it is staff notation or tonic sol-fa (required; nothing is guessed) |
 | `processing.html` | Conversion progress; says in plain words why a sheet couldn't be read and what to do next |
 | `review.html` | The sol-fa sheet: click a note, an empty beat, a word or the heading to change it; playback, checks, export, sharing |
-| `composer.html` | Write a song in tonic sol-fa, or type in a sheet that couldn't be read beside its picture |
+| `composer.html` | Write a song in tonic sol-fa (live staff, verses, repeats, chord hints, moving bars, dragging words), or type in a sheet that couldn't be read beside its picture |
 | `shared.html` | The shared library: search, preview, download |
 | `settings.html` | Default sol-fa style, default tempo, account |
 
@@ -29,7 +29,37 @@ JetBrains Mono fonts, and Material Symbols icons.
 | `player.js` | Score playback with the Web Audio API: voices singing ("ah", the sol-fa names, or the words) and an instrument (plain tone, piano, electric piano, organ, guitar, strings, flute, clarinet, trumpet), alone or together; the level of each voice, count-in, metronome, playing again, saving as a WAV file; a change while playing carries on from the bar reached |
 | `singer.js` | The singing voice, made in the browser from formants (no recordings): reads Akan, Ewe, Ga and English spellings into sounds (tests: `node --test apps/tests/singer.test.js`) |
 
-Composer: a bar moves by its menu (Move left / Move right), by Alt+Shift+← / →, or by dragging its number; words on the staff can be dragged onto another note of their bar.
+## Composer
+
+- Notes are typed pulse by pulse (keys on screen too): a space goes to the next pulse, `.`
+  splits a pulse in halves (`r.d`) and `;` splits off a quarter (shown as `,`, as in `-,f`),
+  `'` and `,` after a note put it an octave up or down, `-` holds, and an empty pulse is a rest. The staff under the grid is
+  drawn by the server (`render_staff_svg`) after each save.
+- **Words**: one line per bar and verse. When a bar has fewer syllables than notes, each
+  syllable goes to the first note struck in its pulse and the rest of that pulse is sung on
+  it, as under a printed sol-fa sheet; with a syllable for every note, each note has its own.
+  `-` joins the syllables of a word and `_` leaves a note without one (`compose.py`,
+  `_sung_notes`). On the staff, drag a word onto another note of its bar: the line is
+  rewritten to match (the words after it move along only when in the way). Tap a word to
+  edit its line.
+- **Bars**: the bar number opens a menu (add, copy, empty, delete, move left or right,
+  repeats, 1st/2nd time). Alt+Shift+← / → moves the bar being written, and a bar can be
+  dragged by its number. A pickup bar stays first.
+- **Chord hints** (`harmony.js`) appear under the keys while writing; they can be turned off.
+
+## Playback
+
+- Beside Play: **Singing** (none, "ah", the sol-fa names, the words) and **Instrument**
+  (none, plain tone, piano, electric piano, organ, guitar, strings, flute, clarinet,
+  trumpet). Both at once: the instrument plays softly under the voices.
+- The sound button opens the rest: each voice Off / Soft / Normal / Loud, count in one bar,
+  metronome, play again at the end, **Save as audio** (a WAV of the music as chosen) and
+  Back to the usual. The choices are kept in `solfasite-prefs` (`play`) and shared by every page.
+- A change while the music plays (sound, a voice's level, the voices heard, tempo, or a note
+  in the composer once saved) carries on from the bar reached: `ScorePlayer.position()` and the
+  `resume` option of `ScorePlayer.play`.
+- Words are sung with the verse of each time through a repeat; a voice without words sings
+  those of the voice above it.
 
 ## Navigation flow
 
@@ -47,11 +77,15 @@ settings.html (top bar)
 
 Run the full stack with `docker compose up --build -d`, as described in
 `docs/OPERATIONS.md`, then open `http://localhost:8000/`. The API serves these
-files directly through `StaticFiles(directory="apps/web", html=True)`.
+files directly from `apps/web` with `Cache-Control: no-cache`, so a browser checks
+for a newer copy each time (an unchanged file costs a short "not modified").
+
+Tests for the browser code: `node --test apps/tests/harmony.test.js apps/tests/singer.test.js`.
 
 ## Notes
 
-- Preferences (`solfasite-prefs`: default sol-fa style and tempo) are kept in `localStorage`.
+- Preferences (`solfasite-prefs`: default sol-fa style and tempo, chord hints, and how the
+  music plays) are kept in `localStorage`.
   The sign-in token is kept in `sessionStorage`.
 - On the review page, click a note to edit it. Drag a box across the sheet (mouse or pen)
   to pick several notes, Shift- or Ctrl-click to add or take away one, Ctrl+A to pick every

@@ -92,6 +92,69 @@ def test_deleting_a_song_removes_it(client: TestClient) -> None:
         assert db.get(Composition, song_id) is None
 
 
+def test_composer_follows_the_account_name_until_the_writer_names_someone(client: TestClient) -> None:
+    headers = _headers(client, "credit@example.com")
+    profile = client.put("/api/v1/auth/profile", json={"display_name": "Kofi  Mensah"}, headers=headers).json()
+    assert profile["display_name"] == "Kofi Mensah"
+    url = f"/api/v1/compositions/{_create(client, headers)}"
+    opened = client.get(url, headers=headers).json()
+    assert opened["credits"]["composer"] is None and opened["credits"]["composer_shown"] == "Kofi Mensah"
+
+    # A later change to the account name reaches songs that follow it.
+    client.put("/api/v1/auth/profile", json={"display_name": "Kofi M."}, headers=headers)
+    assert client.get(url, headers=headers).json()["credits"]["composer_shown"] == "Kofi M."
+
+    # Naming someone deliberately overrides the account; "" credits nobody.
+    named = {"title": "Glory", "version": 1, "song": SONG, "composer": "Ama Asante", "year": "2026"}
+    saved = client.put(url, json=named, headers=headers).json()
+    assert saved["credits"]["composer_shown"] == "Ama Asante" and saved["credits"]["year"] == "2026"
+    nobody = {**named, "version": 2, "composer": "", "dedication": "For the choir"}
+    saved = client.put(url, json=nobody, headers=headers).json()
+    assert saved["credits"]["composer_shown"] is None and saved["credits"]["dedication"] == "For the choir"
+
+
+def test_credits_reach_the_printed_and_musicxml_copies(client: TestClient) -> None:
+    headers = _headers(client, "printed@example.com")
+    client.put("/api/v1/auth/profile", json={"display_name": "Esi Boateng"}, headers=headers)
+    song_id = _create(client, headers)
+    musicxml = client.post(f"/api/v1/projects/{song_id}/exports", json={"format": "musicxml"}, headers=headers)
+    assert b"Esi Boateng" in musicxml.content
+
+
+def test_another_account_cannot_read_save_export_share_or_delete_a_song(client: TestClient) -> None:
+    owner = _headers(client, "owner-songs@example.com")
+    thief = _headers(client, "thief-songs@example.com")
+    song_id = _create(client, owner)
+    url = f"/api/v1/compositions/{song_id}"
+    saving = {"title": "Stolen", "version": 1, "song": SONG, "composer": "Someone Else"}
+
+    assert client.get(url, headers=thief).status_code == 404
+    assert client.put(url, json=saving, headers=thief).status_code == 404
+    assert client.post(f"/api/v1/projects/{song_id}/exports", json={"format": "json"}, headers=thief).status_code == 404
+    assert client.post(f"/api/v1/projects/{song_id}/share", json={"has_permission": True}, headers=thief).status_code == 404
+    assert client.delete(f"/api/v1/projects/{song_id}", headers=thief).status_code == 404
+
+    # The owner's song is untouched by the attempts above.
+    still = client.get(url, headers=owner).json()
+    assert still["title"] == "Glory" and still["version"] == 1 and still["credits"]["composer"] is None
+
+
+def test_a_shared_copy_keeps_the_owners_credit_and_only_the_owner_can_remove_it(client: TestClient) -> None:
+    owner = _headers(client, "sharer-credit@example.com")
+    reader = _headers(client, "reader-credit@example.com")
+    client.put("/api/v1/auth/profile", json={"display_name": "Owner Name"}, headers=owner)
+    song_id = _create(client, owner)
+    shared = client.post(f"/api/v1/projects/{song_id}/share", json={"has_permission": True}, headers=owner).json()
+    exported = client.post(
+        f"/api/v1/library/{shared['id']}/export", json={"format": "musicxml"}, headers=reader
+    )
+    assert exported.status_code == 200 and b"Owner Name" in exported.content
+    # Changing the owner's name later does not rewrite a copy that was already shared.
+    client.put("/api/v1/auth/profile", json={"display_name": "Changed"}, headers=owner)
+    assert client.delete(f"/api/v1/library/{shared['id']}", headers=reader).status_code == 404
+    assert client.delete(f"/api/v1/library/{shared['id']}", headers=owner).status_code == 204
+
+
 def test_a_large_reply_arrives_whole(client: TestClient) -> None:
     """Long replies are compressed; the scores in them must still be readable."""
     headers = {**_headers(client, "large@example.com"), "Accept-Encoding": "gzip"}

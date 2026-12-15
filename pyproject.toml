@@ -2,7 +2,7 @@
 name = "satb-solfa"
 version = "0.1.0"
 description = "SATB staff notation to movable-do tonic sol-fa converter"
-requires-python = ">=3.11"
+requires-python = ">=3.12,<3.16"
 dependencies = [
     "music-engine",
     "solfa-omr",
@@ -38,14 +38,14 @@ dev = [
 [tool.ruff]
 # 120 keeps message f-strings for importer findings on one line.
 line-length = 120
-target-version = "py311"
+target-version = "py312"
 src = ["packages/music_engine/src", "services/api", "workers"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 warn_unused_ignores = true
 warn_redundant_casts = true
 disallow_untyped_defs = true

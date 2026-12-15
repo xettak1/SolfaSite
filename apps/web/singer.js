@@ -154,12 +154,15 @@
     vibrato.start();
     air.start();
 
-    const shape = (when, formants, loudness, glide) => {
+    // Every change of loudness or of the mouth's shape is a quick, smooth slide (an exponential
+    // approach of a few milliseconds), never a jump: a jump in a sound's level or in a filter is
+    // heard as a click, and many clicks sound like a scratch. ``settle`` is how long it takes.
+    const slide = (param, value, at, settle = 0.012) => param.setTargetAtTime(value, Math.max(0, at), Math.max(0.0015, settle / 3));
+    const shape = (at, formants, loudness, settle = 0.012) => {
       formants.forEach((hz, index) => {
         const { filter, gain } = filters[index];
-        const target = Math.min(hz * voice.scale, ctx.sampleRate / 2.2);
-        if (glide) { filter.frequency.linearRampToValueAtTime(target, when); gain.gain.linearRampToValueAtTime(loudness[index], when); }
-        else { filter.frequency.setValueAtTime(target, when); gain.gain.setValueAtTime(loudness[index], when); }
+        slide(filter.frequency, Math.min(hz * voice.scale, ctx.sampleRate / 2.2), at, settle);
+        slide(gain.gain, loudness[index], at, settle);
       });
     };
     const vowelShape = (vowel) => VOWELS[vowel] || VOWELS.a;
@@ -175,21 +178,21 @@
       const onset = sounds.onset.map((name) => CONSONANTS[name]).filter(Boolean);
       const coda = sounds.coda.map((name) => CONSONANTS[name]).filter(Boolean);
       const vowelAt = when + each * onset.length, vowelEnd = end - each * coda.length;
-      // Pitch: a quick slide from the note before, as singers do.
+      // Pitch: a quick slide from the note before, as singers do (a pitch change never clicks).
       osc.frequency.cancelScheduledValues(when);
       if (joined && when - lastEnd < 0.05) osc.frequency.setTargetAtTime(hz, when, 0.025);
-      else osc.frequency.setValueAtTime(hz, when);
+      else osc.frequency.setTargetAtTime(hz, when, 0.002);
       // Vibrato comes in on a held note.
-      depth.gain.setValueAtTime(0, when);
-      if (seconds > 0.35) depth.gain.linearRampToValueAtTime(0, when + 0.25), depth.gain.linearRampToValueAtTime(28, Math.min(end, when + 0.7));
+      slide(depth.gain, 0, when, 0.03);
+      if (seconds > 0.35) slide(depth.gain, 28, when + 0.25, 0.4);
       // Breath in the voice: more in the high voices.
-      breath.gain.setValueAtTime(voice.breath * loud, when);
+      slide(breath.gain, voice.breath * loud, when, 0.02);
 
       let at = when;
-      if (!joined) voiced.gain.setValueAtTime(0, at);
+      if (!joined) slide(voiced.gain, 0, at, 0.004);
       if (!onset.length) {
-        shape(at, first[0], first[1], false);
-        voiced.gain.linearRampToValueAtTime(loud, at + Math.min(0.04, seconds / 4));
+        shape(at, first[0], first[1], 0.006);
+        slide(voiced.gain, loud, at, Math.min(0.04, seconds / 4));
       }
       for (const sound of onset) {
         const stop = at + each;
@@ -197,71 +200,64 @@
         at = stop;
       }
       // The vowel, gliding into its second part in a diphthong ("ay", "oi").
-      shape(at + 0.035, first[0], first[1], true);
-      voiced.gain.linearRampToValueAtTime(loud, at + 0.03);
-      airGain.gain.setValueAtTime(0, at + 0.03);
-      if (second) {
-        const glide = vowelAt + (vowelEnd - vowelAt) * 0.6;
-        shape(glide, first[0], first[1], true);
-        shape(vowelEnd, second[0], second[1], true);
+      if (onset.length) {
+        shape(at, first[0], first[1], 0.035);
+        slide(voiced.gain, loud, at, 0.03);
+        slide(airGain.gain, 0, at, 0.02);
       }
+      if (second) shape(vowelAt + (vowelEnd - vowelAt) * 0.6, second[0], second[1], (vowelEnd - vowelAt) * 0.4);
       at = vowelEnd;
       for (const sound of coda) {
         const stop = Math.min(end, at + each);
         consonant(sound, at, stop, loud, second || first);
         at = stop;
       }
-      // The note ends, unless the next one follows straight on.
-      voiced.gain.setValueAtTime(loud * (coda.length ? 0.5 : 1), Math.max(at, end - 0.04));
-      if (!joinNext) voiced.gain.linearRampToValueAtTime(0, end);
-      airGain.gain.setValueAtTime(0, end);
+      // The note ends with a short fade, unless the next one follows straight on.
+      const release = Math.min(0.05, seconds / 4);
+      if (coda.length) slide(voiced.gain, loud * 0.5, at, 0.01);
+      if (!joinNext) slide(voiced.gain, 0, Math.max(at, end - release), release);
+      slide(airGain.gain, 0, end - 0.01, 0.01);
       lastEnd = end;
     }
 
     function consonant(sound, from, to, loud, vowel) {
       const length = to - from, locus = PLACE[sound.place];
-      if (sound.kind === "glide") {
-        shape(from, sound.formants, vowel[1], false);
-        voiced.gain.setValueAtTime(loud * 0.7, from);
-        shape(to, vowel[0], vowel[1], true);
-        return;
-      }
-      if (sound.kind === "hum") {
-        // Lips or tongue closed: only a low hum gets out through the nose.
-        shape(from, [260, locus, 2600, 3400], [1, 0.08, 0.04, 0.02], false);
-        voiced.gain.setValueAtTime(loud * 0.6, from);
-        shape(to, vowel[0], vowel[1], true);
+      if (sound.kind === "glide" || sound.kind === "hum") {
+        // A glide (l r w y) starts from its own mouth shape; a hum (m n ŋ) lets only a low sound out by the nose.
+        shape(from, sound.kind === "hum" ? [260, locus, 2600, 3400] : sound.formants,
+          sound.kind === "hum" ? [1, 0.08, 0.04, 0.02] : vowel[1], 0.008);
+        slide(voiced.gain, loud * (sound.kind === "hum" ? 0.6 : 0.7), from, 0.008);
+        shape(from + length * 0.5, vowel[0], vowel[1], length * 0.5);
         return;
       }
       const vowelBent = [vowel[0][0] * 0.7, locus, vowel[0][2], vowel[0][3]];
       if (sound.kind === "stop") {
-        // Silence (or a murmur for b, d, g), a short burst, then the vowel from the closure.
-        voiced.gain.setValueAtTime(sound.voiced ? loud * 0.15 : 0, from);
-        shape(from, [250, locus, 2500, 3300], [1, 0.1, 0.05, 0.02], false);
+        // A closure (silence, or a murmur for b, d, g), a short burst, then the vowel from the closure.
+        slide(voiced.gain, sound.voiced ? loud * 0.15 : 0, from, 0.006);
+        shape(from, [250, locus, 2500, 3300], [1, 0.1, 0.05, 0.02], 0.006);
         const burst = Math.max(from, to - Math.min(0.025, length / 2));
-        airFilter.frequency.setValueAtTime(sound.noise, burst);
-        airFilter.Q.setValueAtTime(1.2, burst);
-        airGain.gain.setValueAtTime(loud * (sound.voiced ? 0.25 : 0.5), burst);
-        airGain.gain.linearRampToValueAtTime(0, to + 0.02);
-        shape(to, vowelBent, vowel[1], false);
-        voiced.gain.setValueAtTime(sound.voiced ? loud * 0.15 : 0, to);
+        airFilter.frequency.setTargetAtTime(sound.noise, Math.max(from, burst - 0.01), 0.002);
+        airFilter.Q.setTargetAtTime(1.2, Math.max(from, burst - 0.01), 0.002);
+        slide(airGain.gain, loud * (sound.voiced ? 0.25 : 0.5), burst, 0.003);
+        slide(airGain.gain, 0, burst + 0.006, 0.02);
+        shape(to, vowelBent, vowel[1], 0.006);
         return;
       }
       // Hiss (s, f, sh) or breath (h): noise, with a voice under it when voiced.
-      voiced.gain.setValueAtTime(sound.voiced ? loud * 0.3 : 0, from);
-      shape(from, vowelBent, vowel[1], false);
-      airFilter.frequency.setValueAtTime(sound.noise, from);
-      airFilter.Q.setValueAtTime(sound.kind === "breath" ? 0.5 : 2.5, from);
-      airGain.gain.setValueAtTime(0, from);
-      airGain.gain.linearRampToValueAtTime(loud * sound.strength, from + Math.min(0.02, length / 3));
-      airGain.gain.setValueAtTime(loud * sound.strength, Math.max(from, to - 0.015));
-      airGain.gain.linearRampToValueAtTime(0, to);
-      if (sound.kind === "breath") breath.gain.setValueAtTime(loud * sound.strength, from), breath.gain.setValueAtTime(voice.breath * loud, to);
+      slide(voiced.gain, sound.voiced ? loud * 0.3 : 0, from, 0.008);
+      shape(from, vowelBent, vowel[1], 0.008);
+      airFilter.frequency.setTargetAtTime(sound.noise, from, 0.002);
+      airFilter.Q.setTargetAtTime(sound.kind === "breath" ? 0.5 : 2.5, from, 0.002);
+      slide(airGain.gain, loud * sound.strength, from, Math.min(0.02, length / 3));
+      slide(airGain.gain, 0, Math.max(from, to - 0.015), 0.015);
+      if (sound.kind === "breath") slide(breath.gain, loud * sound.strength, from, 0.01), slide(breath.gain, voice.breath * loud, to, 0.01);
     }
 
-    function stop() {
-      for (const node of [osc, vibrato, air]) { try { node.stop(); } catch {} }
-      mix.disconnect();
+    // Stopping fades the voice out first, so the end is not a click either.
+    function stop(at = ctx.currentTime) {
+      for (const param of [voiced.gain, airGain.gain, breath.gain]) { param.cancelScheduledValues(at); param.setTargetAtTime(0, at, 0.008); }
+      for (const node of [osc, vibrato, air]) { try { node.stop(at + 0.06); } catch {} }
+      setTimeout(() => { try { mix.disconnect(); } catch {} }, Math.max(0, (at - ctx.currentTime) * 1000) + 120);
     }
     return { sing, stop };
   }

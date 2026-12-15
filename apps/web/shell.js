@@ -83,6 +83,25 @@ const INSTRUMENTS = [
 ];
 const MIX = [[0, "Off"], [0.35, "Soft"], [1, "Normal"], [1.7, "Loud"]];
 const VOICE_NAMES = { S: "Soprano", A: "Alto", T: "Tenor", B: "Bass" };
+// Keeps the choice and tells every control that shows it (the menu, the pickers by Play).
+function savePlayPrefs(p) {
+  if (p.singing === "none" && p.instrument === "none") p.instrument = "plain";
+  setPrefs({ ...getPrefs(), play: p });
+  document.dispatchEvent(new CustomEvent("play-prefs"));
+}
+// The singing and the instrument, chosen beside the Play button; ``changed`` is told after.
+function bindSoundPickers(singing, instrument, changed = () => {}) {
+  const fill = () => {
+    const p = playPrefs(), options = (list, now) => list.map(([id, name]) => `<option value="${id}" ${id === now ? "selected" : ""}>${name}</option>`).join("");
+    singing.innerHTML = options(SINGING, p.singing);
+    instrument.innerHTML = options(INSTRUMENTS, p.instrument);
+  };
+  const pick = (key) => (e) => { const p = playPrefs(); p[key] = e.target.value; savePlayPrefs(p); changed(p); };
+  singing.addEventListener("change", pick("singing"));
+  instrument.addEventListener("change", pick("instrument"));
+  document.addEventListener("play-prefs", fill);
+  fill();
+}
 function playPrefs() {
   const saved = getPrefs().play || {};
   const p = { ...PLAY_DEFAULTS, ...saved, mix: { ...PLAY_DEFAULTS.mix, ...(saved.mix || {}) } };
@@ -123,10 +142,10 @@ function bindPlaySettings(button, changed = () => {}, { score, options, name } =
   const save = (change) => {
     const p = playPrefs();
     change(p);
-    setPrefs({ ...getPrefs(), play: p });
-    draw();
+    savePlayPrefs(p);
     changed(p);
   };
+  document.addEventListener("play-prefs", draw);
   panel.addEventListener("change", (e) => {
     if (e.target.matches("[data-singing]")) save((p) => { p.singing = e.target.value; });
     else if (e.target.matches("[data-instrument]")) save((p) => { p.instrument = e.target.value; });

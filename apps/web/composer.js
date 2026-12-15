@@ -683,6 +683,7 @@
       play(playedFrom, reached);
     }
     $("#listen").addEventListener("change", carryOn);
+    bindSoundPickers($("#sing-pick"), $("#inst-pick"), carryOn);
     bindPlaySettings($("#sound-btn"), carryOn, {
       score: () => score, options: playing, name: () => title,
     });

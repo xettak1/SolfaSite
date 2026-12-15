@@ -292,6 +292,8 @@ body.is-dragging, body.is-dragging * { user-select: none; -webkit-user-select: n
 /* How the music plays */
 .play-settings { width: 300px; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .play-settings .menu-heading { padding: 4px 0 0; }
+.sound-picks { display: inline-flex; gap: 4px; }
+.sound-picks .select { width: auto; max-width: 150px; }
 .choice-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; margin-bottom: 6px; }
 .choice-row .select { width: auto; flex: 1; max-width: 200px; }
 .mix-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }

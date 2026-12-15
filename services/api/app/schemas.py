@@ -74,3 +74,9 @@ class SolfaToStaffRequest(BaseModel):
     mode: Literal["major", "minor"] | None = Field(default=None, pattern="^(major|minor)$")
     profile: str = "curwen_la_minor_v1"
     source_name: str | None = None
+
+
+class ProfileUpdate(BaseModel):
+    """The account's name. Blank clears it, so songs credit no composer by default."""
+
+    display_name: str = Field(default="", max_length=200)

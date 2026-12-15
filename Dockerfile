@@ -19,7 +19,7 @@ WORKDIR /app
 RUN set -eux; \
     n=0; until apt-get -o Acquire::Retries=10 update \
          && apt-get install --yes -o Acquire::Retries=10 --no-install-recommends \
-            ca-certificates curl libgtk-3-0t64 python3.12 python3.12-venv tesseract-ocr; do \
+            ca-certificates curl libgtk-3-0t64 tesseract-ocr; do \
         n=$((n + 1)); \
         if [ "$n" -ge 8 ]; then \
             echo 'apt install failed after repeated attempts' >&2; exit 100; \
@@ -28,6 +28,20 @@ RUN set -eux; \
     done
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.0 /uv /uvx /usr/local/bin/
+
+# Python itself comes from uv (an official standalone build), so the app can run the
+# newest Python rather than the one Ubuntu ships. Pinned to a minor version; retried
+# because this network drops downloads. Its own layer, so it is fetched once.
+ENV UV_PYTHON=3.15 \
+    UV_PYTHON_INSTALL_DIR=/opt/python \
+    UV_PYTHON_PREFERENCE=only-managed
+RUN set -eux; \
+    n=0; until uv python install 3.15; do \
+        n=$((n + 1)); \
+        if [ "$n" -ge 8 ]; then echo 'Python download failed after repeated attempts' >&2; exit 100; fi; \
+        echo "Python download attempt $n failed; retrying" >&2; sleep 20; \
+    done; \
+    chmod -R a+rX /opt/python
 
 # .build-cache/ (gitignored) carries the pinned Audiveris .deb fetched on the
 # host when the build network is unreliable; clean checkouts (CI) fall back to
@@ -70,6 +84,6 @@ USER 10001:0
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
-    CMD python3.12 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)" || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)" || exit 1
 
 CMD ["uv", "run", "--no-sync", "uvicorn", "--app-dir", "services/api", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
