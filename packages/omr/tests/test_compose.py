@@ -186,3 +186,27 @@ def test_the_main_words_are_written_once_for_the_whole_choir() -> None:
     # Every syllable needs a note somewhere.
     built = build_song(_song({"S": "d :- :- :-", "B": "d :- :s, :-", "words": "one two three"}), "x")
     assert [p.message for p in built.problems] == ["3 syllables but notes in only 2 places of this bar."]
+
+
+def test_a_key_set_at_a_bar_holds_from_there_on() -> None:
+    song = _song({"S": "d :r :m :-"}, {"S": "d :r :m :-"}, {"S": "d :r :m :-"}, doh="C")
+    song.bars[1].doh = "G"
+    built = build_song(song, "Key change")
+    assert not built.problems
+    assert [_line(m.events) for m in built.score.measures] == [
+        ["C4/1", "D4/1", "E4/2"], ["G4/1", "A4/1", "B4/2"], ["G4/1", "A4/1", "B4/2"],
+    ]
+    signatures = [m.key_signature.fifths if m.key_signature else None for m in built.score.measures]
+    assert signatures == [0, 1, 1]
+    conversion = convert_score(built.score, built.context)
+    assert [r.syllable for r in conversion.results if r.syllable] == ["doh", "ray", "me"] * 3
+    pdf = render_sheet_pdf(built.score, conversion, ProfileRegistry().get("curwen_la_minor_v1"), "solfa")
+    import pypdfium2 as pdfium
+
+    text = "".join(page.get_textpage().get_text_range() for page in pdfium.PdfDocument(pdf))
+    assert text.count("Doh = ") == 2 and "Doh = G" in text
+
+
+def test_a_bar_key_must_have_a_signature() -> None:
+    with pytest.raises(ValidationError):
+        Song(bars=[SongBar(), SongBar(doh="Fb")])

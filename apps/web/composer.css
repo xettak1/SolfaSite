@@ -19,6 +19,7 @@
 .bar-no { font: 500 12px Inter, sans-serif; color: var(--muted); background: none; border: 0; border-radius: 5px; padding: 1px 6px; margin-left: -4px; cursor: pointer; }
 .bar-no:hover { background: var(--surface-2); color: var(--ink); }
 .ending { font: italic 600 12px Inter, sans-serif; color: #555; }
+.key-mark { font: 700 12px "Times New Roman", Times, serif; color: #222; white-space: nowrap; }
 .cell { display: flex; align-items: center; min-width: 0; }
 .cell > i { flex: 0 0 10px; font: 600 15px "JetBrains Mono", ui-monospace, monospace; color: #777; }
 .cell > input { flex: 1 1 auto; width: 100%; min-width: 0; height: 24px; box-sizing: border-box; padding: 0 3px; border: 1px solid transparent;
