@@ -59,7 +59,8 @@ function esc(value) {
 }
 
 // --- Preferences (per browser; never required for the app to work) --------
-const PREF_DEFAULTS = { profile: "curwen_la_minor_v1", bpm: 90, hints: true };
+const PLAY_DEFAULTS = { sound: "plain", mix: { S: 1, A: 1, T: 1, B: 1 }, countIn: false, metronome: false, loop: false };
+const PREF_DEFAULTS = { profile: "curwen_la_minor_v1", bpm: 90, hints: true, play: PLAY_DEFAULTS };
 function getPrefs() {
   try { return { ...PREF_DEFAULTS, ...JSON.parse(localStorage.getItem("solfasite-prefs") || "{}") }; }
   catch { return { ...PREF_DEFAULTS }; }
@@ -73,6 +74,83 @@ const PROFILES = {
   movable_do_doh_minor_v1: { name: "Movable doh", detail: "Minor keys sung on doh, with lowered me, le and te." },
 };
 const profileName = (id) => PROFILES[id]?.name || id || "—";
+
+// --- How the music plays: kept per browser, used by every page that plays ------------------
+const SOUNDS = [
+  ["plain", "Plain tone"], ["piano", "Piano"], ["organ", "Organ"],
+  ["choir", "Voices singing \"ah\""], ["solfa", "Voices singing sol-fa"], ["words", "Voices singing the words"],
+];
+const MIX = [[0, "Off"], [0.35, "Soft"], [1, "Normal"], [1.7, "Loud"]];
+const VOICE_NAMES = { S: "Soprano", A: "Alto", T: "Tenor", B: "Bass" };
+function playPrefs() {
+  const saved = getPrefs().play || {};
+  return { ...PLAY_DEFAULTS, ...saved, mix: { ...PLAY_DEFAULTS.mix, ...(saved.mix || {}) } };
+}
+// A panel under ``button`` to choose the sound, each voice's loudness, counting in,
+// the metronome and playing again. ``changed`` is told after every choice; ``options()``
+// gives what the page would play, for saving it as an audio file named ``name()``.
+function bindPlaySettings(button, changed = () => {}, { score, options, name } = {}) {
+  const panel = document.createElement("div");
+  panel.className = "menu hidden play-settings";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", "How the music plays");
+  button.after(panel);
+  const draw = () => {
+    const p = playPrefs();
+    panel.innerHTML = `<div class="menu-heading">Sound</div>
+      <select class="select select-sm" data-sound aria-label="Sound">${SOUNDS.map(([id, name]) => `<option value="${id}" ${id === p.sound ? "selected" : ""}>${name}</option>`).join("")}</select>
+      <p class="hint ${["choir", "solfa", "words"].includes(p.sound) ? "" : "hidden"}">The voices are made by the computer: they sound like a machine, not a choir.</p>
+      <div class="menu-heading">Voices</div>
+      ${Object.entries(VOICE_NAMES).map(([v, name]) => `<div class="mix-row"><span>${name}</span><span class="seg seg-sm" role="radiogroup" aria-label="${name}">${MIX.map(([level, label]) =>
+        `<button type="button" role="radio" data-voice="${v}" data-level="${level}" aria-checked="${p.mix[v] === level}">${label}</button>`).join("")}</span></div>`).join("")}
+      <div class="menu-sep"></div>
+      <label class="choice-line"><input type="checkbox" data-opt="countIn" ${p.countIn ? "checked" : ""}/>Count in one bar</label>
+      <label class="choice-line"><input type="checkbox" data-opt="metronome" ${p.metronome ? "checked" : ""}/>Metronome</label>
+      <label class="choice-line"><input type="checkbox" data-opt="loop" ${p.loop ? "checked" : ""}/>Play again at the end</label>
+      <div class="flex flex-wrap gap-2 mt-1">${score ? '<button type="button" class="btn btn-secondary btn-sm" data-save><span class="material-symbols-outlined icon-xs">download</span>Save as audio</button>' : ""}
+        <button type="button" class="btn btn-ghost btn-sm" data-reset>Back to the usual</button></div>
+      ${score ? '<p class="hint !mt-0">The audio file plays as chosen above: a part loud and the others soft makes a practice track.</p>' : ""}`;
+  };
+  const save = (change) => {
+    const p = playPrefs();
+    change(p);
+    setPrefs({ ...getPrefs(), play: p });
+    draw();
+    changed(p);
+  };
+  panel.addEventListener("change", (e) => {
+    if (e.target.matches("[data-sound]")) save((p) => { p.sound = e.target.value; });
+    else if (e.target.dataset.opt) save((p) => { p[e.target.dataset.opt] = e.target.checked; });
+  });
+  panel.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const level = e.target.closest("[data-level]");
+    if (level) save((p) => { p.mix[level.dataset.voice] = Number(level.dataset.level); });
+    if (e.target.closest("[data-reset]")) save((p) => Object.assign(p, structuredClone(PLAY_DEFAULTS)));
+    const saving = e.target.closest("[data-save]");
+    if (saving) saveAudio(saving);
+  });
+  async function saveAudio(button) {
+    const music = score?.();
+    if (!music) { toast("There are no notes to save yet"); return; }
+    button.disabled = true;
+    button.lastChild.textContent = "Making the file…";
+    try {
+      const made = await window.ScorePlayer.render(music, { ...playPrefs(), ...options() });
+      if (!made) { toast("There are no notes to save with these voices"); return; }
+      const url = URL.createObjectURL(window.ScorePlayer.wav(made)), a = document.createElement("a");
+      const base = (name?.() || "").replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "-") || "solfasite";
+      a.href = url;
+      a.download = `${base}.wav`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { toast(`The audio file could not be made: ${err.message}`, "error"); }
+    finally { button.disabled = false; button.lastChild.textContent = "Save as audio"; }
+  }
+  draw();
+  bindMenu(button, panel);
+  return panel;
+}
 
 // --- Top bar ----------------------------------------------------------------
 const NAV_ITEMS = [

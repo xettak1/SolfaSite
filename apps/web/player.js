@@ -18,7 +18,16 @@
 // - A fermata holds its notes longer before the music goes on.
 //
 // options: { bpm = 90, parts = null (all) or [part_id, ...],
+//            sound = "plain" | "piano" | "organ" | "choir" | "solfa" | "words",
+//            mix = { S, A, T, B: loudness, 0 = silent, 1 = as written },
+//            countIn = false, metronome = false, loop = false,
+//            dohAt(index) = pitch class of doh in a bar (for singing sol-fa),
 //            onMeasure(index), onEnd() }   (index = the bar in the score)
+//
+// "solfa" sings each note's sol-fa name; "words" sings the words under it. A voice
+// with no words of its own sings those of a voice that starts a note at the same
+// time; a note left over holds the vowel of the syllable before. On the second time
+// through a repeat the second verse is sung.
 (function () {
   const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const LOOKAHEAD_S = 0.6;   // schedule notes this far ahead
@@ -149,11 +158,15 @@
 
   // One sounding note per tie chain: a "stop"/"continue" event extends the
   // open note of the same part and pitch instead of striking again.
-  function buildNotes(score, parts) {
+  function buildNotes(score, parts, from = null) {
     const wanted = parts ? new Set(parts) : null;
     const open = new Map();
     const notes = [];
-    for (const measure of score.measures || []) {
+    const passes = new Map();
+    (score.measures || []).forEach((measure, played) => {
+      const bar = from ? from[played] : played;
+      const pass = from ? (passes.get(bar) || 0) + 1 : 1;
+      passes.set(bar, pass);
       for (const e of measure.events || []) {
         if (e.kind !== "note" || !e.pitch || e.grace) continue;
         if (wanted && !wanted.has(e.part_id)) continue;
@@ -164,21 +177,58 @@
         if (tied && Math.abs(tied.start + tied.length - start) < 1e-6) {
           tied.length += length;
         } else {
-          const note = { start, length, midi, part: e.part_id };
+          const note = { start, length, midi, part: e.part_id, bar, pass, words: wordsOf(e) };
           notes.push(note);
           if (e.tie === "start" || e.tie === "continue") open.set(key, note);
           continue;
         }
         if (e.tie === "stop") open.delete(key);
       }
-    }
+    });
     return notes.sort((a, b) => a.start - b.start);
+  }
+
+  // A note's words by verse: { 1: "Yɛ", 2: "dɔ" }.
+  function wordsOf(e) {
+    const found = {};
+    if (e.lyric) found[1] = e.lyric;
+    for (const more of e.more_lyrics || []) if (more.text) found[more.verse] = more.text;
+    return found;
+  }
+  // What each note sings, in the singing sounds: its sol-fa name, or the words of its verse.
+  function syllables(notes, sound, dohAt) {
+    if (sound === "solfa") {
+      const NAMES = ["d", "de", "r", "ma", "m", "f", "fe", "s", "se", "l", "ta", "t"];
+      for (const n of notes) n.sing = window.Singer.solfa(NAMES[(((n.midi - (dohAt ? dohAt(n.bar) : 0)) % 12) + 12) % 12]);
+      return;
+    }
+    if (sound !== "words") {
+      for (const n of notes) n.sing = window.Singer.words(sound === "choir" ? "ah" : "");
+      return;
+    }
+    const verse = (n) => {
+      const have = Object.keys(n.words).map(Number);
+      return have.includes(n.pass) ? n.pass : have.includes(1) ? 1 : null;
+    };
+    const struck = new Map();  // words struck at a moment, by verse
+    for (const n of notes) {
+      const v = verse(n);
+      if (v !== null) struck.set(`${n.start}|${n.pass}`, n.words[v]);
+    }
+    const last = new Map();
+    for (const n of notes) {
+      const v = verse(n), text = v !== null ? n.words[v] : struck.get(`${n.start}|${n.pass}`);
+      if (text) { n.sing = window.Singer.words(text); last.set(n.part, n.sing); continue; }
+      // A note with no syllable carries on the vowel before it (a slur over several notes).
+      const before = last.get(n.part);
+      n.sing = before ? { onset: [], vowels: before.vowels.slice(-1), coda: [] } : window.Singer.words("ah");
+    }
   }
 
   // Notes with their played start and length (quarters) and loudness (1 = mf).
   function performance(score, parts) {
     const played = unroll(score);
-    const notes = buildNotes(played.score, parts);
+    const notes = buildNotes(played.score, parts, played.from);
     const warp = fermataWarp(notes, played.marks);
     const curves = new Map();
     const curve = (part) => {
@@ -218,8 +268,74 @@
     osc.stop(when + seconds + 0.02); overtone.stop(when + seconds + 0.02);
   }
 
+  // A struck string: bright at first, dying away.
+  function piano(when, seconds, midi, gainLevel, out) {
+    const freq = 440 * Math.pow(2, (midi - 69) / 12), env = ctx.createGain(), tone = ctx.createBiquadFilter();
+    tone.type = "lowpass";
+    tone.frequency.setValueAtTime(Math.min(12000, freq * 8), when);
+    tone.frequency.exponentialRampToValueAtTime(Math.max(freq * 1.5, 300), when + Math.max(0.3, seconds));
+    const ring = Math.max(0.25, Math.min(seconds, 4));
+    for (const [times, level] of [[1, 1], [2, 0.45], [3, 0.2], [4, 0.12]]) {
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.frequency.value = freq * times * (1 + 0.0004 * times * times);
+      g.gain.value = level;
+      osc.connect(g).connect(tone);
+      osc.start(when);
+      osc.stop(when + ring + 0.1);
+    }
+    tone.connect(env).connect(out);
+    env.gain.setValueAtTime(0, when);
+    env.gain.linearRampToValueAtTime(gainLevel * 1.2, when + 0.005);
+    env.gain.exponentialRampToValueAtTime(gainLevel * 0.25, when + Math.min(ring, 1.2));
+    env.gain.setValueAtTime(gainLevel * 0.25, when + Math.max(0.01, Math.min(seconds, ring) - 0.06));
+    env.gain.linearRampToValueAtTime(0, when + Math.min(seconds, ring) + 0.04);
+  }
+  // Pipes: steady for as long as the note lasts.
+  function organ(when, seconds, midi, gainLevel, out) {
+    const freq = 440 * Math.pow(2, (midi - 69) / 12), env = ctx.createGain();
+    for (const [times, level] of [[0.5, 0.35], [1, 1], [2, 0.5], [3, 0.18], [4, 0.22]]) {
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq * times;
+      g.gain.value = level * 0.55;
+      osc.connect(g).connect(env);
+      osc.start(when);
+      osc.stop(when + seconds + 0.06);
+    }
+    env.connect(out);
+    env.gain.setValueAtTime(0, when);
+    env.gain.linearRampToValueAtTime(gainLevel, when + 0.03);
+    env.gain.setValueAtTime(gainLevel, when + Math.max(0.03, seconds - 0.03));
+    env.gain.linearRampToValueAtTime(0, when + seconds + 0.04);
+  }
+  // A short tick for counting in and for the metronome.
+  function click(when, first, out) {
+    const osc = ctx.createOscillator(), env = ctx.createGain();
+    osc.frequency.value = first ? 1500 : 1000;
+    osc.connect(env).connect(out);
+    env.gain.setValueAtTime(0, when);
+    env.gain.linearRampToValueAtTime(first ? 0.35 : 0.22, when + 0.002);
+    env.gain.exponentialRampToValueAtTime(0.001, when + 0.06);
+    osc.start(when);
+    osc.stop(when + 0.08);
+  }
+  // Beats of the played bars, in quarters: a dotted quarter in 6/8, 9/8 and 12/8.
+  function beatsOf(score, barStarts) {
+    const beats = [];
+    (score.measures || []).forEach((m, k) => {
+      const ts = m.time_signature || { numerator: 4, denominator: 4 };
+      const compound = ts.denominator === 8 && ts.numerator % 3 === 0 && ts.numerator > 3;
+      const beat = (4 / ts.denominator) * (compound ? 3 : 1);
+      const end = k + 1 < barStarts.length ? barStarts[k + 1] : barStarts[k] + (4 * ts.numerator) / ts.denominator;
+      for (let t = barStarts[k], n = 0; t < end - 1e-6; t += beat, n += 1) beats.push({ at: t, first: n === 0 });
+    });
+    return beats;
+  }
+
   function stop() {
     if (!session) return;
+    clearTimeout(session.again);
+    for (const singer of session.singers || []) singer.stop();
     clearInterval(session.timer);
     session.out.gain.cancelScheduledValues(ctx.currentTime);
     session.out.gain.setValueAtTime(0, ctx.currentTime);
@@ -229,42 +345,144 @@
     if (done) done();
   }
 
+  // Everything that will sound, in quarters from the first note: notes, clicks, bar starts.
+  function arrange(score, options) {
+    const sound = options.sound || "plain", sung = ["choir", "solfa", "words"].includes(sound) && !!window.Singer;
+    const roles = new Map((score.parts || []).map((p) => [p.part_id, p.voice_role]));
+    const mixOf = (part) => { const level = options.mix?.[roles.get(part) || part]; return level === undefined ? 1 : level; };
+    const { notes: all, barStarts, from } = performance(score, options.parts || null);
+    const notes = all.filter((n) => mixOf(n.part) > 0);
+    if (!notes.length) return null;
+    if (sung) syllables(notes, sound, options.dohAt);
+    // Counting in: one full bar of beats before the music (before a pickup, too).
+    const ts = (score.measures || [])[0]?.time_signature || { numerator: 4, denominator: 4 };
+    const compound = ts.denominator === 8 && ts.numerator % 3 === 0 && ts.numerator > 3;
+    const beat = (4 / ts.denominator) * (compound ? 3 : 1), lead = options.countIn ? (4 * ts.numerator) / ts.denominator : 0;
+    const clicks = [];
+    for (let t = 0; t < lead - 1e-6; t += beat) clicks.push({ at: t - lead, first: t === 0 });
+    if (options.metronome) clicks.push(...beatsOf(unroll(score).score, barStarts));
+    clicks.sort((x, y) => x.at - y.at);
+    return {
+      sound, sung, roles, mixOf, notes, clicks, barStarts, from, lead,
+      secondsPerQuarter: 60 / (options.bpm || 90),
+      base: (sung ? 0.5 : 0.32) / Math.sqrt(Math.max(1, new Set(notes.map((n) => n.part)).size)),
+      end: Math.max(...notes.map((n) => n.at + n.hold)),
+    };
+  }
+
+  // Puts the sounds up to a time (in quarters) into ``ctx``, starting ``origin`` seconds in.
+  function scheduler(plan, out, origin) {
+    const { notes, clicks, secondsPerQuarter: spq } = plan;
+    const singers = [], lanes = new Map();
+    // Each sung part has its singers; a chord within one part takes one singer a note.
+    const singerFor = (n) => {
+      const list = lanes.get(n.part) || [];
+      lanes.set(n.part, list);
+      let lane = list.find((l) => l.free <= n.at + 1e-6);
+      if (!lane) {
+        lane = { free: 0, last: null, singer: window.Singer.part(ctx, plan.roles.get(n.part) || "T", out) };
+        singers.push(lane.singer);
+        list.push(lane);
+      }
+      return lane;
+    };
+    let next = 0, nextClick = 0;
+    function upTo(horizon) {
+      while (nextClick < clicks.length && clicks[nextClick].at <= horizon) {
+        const c = clicks[nextClick++];
+        click(origin + c.at * spq, c.first, out);
+      }
+      while (next < notes.length && notes[next].at <= horizon) {
+        const n = notes[next++], when = origin + n.at * spq, seconds = n.hold * spq;
+        const level = Math.min(0.6, plan.base * n.level) * plan.mixOf(n.part);
+        if (!plan.sung) { ({ piano, organ }[plan.sound] || voice)(when, seconds, n.midi, level, out); continue; }
+        const lane = singerFor(n);
+        const joined = lane.last !== null && Math.abs(lane.last.at + lane.last.hold - n.at) < 1e-6;
+        // Whether the next note of this part follows on, so the voice need not stop.
+        const after = notes.slice(next).find((m) => m.part === n.part);
+        const joinNext = !!after && Math.abs(n.at + n.hold - after.at) < 1e-6 && !after.sing.onset.some((c) => "ptkbdg".includes(c));
+        lane.singer.sing(when, seconds, n.midi, level, n.sing, { joined, joinNext });
+        lane.last = n;
+        lane.free = n.at + n.hold;
+      }
+    }
+    return { upTo, singers };
+  }
+
   function play(score, options = {}) {
     stop();
     ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
     if (ctx.state === "suspended") ctx.resume();
-    const { notes, barStarts, from } = performance(score, options.parts || null);
-    if (!notes.length) { if (options.onEnd) options.onEnd(); return false; }
-    const secondsPerQuarter = 60 / (options.bpm || 90);
-    const voices = new Set(notes.map((n) => n.part)).size;
-    const out = ctx.createGain();
-    out.gain.value = 0.9;
-    out.connect(ctx.destination);
-    const base = 0.32 / Math.sqrt(Math.max(1, voices));
-    const origin = ctx.currentTime + 0.1;
-    const end = Math.max(...notes.map((n) => n.at + n.hold));
-    let next = 0, shownMeasure = -1;
-    const s = { out, timer: 0, onEnd: options.onEnd };
+    const plan = arrange(score, options);
+    if (!plan) { if (options.onEnd) options.onEnd(); return false; }
+    const { secondsPerQuarter, barStarts, from, end } = plan;
+    const out = master(ctx);
+    const origin = ctx.currentTime + 0.1 + plan.lead * secondsPerQuarter;
+    const work = scheduler(plan, out, origin);
+    let shownMeasure = -1;
+    const s = { out, timer: 0, onEnd: options.onEnd, singers: work.singers, again: 0 };
     session = s;
     const tick = () => {
       if (session !== s) return;
-      const horizon = (ctx.currentTime - origin + LOOKAHEAD_S) / secondsPerQuarter;
-      while (next < notes.length && notes[next].at <= horizon) {
-        const n = notes[next++];
-        voice(origin + n.at * secondsPerQuarter, n.hold * secondsPerQuarter, n.midi, Math.min(0.6, base * n.level), out);
-      }
+      work.upTo((ctx.currentTime - origin + LOOKAHEAD_S) / secondsPerQuarter);
       const nowQ = (ctx.currentTime - origin) / secondsPerQuarter;
       if (options.onMeasure) {
         let index = 0;
         while (index + 1 < barStarts.length && barStarts[index + 1] <= nowQ) index++;
         if (index !== shownMeasure && nowQ >= 0) { shownMeasure = index; options.onMeasure(from[index]); }
       }
-      if (nowQ > end + 0.1) stop();
+      if (nowQ > end + 0.1) {
+        if (!options.loop) { stop(); return; }
+        // Again from the start, after a short breath.
+        clearInterval(s.timer);
+        s.timer = 0;
+        for (const singer of work.singers) singer.stop();
+        s.again = setTimeout(() => { if (session === s) { session = null; play(score, options); } }, 600);
+      }
     };
     s.timer = setInterval(tick, TICK_MS);
     tick();
     return true;
   }
 
-  window.ScorePlayer = { play, stop, isPlaying: () => session !== null, buildNotes, playOrder, unroll, performance };
+  // The last stage before the speakers: a limiter, so loud voices and the click never crackle.
+  function master(context) {
+    const out = context.createGain(), limit = context.createDynamicsCompressor();
+    out.gain.value = 0.8;
+    limit.threshold.value = -9;
+    limit.knee.value = 4;
+    limit.ratio.value = 20;
+    limit.attack.value = 0.002;
+    limit.release.value = 0.15;
+    out.connect(limit).connect(context.destination);
+    return out;
+  }
+
+  // The whole piece made at once, not played: an AudioBuffer (for saving as a file).
+  async function render(score, options = {}, rate = 22050) {
+    const plan = arrange(score, options);
+    if (!plan) return null;
+    const seconds = (plan.lead + plan.end) * plan.secondsPerQuarter + 1.5;
+    const offline = new OfflineAudioContext(1, Math.ceil(seconds * rate), rate);
+    const live = ctx;
+    ctx = offline;
+    try {
+      const out = master(offline);
+      scheduler(plan, out, 0.1 + plan.lead * plan.secondsPerQuarter).upTo(Infinity);
+    } finally { ctx = live; }
+    return offline.startRendering();
+  }
+  // An AudioBuffer as a WAV file (16-bit, one channel).
+  function wav(buffer) {
+    const data = buffer.getChannelData(0), bytes = new DataView(new ArrayBuffer(44 + data.length * 2));
+    const text = (at, value) => [...value].forEach((ch, k) => bytes.setUint8(at + k, ch.charCodeAt(0)));
+    text(0, "RIFF"); bytes.setUint32(4, 36 + data.length * 2, true); text(8, "WAVEfmt ");
+    bytes.setUint32(16, 16, true); bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true);
+    bytes.setUint32(24, buffer.sampleRate, true); bytes.setUint32(28, buffer.sampleRate * 2, true);
+    bytes.setUint16(32, 2, true); bytes.setUint16(34, 16, true); text(36, "data"); bytes.setUint32(40, data.length * 2, true);
+    for (let k = 0; k < data.length; k += 1) bytes.setInt16(44 + k * 2, Math.max(-1, Math.min(1, data[k])) * 32767, true);
+    return new Blob([bytes], { type: "audio/wav" });
+  }
+
+  window.ScorePlayer = { play, stop, render, wav, isPlaying: () => session !== null, buildNotes, playOrder, unroll, performance, syllables };
 })();

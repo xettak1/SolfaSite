@@ -37,7 +37,7 @@ jobs:
           DATABASE_URL: sqlite:///./migrations-check.db
       - name: API ownership and idempotency checks (M5)
         run: uv run pytest services/api/tests -q
-      - name: Chord hints (web)
-        run: node --test apps/tests/harmony.test.js
+      - name: Chord hints and singing voice (web)
+        run: node --test apps/tests/harmony.test.js apps/tests/singer.test.js
       - name: Golden benchmark (M4 evaluate_solfa)
         run: uv run python scripts/evaluate_solfa.py

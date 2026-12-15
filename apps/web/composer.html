@@ -52,6 +52,7 @@
         <button class="btn btn-ghost btn-icon btn-sm" id="redo" type="button" title="Redo (Ctrl+Y)" aria-label="Redo"><span class="material-symbols-outlined icon-sm">redo</span></button>
         <select class="select select-sm !w-auto" id="listen" aria-label="Voices to play"></select>
         <button class="btn btn-secondary btn-sm" id="play" type="button"><span class="material-symbols-outlined icon-xs">play_arrow</span><span data-label>Play</span></button>
+        <div class="relative"><button class="btn btn-secondary btn-sm btn-icon" id="sound-btn" type="button" title="Sound, voices, metronome" aria-label="How the music plays" aria-haspopup="dialog" aria-expanded="false"><span class="material-symbols-outlined icon-sm">graphic_eq</span></button></div>
         <button class="btn btn-secondary btn-sm" id="play-here" type="button">From bar <span data-bar-name>1</span></button>
         <button class="btn btn-secondary btn-sm" id="share-btn" type="button"><span class="material-symbols-outlined icon-xs">group_add</span><span data-label>Share</span></button>
         <button class="btn btn-secondary btn-sm btn-icon" id="settings-toggle" type="button" aria-expanded="false" aria-controls="song-settings" aria-label="Song settings"><span class="material-symbols-outlined icon-sm">tune</span></button>
@@ -109,6 +110,7 @@
 <div class="menu hidden" id="bar-menu" role="menu"></div>
 
 <script src="/shell.js"></script>
+<script src="/singer.js"></script>
 <script src="/player.js"></script>
 <script src="/harmony.js"></script>
 <script src="/composer.js"></script>
