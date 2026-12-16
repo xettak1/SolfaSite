@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 from collections.abc import Iterator
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -61,9 +62,14 @@ def test_a_shared_score_is_found_previewed_and_downloaded_by_others(client: Test
     found = client.get("/api/v1/library?q=akwaa", headers=singer).json()
     assert found["total"] == 1 and not found["items"][0]["mine"] and found["items"][0]["project_id"] is None
     card = f"/api/v1/library/{shared['id']}"
-    preview = client.get(card, headers=singer).json()
-    assert preview["bars"] == 12 and preview["preview_bars"] == 8 and preview["preview_svg"].startswith("<svg")
-    assert "score_json" not in preview and "score" not in preview
+    seen = client.get(card, headers=singer).json()  # whoever may download it sees and hears all of it
+    assert seen["bars"] == 12 and seen["preview_bars"] == 12 and seen["preview_svg"].startswith("<svg")
+    assert seen["solfa_svg"].startswith("<svg") and len(seen["score"]["measures"]) == 12
+    assert "score_json" not in seen
+    with patch("app.library.may_download", return_value=False):  # not paid for: the first bars only
+        preview = client.get(card, headers=singer).json()
+    assert preview["preview_bars"] == 8 and "score" not in preview and "solfa_svg" not in preview
+    assert client.get(card, headers=singer).json()["downloads"] == 0  # looking is not downloading
     sheet = client.post(f"{card}/export", json={"format": "combined-pdf"}, headers=singer)
     assert sheet.content.startswith(b"%PDF")
     assert client.get(card, headers=singer).json()["downloads"] == 1

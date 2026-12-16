@@ -17,7 +17,7 @@
 <main class="max-w-[1080px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
   <div class="mb-6">
     <h1 class="text-[26px] font-semibold">Library</h1>
-    <p class="text-muted mt-0.5">Scores others have already corrected. Find yours, look at the first bars, and download it.</p>
+    <p class="text-muted mt-0.5">Scores others have already corrected. Find yours, read it and listen to it here, or download it.</p>
   </div>
   <div class="relative max-w-md mb-5">
     <span class="material-symbols-outlined icon-sm absolute left-3 top-1/2 -translate-y-1/2 text-[#8a9493]">search</span>
@@ -38,7 +38,21 @@
     <button class="btn btn-ghost btn-icon btn-sm" type="button" data-close aria-label="Close"><span class="material-symbols-outlined icon-sm">close</span></button></div>
   <div class="modal-body">
     <p class="text-[13.5px] text-muted whitespace-pre-line mb-3 hidden" id="view-about"></p>
-    <div class="rounded-xl border border-line bg-white p-3 overflow-auto max-h-[46vh]" id="view-music"></div>
+    <div class="flex flex-wrap items-center gap-2 mb-2 hidden" id="view-tools">
+      <div class="flex gap-1" role="group" aria-label="Notation">
+        <button class="btn btn-sm btn-secondary" type="button" data-show="staff" aria-pressed="true">Staff</button>
+        <button class="btn btn-sm btn-secondary" type="button" data-show="solfa" aria-pressed="false">Sol-fa</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-1 rounded-[10px] border border-[#cfd5d5] bg-white p-1">
+        <button class="btn btn-primary btn-sm" id="play" type="button" title="Play (or click a bar to play from there)"><span class="material-symbols-outlined icon-sm" id="play-icon">play_arrow</span><span id="play-label">Play</span></button>
+        <select class="select select-sm w-auto border-0 shadow-none" id="play-parts" aria-label="Voices to play"><option value="">All voices</option></select>
+        <label class="flex items-center gap-1 pr-2 text-[12.5px] text-muted" title="Tempo in beats per minute">
+          <input class="input input-sm w-[62px] px-2" id="play-bpm" type="number" min="30" max="240" step="5" value="90" aria-label="Tempo"/>bpm</label>
+        <span class="sound-picks"><select class="select select-sm" id="sing-pick" aria-label="Singing" title="Singing"></select><select class="select select-sm" id="inst-pick" aria-label="Instrument" title="Instrument"></select></span>
+        <div class="relative"><button class="btn btn-ghost btn-icon btn-sm" id="sound-btn" type="button" title="Sound, voices, metronome" aria-label="How the music plays" aria-haspopup="dialog" aria-expanded="false"><span class="material-symbols-outlined icon-sm">tune</span></button></div>
+      </div>
+    </div>
+    <div class="rounded-xl border border-line bg-white p-3 overflow-auto max-h-[58vh]" id="view-music"></div>
     <p class="hint mt-2" id="view-note"></p>
     <div class="mt-4"><span class="label">Download</span>
       <div class="flex flex-wrap gap-2" id="view-files">
@@ -53,6 +67,8 @@
 </dialog>
 
 <script src="/shell.js"></script>
+<script src="/singer.js"></script>
+<script src="/player.js"></script>
 <script>
 (function () {
   if (!requireAuth()) return;
@@ -98,7 +114,15 @@
       $("#view-facts").innerHTML = [esc((s.composer || "").split("\n")[0]), facts(s)].filter(Boolean).join(" · ");
       $("#view-about").textContent = s.subtitle || "";
       $("#view-about").classList.toggle("hidden", !s.subtitle);
-      $("#view-music").innerHTML = s.preview_svg;
+      stopPlaying();
+      show("staff");
+      $("#view-tools").classList.toggle("hidden", !s.score);
+      $("#view-tools [data-show='solfa']").classList.toggle("hidden", !s.solfa_svg);
+      if (s.score) {
+        const roles = { S: "Soprano", A: "Alto", T: "Tenor", B: "Bass" };
+        $("#play-parts").innerHTML = '<option value="">All voices</option>'
+          + s.score.parts.map((p) => `<option value="${esc(p.part_id)}">${esc(roles[p.voice_role] || p.label || p.part_id)}</option>`).join("");
+      }
       $("#view-note").textContent = s.preview_bars < s.bars ? `The first ${s.preview_bars} of ${s.bars} bars. The download has all of them.` : "";
       $("#view-mine").classList.toggle("hidden", !s.mine);
       $("#view-open").classList.toggle("hidden", !s.project_id);
@@ -107,6 +131,82 @@
     } catch (err) { toast(err.message, "error"); load(); }
     finally { button.disabled = false; }
   });
+  // --- Reading and listening ----------------------------------------------------------
+  function show(kind) {
+    const s = state.open;
+    $("#view-music").innerHTML = kind === "solfa" && s.solfa_svg ? s.solfa_svg : s.preview_svg;
+    $$("#view-tools [data-show]").forEach((b) => {
+      const on = b.dataset.show === kind;
+      b.setAttribute("aria-pressed", String(on));
+      b.classList.toggle("btn-primary", on);
+      b.classList.toggle("btn-secondary", !on);
+    });
+    state.shown = kind;
+  }
+  $("#view-tools").addEventListener("click", (e) => {
+    const kind = e.target.closest("[data-show]")?.dataset.show;
+    if (kind && kind !== state.shown) show(kind);
+  });
+  const unlight = () => $$("#view-music .bar-area.is-playing").forEach((el) => el.classList.toggle("is-playing", false));
+  function setPlaying(on) {
+    $("#play-icon").textContent = on ? "stop" : "play_arrow";
+    $("#play-label").textContent = on ? "Stop" : "Play";
+    if (!on) unlight();
+  }
+  function stopPlaying() { if (window.ScorePlayer.isPlaying()) window.ScorePlayer.stop(); setPlaying(false); }
+  let playedFrom = 0;
+  function play(first = 0, resume = 0) {
+    const score = state.open?.score;
+    if (!score) return;
+    playedFrom = first;
+    // The doh of each bar from its key signature, held until the next one.
+    const dohs = [];
+    let fifths = 0;
+    for (const m of score.measures) { if (m.key_signature) fifths = m.key_signature.fifths; dohs.push(((fifths * 7) % 12 + 12) % 12); }
+    const time = score.measures[0]?.time_signature || { numerator: 4, denominator: 4 };
+    const compound = time.denominator === 8 && time.numerator % 3 === 0 && time.numerator > 3;
+    const pulse = Math.min(240, Math.max(30, Number($("#play-bpm").value) || 90));
+    const part = $("#play-parts").value;
+    const started = window.ScorePlayer.play({ ...score, measures: score.measures.slice(first) }, {
+      ...playPrefs(), resume, parts: part ? [part] : null,
+      bpm: (pulse * (compound ? 3 : 1) * 4) / time.denominator,  // the player counts quarters
+      dohAt: (index) => dohs[first + index] ?? 0,
+      onMeasure(index) {
+        unlight();
+        const area = $(`#view-music .bar-area[data-bar="${first + index}"]`);
+        if (!area) return;
+        area.classList.add("is-playing");
+        const box = area.getBoundingClientRect(), seen = $("#view-music").getBoundingClientRect();
+        if (box.top < seen.top || box.bottom > seen.bottom) $("#view-music").scrollTop += box.top - seen.top - 8;
+      },
+      onEnd() { setPlaying(false); },
+    });
+    setPlaying(started);
+    if (!started) toast("There are no notes to play");
+  }
+  function carryOn() {
+    if (!window.ScorePlayer.isPlaying()) return;
+    const reached = window.ScorePlayer.position() || 0;
+    window.ScorePlayer.stop();
+    play(playedFrom, reached);
+  }
+  $("#play").addEventListener("click", () => { if (window.ScorePlayer.isPlaying()) stopPlaying(); else play(0); });
+  $("#view-music").addEventListener("click", (e) => {
+    const area = e.target.closest(".bar-area");
+    if (!area || !state.open?.score) return;
+    stopPlaying();
+    play(Number(area.dataset.bar));
+  });
+  $("#play-parts").addEventListener("change", carryOn);
+  $("#play-bpm").addEventListener("change", carryOn);
+  bindSoundPickers($("#sing-pick"), $("#inst-pick"), carryOn);
+  bindPlaySettings($("#sound-btn"), carryOn, {
+    score: () => state.open?.score,
+    options: () => ({ parts: $("#play-parts").value ? [$("#play-parts").value] : null }),
+    name: () => state.open?.title,
+  });
+  view.addEventListener("close", stopPlaying);
+
   $("#view-files").addEventListener("click", async (e) => {
     const button = e.target.closest("button[data-fmt]");
     if (!button) return;

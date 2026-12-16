@@ -256,6 +256,9 @@ body.is-dragging, body.is-dragging * { user-select: none; -webkit-user-select: n
 .staff-svg { display: block; width: 100%; height: auto; }
 .staff-svg .s { fill: none; stroke: #000; stroke-linejoin: round; }
 .staff-svg .bar-area { fill: transparent; }
+.staff-svg .bar-area.is-playing { fill: #ffeebf; }
+#view-music .bar-area { cursor: pointer; }
+#view-music .bar-area:hover { fill: rgba(31, 95, 100, .05); }
 
 /* --- Phones and tablets ------------------------------------------------------ */
 /* Thumb-sized controls. Text under 16px in a field makes an iPhone zoom in. */

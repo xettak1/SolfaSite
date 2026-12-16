@@ -65,6 +65,22 @@ def render_sheet_pdf(
     sol-fa table under every line of music. ``title`` is used when the score
     has none of its own. Staff notation alone needs no ``conversion`` or ``profile``.
     """
+    sheet, key_line = _prepared(score, conversion, profile, layout, show_octave)
+    heading = re.sub(r"\.(pdf|musicxml|mxl|xml)$", "", score.movement_title or title or "", flags=re.IGNORECASE).strip()
+    return sheet.draw(heading or "Untitled", key_line, score.composer, score.subtitle)
+
+
+def render_sheet_svg(
+    score: NormalizedScore, conversion: ConversionResult | None, profile: ConventionProfile | None, layout: Layout,
+) -> str:
+    """Any layout on one endless page for the screen, every bar clickable (see ``render_staff_svg``)."""
+    return _prepared(score, conversion, profile, layout, True)[0].draw_strip()
+
+
+def _prepared(
+    score: NormalizedScore, conversion: ConversionResult | None, profile: ConventionProfile | None,
+    layout: Layout, show_octave: bool,
+) -> tuple[_Sheet, str]:
     if not score.parts or not score.measures:
         raise ValueError("a score needs at least one part and one measure")
     if layout not in LAYOUTS:
@@ -78,9 +94,7 @@ def render_sheet_pdf(
         mode = conversion.results[0].mode if conversion.results else "major"
         key_line = doh_label(dohs[score.measures[0].measure_id], mode, profile) if dohs else ""
     results = results_by_event(conversion) if conversion is not None else {}
-    sheet = _Sheet(score, results, layout, show_octave, dohs)
-    heading = re.sub(r"\.(pdf|musicxml|mxl|xml)$", "", score.movement_title or title or "", flags=re.IGNORECASE).strip()
-    return sheet.draw(heading or "Untitled", key_line, score.composer, score.subtitle)
+    return _Sheet(score, results, layout, show_octave, dohs), key_line
 
 
 def render_staff_svg(score: NormalizedScore) -> str:
