@@ -98,6 +98,28 @@
     showPictures(pictures);
 
     const at = { bar: 0, voice: ORDER.find((v) => song.voices.includes(v)), pulse: 0 };  // where the writer is
+    // A song read from a sheet: what the grid could not hold exactly, to check against the sheet.
+    function showReading() {
+      let notes = null;
+      try { notes = JSON.parse(sessionStorage.getItem(`reading-${projectId}`) || "null"); } catch { notes = null; }
+      if (!Array.isArray(notes)) return;
+      const bars = [...new Set(notes.map((n) => n.bar))].sort((a, b) => a - b);
+      $("#reading-text").innerHTML = bars.length
+        ? `Check ${bars.length === 1 ? "this bar" : "these bars"} against it: ` + bars.map((b) => {
+          const here = notes.filter((n) => n.bar === b), why = here.map((n) => (n.voice ? `${NAMES[n.voice]}: ` : "") + n.message).join("\n");
+          return `<button type="button" class="reading-bar" data-bar="${b}" title="${esc(why)}">${esc(barName(b))}</button>`;
+        }).join(" ")
+        : "Every bar was written into the grid as read. Check the words and notes against the sheet beside it.";
+      $("#reading-notes").classList.remove("hidden");
+      $("#reading-notes").addEventListener("click", (e) => {
+        const b = e.target.closest(".reading-bar");
+        if (b) goTo(Number(b.dataset.bar), at.voice, 0);
+      });
+      $("#reading-close").addEventListener("click", () => {
+        $("#reading-notes").classList.add("hidden");
+        try { sessionStorage.removeItem(`reading-${projectId}`); } catch { /* nothing kept */ }
+      });
+    }
     const undo = [], redo = [];
     let lastKey = null, dirty = false, saving = null, timer = 0, columns = 4;
     let quarter = false;  // the last "," typed began a quarter step, not a low note
@@ -989,5 +1011,6 @@
     if (fits) focusCell(back.bar, back.voice, back.pulse); else focusCell(0, at.voice, 0);
     if (was.scrollY !== undefined) requestAnimationFrame(() => { window.scrollTo(0, was.scrollY); $("#staff").scrollTop = was.staff || 0; });
     if (was.draft?.id === "credits-dialog") { $("#credits-btn").click(); restoreDraft(was.draft); }
+    showReading();
   }
 })();

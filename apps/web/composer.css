@@ -19,6 +19,10 @@
 .bar-no { font: 500 12px Inter, sans-serif; color: var(--muted); background: none; border: 0; border-radius: 5px; padding: 1px 6px; margin-left: -4px; cursor: pointer; }
 .bar-no:hover { background: var(--surface-2); color: var(--ink); }
 .ending { font: italic 600 12px Inter, sans-serif; color: #555; }
+.reading-notes { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; padding: 8px 10px; border-radius: 8px;
+  background: #eef6ff; border: 1px solid #cfe2fb; font-size: 13px; color: #1d3b63; }
+.reading-bar { margin: 0 2px; padding: 0 6px; border-radius: 4px; background: #fff; border: 1px solid #cfe2fb; font-weight: 600; cursor: pointer; }
+.reading-bar:hover { background: #dcecff; }
 .key-mark { font: 700 12px "Times New Roman", Times, serif; color: #222; white-space: nowrap; }
 .cell { display: flex; align-items: center; min-width: 0; }
 .cell > i { flex: 0 0 10px; font: 600 15px "JetBrains Mono", ui-monospace, monospace; color: #777; }

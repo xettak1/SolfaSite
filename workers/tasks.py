@@ -118,11 +118,13 @@ def _convert(job_id: str, options: dict[str, str | None], *, redelivered: bool) 
             is_omr_input = Path(upload.filename).suffix.lower() in {
                 ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"
             }
-            # The user said what the file shows, and each answer has one reader.
-            # A sheet that its reader cannot read is never tried with the other.
+            # The user said what the file shows, and each answer has one reader. A sheet
+            # its reader cannot read is never tried with the other, except a combined
+            # sheet: its sol-fa text is read first, and its staff when there is none.
             notation = options.get("source_notation") or upload.notation or "staff"
             solfa_score: NormalizedScore | None = None
-            if is_omr_input and notation == "solfa":
+            fallback: VerificationFinding | None = None
+            if is_omr_input and notation in ("solfa", "both"):
                 job.stage, job.progress = "read_solfa", 15
                 db.commit()
                 from solfa_omr.tonic_layout import TonicKeyError, TonicLayoutError, TonicScanError, parse_tonic_pdf
@@ -138,13 +140,22 @@ def _convert(job_id: str, options: dict[str, str | None], *, redelivered: bool) 
                         profile_id=str(options.get("solfa_profile") or "curwen_la_minor_v1"),
                     )
                 except TonicLayoutError as exc:
-                    code = {TonicScanError: "E_SOLFA_PICTURE", TonicKeyError: "E_SOLFA_KEY"}.get(
-                        type(exc), "E_SOLFA_NOT_FOUND"
-                    )
-                    job.status, job.stage, job.error_code = "failed", "read_solfa", code
-                    job.error_detail = str(exc)[:1000]
-                    db.commit()
-                    return {"status": job.status}
+                    if notation == "both":
+                        fallback = VerificationFinding(
+                            code="R_BOTH_READ_STAFF",
+                            severity="review",
+                            message=f"The sol-fa on this sheet could not be read ({exc}), so the staff was "
+                            "read instead. Check the notes against the sheet.",
+                            affected=[f"upload:{upload.id}"],
+                        )
+                    else:
+                        code = {TonicScanError: "E_SOLFA_PICTURE", TonicKeyError: "E_SOLFA_KEY"}.get(
+                            type(exc), "E_SOLFA_NOT_FOUND"
+                        )
+                        job.status, job.stage, job.error_code = "failed", "read_solfa", code
+                        job.error_detail = str(exc)[:1000]
+                        db.commit()
+                        return {"status": job.status}
             if solfa_score is not None:
                 score = solfa_score
                 import_findings = solfa_findings + [
@@ -182,6 +193,8 @@ def _convert(job_id: str, options: dict[str, str | None], *, redelivered: bool) 
                 omr_findings.extend(corrections)
                 score, import_findings = musicxml_to_score(musicxml_bytes, origin=upload.filename)
                 omr_findings.extend(fold_stray_parts(score) + drop_empty_parts(score))
+                if fallback is not None:
+                    omr_findings.append(fallback)
                 omr_findings.append(
                     VerificationFinding(
                         code="R_OMR_REVIEW",

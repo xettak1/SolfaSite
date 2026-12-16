@@ -115,7 +115,7 @@
         } catch (err) { toast(err.message, "error"); button.disabled = false; }
       });
     } else if (job.error_code === "E_SOLFA_NOT_FOUND" || job.error_code === "E_OMR_FAILED") {
-      const other = job.notation === "solfa" ? "staff" : "solfa";
+      const other = job.notation === "staff" ? "solfa" : "staff";
       show("#read-other");
       $("#read-other").textContent = `Read it as ${SCORE_TYPES[other].name.toLowerCase()}`;
       $("#read-other").addEventListener("click", (e) => start(e.currentTarget, { source_notation: other }));
@@ -160,7 +160,16 @@
         $("#title").textContent = "Your score is ready";
         $("#subtitle").textContent = "Opening it now…";
         $("#leave-note").classList.add("hidden");
-        setTimeout(() => { window.location.href = `/review.html?project=${encodeURIComponent(projectId)}`; }, 900);
+        // The reading opens in the composer, beside the sheet it was read from.
+        (async () => {
+          let target = `/review.html?project=${encodeURIComponent(projectId)}`;
+          try {
+            const made = await request(`/compositions/from-project/${encodeURIComponent(projectId)}`, { method: "POST" });
+            try { sessionStorage.setItem(`reading-${made.id}`, JSON.stringify(made.notes || [])); } catch { /* the notes are a help only */ }
+            target = `/composer.html?project=${encodeURIComponent(made.id)}`;
+          } catch { /* a score the grid cannot hold opens in the checker instead */ }
+          setTimeout(() => { window.location.href = target; }, 600);
+        })();
         return;
       }
       if (job.status === "failed") {
