@@ -238,9 +238,17 @@ def score_to_musicxml(score: NormalizedScore) -> bytes:
                 if event.tie in ("stop", "continue"):
                     tie = _element(note, "tie")
                     tie.set("type", "stop")
-                if offset in fermatas and event.kind == "note":
+                if event.kind == "note" and (offset in fermatas or event.tie != "none" or event.slur != "none"):
                     notations = _element(note, "notations")
-                    _element(notations, "fermata").set("type", "upright")
+                    for kind in ("stop", "start"):
+                        if event.tie in (kind, "continue"):
+                            _element(notations, "tied").set("type", kind)
+                    if event.slur in ("start", "stop"):  # the notes between a slur's ends carry no mark
+                        slur = _element(notations, "slur")
+                        slur.set("type", event.slur)
+                        slur.set("number", "1")
+                    if offset in fermatas:
+                        _element(notations, "fermata").set("type", "upright")
                 for verse in range(1, event.verse_count + 1):
                     words = event.lyric_for(verse)
                     if words is None:

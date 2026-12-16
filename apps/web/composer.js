@@ -369,7 +369,7 @@
       $("#problem").textContent = here ? `Bar ${barName(here.bar)}${here.voice ? `, ${NAMES[here.voice].toLowerCase()}` : ""}: ${here.message}` : "";
     }
     // Notes that make a good chord at the writer's place. After a "." the second half counts.
-    const unfinished = (text) => text.endsWith(".") || text.endsWith(".,");
+    const unfinished = (text) => text.endsWith(".") || text.endsWith(".,") || text.endsWith("(");
     function showHints() {
       const row = $("#hints"), on = getPrefs().hints;
       if (row.classList.toggle("hidden", !on)) return;
@@ -409,9 +409,15 @@
     // after a whole one belongs to the next pulse. False: nothing special.
     function typed(char) {
       const text = cellText(at.bar, at.voice, at.pulse);
-      const waiting = text === "" || text.endsWith(".") || text.endsWith(".,") || (quarter && text.endsWith(","));
+      const waiting = text === "" || text.endsWith(".") || text.endsWith(".,") || text.endsWith("(") || (quarter && text.endsWith(","));
       if (" :|/".includes(char)) { move(1, true); return true; }
       if (char === ";") { if (text) { write(`${text},`); quarter = true; } return true; }
+      if (char === "(") {
+        if (waiting) write(`${text}(`);
+        else if (move(1, true)) write("(");
+        return true;
+      }
+      if (char === "~") { tie(); return true; }
       if (char === "-") {
         if (waiting) write(`${text}-`);
         else if (move(1, true)) write("-");
@@ -423,6 +429,36 @@
       if (waiting || CHROMATIC.has(before + letter) || !"drmfsltb".includes(letter)) write(text + letter);
       else if (move(1, true)) write(letter);
       return true;
+    }
+
+    // Slurs are typed "(" before the first note and ")" after the last. The Slur key opens one,
+    // or closes the one open in this voice, or takes back a "(" with no note after it yet.
+    function openSlur(bar, voice, pulse) {
+      let open = 0;
+      for (let b = 0; b <= bar; b++) {
+        (song.bars[b].cells[voice] || []).forEach((text, p) => {
+          if (b < bar || p < pulse) for (const c of text) open += c === "(" ? 1 : c === ")" ? -1 : 0;
+        });
+      }
+      return open > 0;
+    }
+    function slur() {
+      const text = cellText(at.bar, at.voice, at.pulse), note = /[a-z-]/i.test(text);
+      if (text.endsWith("(") || text.endsWith(")")) write(text.slice(0, -1));
+      else if (note && openSlur(at.bar, at.voice, at.pulse)) write(`${text})`);
+      else if (text.startsWith("(")) write(text.slice(1));
+      else write(note ? `(${text}` : `${text}(`);
+    }
+    // A tie holds the note on into the next pulse: that pulse becomes "-" (or starts with it).
+    function tie() {
+      const text = cellText(at.bar, at.voice, at.pulse);
+      if (!/[a-z]/i.test(text)) { toast("Put the caret on a note to tie it to the next pulse", "error"); return; }
+      const last = text.replace(/[()]/g, "").split(/[.,]/).filter(Boolean).pop() || "";
+      if (!move(1, true)) return;
+      const next = cellText(at.bar, at.voice, at.pulse), first = next.replace(/^\(/, "").split(/[.,]/)[0].replace(/\)$/, "");
+      if (!next) write("-");
+      else if (first === last.replace(/[)]/g, "")) write(next.replace(first, "-"));
+      else if (first !== "-") toast(`The next pulse starts with ${first}, not ${last}: a tie joins two of the same note`, "error");
     }
 
     const grid = $("#grid");
@@ -508,7 +544,9 @@
 
     // Keys on the screen, for touch and for finding the signs.
     const signs = [["'", "High", "An octave up (')"], [",", "Low", "An octave down (,)"], ["-", "Hold", "Hold the note for a pulse (-)"],
-      [" ", "Next", "Next pulse; a pulse left empty is a rest (space)"], [".", "½", "Split the pulse in halves (.)"], [";", "¼", "Split off a quarter (;)"]];
+      [" ", "Next", "Next pulse; a pulse left empty is a rest (space)"], [".", "½", "Split the pulse in halves (.)"], [";", "¼", "Split off a quarter (;)"],
+      ["(", "Slur", "Slur: press on the first note, then on the last; slurred notes are sung on one syllable. Typed as ( and )"],
+      ["~", "Tie", "Tie this note to the next pulse: it is held on (the same as -)"]];
     $("#keys").innerHTML = [..."drmfslt"].map((n) => `<button type="button" class="key" data-type="${n}">${n}</button>`).join("")
       + signs.map(([c, label, tip]) => `<button type="button" class="key key-word" data-type="${c}" title="${tip}">${label}</button>`).join("");
     $("#keys").addEventListener("pointerdown", (e) => e.preventDefault());  // the cell keeps the caret
@@ -516,7 +554,8 @@
       const char = e.target.closest("[data-type]")?.dataset.type;
       if (!char) return;
       if (!document.activeElement?.dataset?.voice) focusCell(at.bar, at.voice, at.pulse);
-      if (!typed(char)) write(cellText(at.bar, at.voice, at.pulse) + char);
+      if (char === "(") slur();
+      else if (!typed(char)) write(cellText(at.bar, at.voice, at.pulse) + char);
     });
     $("#hints").addEventListener("pointerdown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
     $("#hints").addEventListener("click", (e) => {
@@ -806,7 +845,7 @@
       const singing = voices().filter((v) => !own(v)), high = singing.filter((v) => v === "S" || v === "A");
       const start = placeOf(measure.start_offset), found = new Map();
       for (const e of measure.events) {
-        if (!singing.includes(e.part_id) || e.kind !== "note" || e.tie === "stop" || e.tie === "continue") continue;
+        if (!singing.includes(e.part_id) || e.kind !== "note" || ["stop", "continue"].includes(e.tie) || ["stop", "continue"].includes(e.slur)) continue;
         const at = placeOf(e.onset) - start, key = at.toFixed(6), seen = found.get(key);
         const isAbove = high.includes(e.part_id), isTop = e.part_id === voices()[0];
         if (!seen) found.set(key, { at, event: e, above: isAbove, top: isTop });

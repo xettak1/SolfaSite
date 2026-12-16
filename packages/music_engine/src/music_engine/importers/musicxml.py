@@ -337,6 +337,50 @@ def _tie_state(note_el: Element) -> str:
     return "none"
 
 
+def _slur_state(note_el: Element) -> str:
+    """Where a note stands in a slur, as marked on it: MusicXML marks only the ends."""
+    kinds = {slur.get("type") for slur in note_el.findall("notations/slur")}
+    if {"start", "stop"} <= kinds:
+        return "continue"
+    if "start" in kinds:
+        return "start"
+    if "stop" in kinds:
+        return "stop"
+    return "none"
+
+
+def _carry_slurs(events_by_measure: dict[int, list[MusicEvent]]) -> None:
+    """The notes between a slur's ends are under it too (per voice); an end with no
+    other end is dropped."""
+    by_voice: dict[str | None, list[MusicEvent]] = {}
+    for index in sorted(events_by_measure):
+        for event in events_by_measure[index]:
+            if event.kind == "note":
+                by_voice.setdefault(event.voice_id, []).append(event)
+    for events in by_voice.values():
+        opened: list[MusicEvent] = []
+        for event in sorted(events, key=lambda e: e.onset_f):
+            if event.slur == "start" or (event.slur == "continue" and not opened):
+                if opened:
+                    opened.append(event)
+                    event.slur = "continue"
+                    continue
+                event.slur = "start"
+                opened = [event]
+            elif opened:
+                opened.append(event)
+                if event.slur != "stop":
+                    event.slur = "continue"
+                else:
+                    opened = []
+            else:
+                event.slur = "none"
+        if len(opened) == 1:
+            opened[0].slur = "none"
+        elif opened:
+            opened[-1].slur = "stop"
+
+
 def _numbered_lyrics(note_el: Element) -> list[tuple[int, Element]]:
     """A note's <lyric> elements with their verse numbers (``number``, else their order)."""
     numbered: list[tuple[int, Element]] = []
@@ -578,6 +622,7 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
                         kind=kind,  # type: ignore[arg-type]
                         pitch=pitch,
                         tie=tie_literal,
+                        slur=_slur_state(child) if kind == "note" else "none",  # type: ignore[arg-type]
                         lyric=lyric_text,
                         lyric_syllabic=None if lyric_syllabic is None else lyric_syllabic,  # type: ignore[arg-type]
                         lyric_extend=lyric_extends,
@@ -619,6 +664,7 @@ def _walk_part(part_el: Element, label: str, import_fp: str) -> _PartWalk:
         walk.markings_by_measure[m_index - 1] = markings_here
         measure_start += length
 
+    _carry_slurs(walk.events_by_measure)
     # Clef state might be set after the first measure if attributes appear later;
     # merge whatever was collected so roles can use it.
     walk.clef_by_staff = dict(state.clef_by_staff)

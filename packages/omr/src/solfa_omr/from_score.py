@@ -10,7 +10,7 @@ named for the musician to check.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Literal, cast
 
@@ -18,9 +18,9 @@ from music_engine.models.score import KeyContext, MusicEvent, NormalizedScore
 from music_engine.render.text import doh_by_measure
 from music_engine.solfa.convert import convert_score
 from music_engine.solfa.profiles import ProfileRegistry
-from solfa_omr.compose import DEFAULT_PROFILE_ID, MAX_BARS, Problem, Song, SongBar, Voice, build_song
+from solfa_omr.compose import DEFAULT_PROFILE_ID, MAX_BARS, Problem, Song, SongBar, Voice, _struck_anew, build_song
 from solfa_omr.sheet.bars import Bar, build_bars, ordered_parts
-from solfa_omr.sheet.solfa import voice_cells
+from solfa_omr.sheet.solfa import Cell, voice_cells
 
 _VOICES: tuple[Voice, ...] = ("S", "A", "T", "B")
 _PULSE_SEPARATORS = ("", ":", "/", "|")
@@ -81,7 +81,7 @@ def song_from_score(
         pulses = pickup if bar.index == 0 and pickup else beats
         cells: dict[Voice, list[str]] = {}
         for part_id, voice in voice_of.items():
-            cells[voice] = _pulse_texts(voice_cells(bar, part_id, results), pulses)
+            cells[voice] = _pulse_texts(_with_slurs(voice_cells(bar, part_id, results), bar, part_id), pulses)
             if _chord(bar.voices.get(part_id, [])):
                 problems.append(Problem(bar=bar.index, voice=voice,
                                         message="Two notes at once in one voice; only the top one is in the grid."))
@@ -114,6 +114,21 @@ def _pulse_texts(cells: Iterable[object], pulses: int) -> list[str]:
     if len(texts) > pulses:
         texts = texts[-pulses:]  # a pickup's pulses are the last of a full bar
     return texts + [""] * (pulses - len(texts))
+
+
+def _with_slurs(cells: list[Cell], bar: Bar, part_id: str) -> list[Cell]:
+    """A slur is typed as "(" before its first note and ")" after its last."""
+    events = [event for event in bar.voices.get(part_id, []) if event.kind == "note"]
+    opens = {bar.at(event) for event in events if event.slur == "start"}
+    closes = {bar.at(event) for event in events if event.slur == "stop"}
+    if not opens and not closes:
+        return cells
+    return [
+        replace(cell, text=("(" if cell.place in opens else "") + cell.text,
+                marks=cell.marks + (")" if cell.place in closes else ""))
+        if cell.text and cell.text != "-" or cell.place in closes else cell
+        for cell in cells
+    ]
 
 
 def _tidy(text: str) -> str:
@@ -229,7 +244,7 @@ def _settle_words(
         return {at - bar_start: text.rstrip("-").replace("_", " ") for at, text in words.items()}
 
     if main and placed(None).keys() - {at for v in own for at in plain(own[v])} != plain(main).keys():
-        moments = sorted({e.onset_f - start for e in events if e.kind == "note" and e.tie not in ("stop", "continue")
+        moments = sorted({e.onset_f - start for e in events if e.kind == "note" and _struck_anew(e)
                           and e.part_id not in own})
         wanted = plain(main)
         last = max(wanted)
@@ -238,7 +253,7 @@ def _settle_words(
         wanted = plain(mine)
         if wanted and placed(voice).keys() != wanted.keys():
             moments = sorted({e.onset_f - start for e in events
-                              if e.part_id == voice and e.kind == "note" and e.tie not in ("stop", "continue")})
+                              if e.part_id == voice and e.kind == "note" and _struck_anew(e)})
             last = max(wanted)
             song_bar.part_words[voice][verse - 1] = _line(
                 mine[at + bar_start] if at in wanted else "_" for at in moments if at <= last)
