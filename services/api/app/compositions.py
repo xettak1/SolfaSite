@@ -135,6 +135,46 @@ def type_in_an_upload(
     return {"id": project.id, "version": composition.version}
 
 
+@router.post("/from-project/{project_id}", status_code=201)
+def write_out_a_reading(
+    project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """A score that was read becomes a song in the composer, beside its sheet. The versions
+    read stay with the project; what the grid could not hold exactly is named in ``notes``."""
+    from solfa_omr.from_score import song_from_score
+
+    from music_engine.models.score import KeyContext, NormalizedScore
+
+    project = db.scalar(select(Project).where(Project.id == project_id, Project.owner_id == user.id))
+    if project is None:
+        raise HTTPException(404, "Score not found")
+    composition = db.get(Composition, project.id)
+    if composition is not None:
+        return {"id": project.id, "version": composition.version, "notes": []}
+    revision = db.scalar(
+        select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
+    )
+    if revision is None:
+        raise HTTPException(409, "This score has not been read yet")
+    score = NormalizedScore.model_validate_json(revision.score_json)
+    mode = revision.mode if revision.mode in ("major", "minor") else "major"
+    try:
+        made = song_from_score(score, KeyContext(tonic=revision.tonic, mode=mode, source="user"), revision.profile_id)
+    except ValueError as exc:
+        raise HTTPException(422, f"This score cannot be opened in the composer: {exc}") from exc
+    project.kind = "composition"
+    composition = Composition(
+        project_id=project.id, version=1, song_json=made.song.model_dump_json(),
+        composer=(made.composer or None), subtitle=(made.subtitle or None),
+    )
+    db.add(composition)
+    db.commit()
+    return {"id": project.id, "version": 1, "notes": [problem.model_dump() for problem in made.problems]}
+
+
+_PICTURES = (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")
+
+
 @router.get("/{project_id}")
 def open_composition(
     project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
@@ -149,6 +189,7 @@ def open_composition(
         "pictures": [
             {"upload_id": upload.id, "pages": upload.page_count or 1}
             for upload in db.scalars(select(Upload).where(Upload.project_id == project.id).order_by(Upload.created_at))
+            if upload.filename.lower().endswith(_PICTURES)
         ],
         **_view(build_song(song, project.name), composition, user),
     }

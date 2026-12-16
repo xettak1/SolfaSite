@@ -35,7 +35,7 @@ class ProcessRequest(BaseModel):
     # What a PDF or picture shows. The user says it, and it alone decides which
     # reader is used; nothing is guessed. May be left out when the file was read
     # before (the earlier answer stands) and for MusicXML.
-    source_notation: Literal["staff", "solfa"] | None = None
+    source_notation: Literal["staff", "solfa", "both"] | None = None
     # Read the file again with the current reader even when it was read before;
     # the result is saved as a new version.
     rerun: bool = False
