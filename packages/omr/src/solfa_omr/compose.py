@@ -151,12 +151,15 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
 
     for voice in voices:
         held: MusicEvent | None = None  # the note a "-" would carry on
+        slurred: MusicEvent | None = None  # the last note under an open slur
+        slur_from: tuple[int, int] = (0, 0)
         for index, bar in enumerate(song.bars):
             cells = bar.cells.get(voice, [])
             count = 0
             for number in range(song.pulses(index)):
-                text = cells[number].strip() if number < len(cells) else ""
+                text, opens, closes = _slur_marks(cells[number].strip() if number < len(cells) else "")
                 start = starts[index] + pulse * number
+                symbol_number = -1
                 try:
                     slots = _pulse_slots(text)
                     pitches = [_pitch(
@@ -167,6 +170,8 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
                     slots, pitches = [("", Fraction(1))], [None]
                 for (symbol, share), pitch in zip(slots, pitches, strict=True):
                     length = pulse * share
+                    if symbol:
+                        symbol_number += 1
                     if symbol == "-" and held is None:
                         problems.append(Problem(
                             bar=index, voice=voice, pulse=number, message="There is no note before this - to hold."
@@ -174,6 +179,8 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
                     if symbol == "-" and held is not None and held.measure_id == f"m{index + 1}":
                         held.duration = format_fraction(held.duration_f + length)
                         start += length
+                        if symbol_number in closes:
+                            slurred = _close_slur(slurred, held, index, voice, number, problems)
                         continue
                     carried = held if symbol == "-" else None
                     count += 1
@@ -189,6 +196,22 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
                     by_bar[index].append(event)
                     held = event if event.kind == "note" else None
                     start += length
+                    if event.kind == "note" and symbol_number in opens:
+                        if slurred is not None:
+                            problems.append(Problem(bar=index, voice=voice, pulse=number,
+                                                    message="A slur starts here before the one before it ends."))
+                        event.slur, slurred, slur_from = "start", event, (index, number)
+                    elif event.kind == "note" and slurred is not None:
+                        event.slur, slurred = "continue", event
+                    if symbol_number in closes:
+                        slurred = _close_slur(slurred, held, index, voice, number, problems)
+        if slurred is not None:
+            if slurred.slur == "start":
+                slurred.slur = "none"
+            else:
+                slurred.slur = "stop"
+            problems.append(Problem(bar=slur_from[0], voice=voice, pulse=slur_from[1],
+                                    message="This slur is not closed; put ) after its last note."))
 
     _put_main_words(song, voices, by_bar, problems, starts, pulse)
     # In a bar where a voice has words of its own it sings them; elsewhere it sings the main words.
@@ -219,6 +242,36 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
         ],
     )
     return BuiltSong(score, KeyContext(tonic=song.doh, mode="major", source="user"), problems)
+
+
+def _slur_marks(text: str) -> tuple[str, set[int], set[int]]:
+    """A cell as typed -> its text without slur marks, and which of its notes (counting
+    each note and "-" from 0) a slur starts on ("(d") or ends on ("d)")."""
+    clean, opens, closes = "", set(), set()
+    count = -1
+    for char in text:
+        if char == "(":
+            opens.add(count + 1)
+            continue
+        if char == ")":
+            closes.add(count)
+            continue
+        if char == "-" or (char.isalpha() and not (clean and clean[-1].isalpha())):
+            count += 1
+        clean += char
+    return clean, opens, closes
+
+
+def _close_slur(
+    slurred: MusicEvent | None, last: MusicEvent | None, bar: int, voice: Voice, pulse: int, problems: list[Problem],
+) -> None:
+    """End the open slur on its last note; a ")" with no slur open is reported."""
+    if slurred is None or last is None or last is not slurred:
+        problems.append(Problem(bar=bar, voice=voice, pulse=pulse,
+                                message="This ) closes no slur; put ( before its first note."))
+        return None
+    slurred.slur = "none" if slurred.slur == "start" else "stop"  # a slur over one note is no slur
+    return None
 
 
 @lru_cache(maxsize=4096)
@@ -282,7 +335,7 @@ def _put_words(
             syllables = _syllables(lines[verse - 1]) if len(lines) >= verse else []
             notes = [
                 event for event in by_bar[index]
-                if event.part_id == voice and event.kind == "note" and event.tie not in ("stop", "continue")
+                if event.part_id == voice and event.kind == "note" and _struck_anew(event)
             ]
             # A note held into the next bar was struck here: its tie is "start".
             if len(syllables) > len(notes):
@@ -305,11 +358,16 @@ def _put_words(
                     note.more_lyrics = [*note.more_lyrics, LyricVerse(verse=verse, text=text, syllabic=part)]
 
 
+def _struck_anew(event: MusicEvent) -> bool:
+    """A note that can take a syllable: not held on by a tie, and not sung on inside a slur."""
+    return event.tie not in ("stop", "continue") and event.slur not in ("stop", "continue")
+
+
 def _struck(events: list[MusicEvent], voices: list[Voice]) -> list[MusicEvent]:
     """The notes struck (not held on from before) in these voices."""
     return [
         event for event in events
-        if event.part_id in voices and event.kind == "note" and event.tie not in ("stop", "continue")
+        if event.part_id in voices and event.kind == "note" and _struck_anew(event)
     ]
 
 

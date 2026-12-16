@@ -14,7 +14,7 @@ JetBrains Mono fonts, and Material Symbols icons.
 | `converter.html` | Upload a score and say whether it is staff notation or tonic sol-fa (required; nothing is guessed) |
 | `processing.html` | Conversion progress; says in plain words why a sheet couldn't be read and what to do next |
 | `review.html` | The sol-fa sheet: click a note, an empty beat, a word or the heading to change it; playback, checks, export, sharing |
-| `composer.html` | Write a song in tonic sol-fa (live staff, verses, repeats, chord hints, moving bars, dragging words), or type in a sheet that couldn't be read beside its picture |
+| `composer.html` | Write a song in tonic sol-fa (live staff, verses, repeats, chord hints, moving bars, dragging words, slurs typed `(d r m)` and ties), or open an uploaded score beside its sheet, or type in a sheet that couldn't be read beside its picture |
 | `shared.html` | The shared library: search, preview, download |
 | `settings.html` | Default sol-fa style, default tempo, account |
 

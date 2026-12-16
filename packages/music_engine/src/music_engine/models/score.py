@@ -109,6 +109,7 @@ class MusicEvent(BaseModel):
     kind: Literal["note", "rest", "other"]
     pitch: WrittenPitch | None = None
     tie: Literal["none", "start", "stop", "continue"] = "none"
+    slur: Literal["none", "start", "stop", "continue"] = "none"  # notes sung legato, on one syllable
     lyric: str | None = None
     lyric_syllabic: Literal["single", "begin", "middle", "end"] | None = None
     lyric_extend: bool = False  # <extend/>: melisma continues over this note

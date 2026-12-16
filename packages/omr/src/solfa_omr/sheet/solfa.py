@@ -251,6 +251,7 @@ def draw_box(
         for index, spots in enumerate(places):
             for cell in cells[number][index]:
                 _draw_cell(canvas, spots.at(cell.place), y, cell, size)
+        _draw_slurs(canvas, bars, places, part.part_id, cells[number], y, size)
         y -= style.row
         if number + 1 == min(upper, len(parts)):
             y = _draw_word_rows(canvas, middle, places, y, style)
@@ -258,6 +259,39 @@ def draw_box(
     _draw_frame(canvas, top, bottom, bars, places)
     _draw_labels(canvas, top, bars, places, style, dohs)
     return bottom
+
+
+def _draw_slurs(
+    canvas: Canvas, bars: list[Bar], places: list[Places], part_id: str, cells: list[list[Cell]], y: float, size: float,
+) -> None:
+    """A slur is an arc over the notes it joins; one carried over a line is drawn to the line's edge."""
+    begin: float | None = None
+    for index, (bar, spots) in enumerate(zip(bars, places, strict=True)):
+        shown = {cell.place: cell for cell in cells[index]}
+        for event in bar.voices.get(part_id, []):
+            if event.kind != "note" or event.slur == "none":
+                continue
+            place = bar.at(event)
+            x = spots.at(place)
+            if event.slur == "start":
+                begin = x
+            elif begin is None:
+                begin = places[0].x + size * 0.3  # begun on the line before
+            if event.slur == "stop":
+                cell = shown.get(place)
+                _slur_arc(canvas, begin, x + (_cell_width(cell, size) if cell else size * 0.5), y, size)
+                begin = None
+    if begin is not None:
+        _slur_arc(canvas, begin, places[-1].right - size * 0.3, y, size)
+
+
+def _slur_arc(canvas: Canvas, x0: float, x1: float, y: float, size: float) -> None:
+    base, rise = y + size * 0.78, min(size * 0.2, size * 0.1 + (x1 - x0) / 60)
+    third = (x1 - x0) / 4
+    canvas.path((x0, base), [
+        ((x0 + third, base + rise), (x1 - third, base + rise), (x1, base)),
+        ((x1 - third, base + rise - size * 0.06), (x0 + third, base + rise - size * 0.06), (x0, base)),
+    ])
 
 
 def _draw_word_rows(

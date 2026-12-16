@@ -338,6 +338,7 @@ class StaffSystem:
                     self._draw_change(canvas, staff, bottom, index)
                 draw_notes(canvas, staff, bar, self.places[index], notes, bottom)
             self._draw_ties(canvas, per_bar, bottom, right)
+            self._draw_slurs(canvas, per_bar, bottom, right)
         self._draw_barlines(canvas, bottoms)
         indexes = [bar.index for bar in self.bars]
         if self.rows[0]:  # the notes of the top staff, where a dragged word may be put down
@@ -456,6 +457,54 @@ class StaffSystem:
             carried = when == note.event.onset_f and note.event.tie in ("stop", "continue")
             if carried and id(note) not in joined:
                 _arc(canvas, note.x - 2.4 * SPACE, note.x - 0.5, bottom + note.y, note.up)
+
+
+    def _draw_slurs(self, canvas: Canvas, per_bar: list[list[Note]], bottom: float, right: float) -> None:
+        """A slur from its first note to its last, over the stems of an upper voice and under
+        those of a lower one; one that runs on to the next line is drawn to the line's end."""
+        by_voice: dict[int, list[Note]] = {}
+        for notes in per_bar:
+            for note in notes:
+                if note.degree is not None and not note.tied_in:
+                    by_voice.setdefault(note.voice, []).append(note)
+        for heads in by_voice.values():
+            group: list[Note] = []
+            carried = False  # begun on the line before
+            for note in heads:
+                if note.event.slur == "start":
+                    group, carried = [note], False
+                elif note.event.slur in ("continue", "stop"):
+                    if not group:
+                        carried = True
+                    group.append(note)
+                if group and note.event.slur == "stop":
+                    _slur(canvas, group, bottom, group[0].x - 1.5 * SPACE if carried else None, None)
+                    group = []
+            if group:
+                _slur(canvas, group, bottom, group[0].x - 1.5 * SPACE if carried else None, right - 1)
+
+
+def _slur(canvas: Canvas, group: list[Note], bottom: float, start: float | None, end: float | None) -> None:
+    above = group[0].up
+    sign = 1 if above else -1
+
+    def reach(note: Note) -> float:
+        stem = note.value.denominator >= 2 and note.up == above
+        tip = note.stem_end if stem else note.y
+        return sign * max(sign * note.y + 0.8 * SPACE, sign * tip + 0.5 * SPACE)
+
+    x0 = start if start is not None else group[0].x + glyphs.HEAD_WIDTH * SPACE / 2
+    x1 = end if end is not None else group[-1].x + glyphs.HEAD_WIDTH * SPACE / 2
+    if x1 - x0 < 4:
+        x0, x1 = x0 - 2, x1 + 2
+    y0, y1 = bottom + reach(group[0]), bottom + reach(group[-1])
+    peak = sign * max(sign * (bottom + reach(note)) for note in group) + sign * min(1.5, 0.6 + (x1 - x0) / 80) * SPACE
+    third = (x1 - x0) / 4
+    thick = 0.55
+    canvas.path((x0, y0), [
+        ((x0 + third, peak), (x1 - third, peak), (x1, y1)),
+        ((x1 - third, peak - sign * thick), (x0 + third, peak - sign * thick), (x0, y0)),
+    ])
 
 
 def _arc(canvas: Canvas, x0: float, x1: float, y: float, up: bool) -> None:

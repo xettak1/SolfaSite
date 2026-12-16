@@ -25,3 +25,52 @@ def test_a_read_score_comes_back_as_the_typed_grid() -> None:
     assert [bar.words for bar in made.song.bars] == [["E-nua"], ["nom ei E-nua"], []]
     assert [bar.doh for bar in made.song.bars] == [None, None, "Bb"]
     assert made.song.bars[2].repeat_end
+
+
+def _slurred_song() -> Song:
+    return Song(doh="C", beats=4, voices=["S", "A"], bars=[
+        SongBar(cells={"S": ["(d", "r", "m)", "f"], "A": ["d", "d", "d", "d"]}, words=["A-men"]),
+        SongBar(cells={"S": ["(s.f", "m", "-", "r)"], "A": ["t,", "d", "-", "t,"]}, words=["Lord"]),
+    ])
+
+
+def test_a_slur_is_sung_on_one_syllable() -> None:
+    built = build_song(_slurred_song(), "Slurs")
+    assert not built.problems
+    soprano = [e for m in built.score.measures for e in m.events if e.part_id == "S" and e.kind == "note"]
+    assert [e.slur for e in soprano] == ["start", "continue", "stop", "none", "start", "continue", "continue", "stop"]
+    assert [e.lyric for e in soprano] == ["A", None, None, "men", "Lord", None, None, None]
+    alto = [e.lyric for m in built.score.measures for e in m.events if e.part_id == "A" and e.kind == "note"]
+    assert alto[:4] == [None, None, None, None]  # the alto sings along; the slur keeps "men" off its beats
+
+
+def test_slurs_go_through_musicxml_the_sheets_and_back_to_the_grid() -> None:
+    from solfa_omr.sheet.document import render_sheet_pdf
+
+    from music_engine.exporters.musicxml import score_to_musicxml
+    from music_engine.importers.musicxml import musicxml_to_score
+    from music_engine.solfa.convert import convert_score
+    from music_engine.solfa.profiles import ProfileRegistry
+
+    built = build_song(_slurred_song(), "Slurs")
+    xml = score_to_musicxml(built.score)
+    assert xml.count(b'<slur type="start"') == 2 and xml.count(b'<slur type="stop"') == 2
+    back, _ = musicxml_to_score(xml)
+    top = back.parts[0].part_id
+    assert [e.slur for m in back.measures for e in m.events if e.kind == "note" and e.part_id == top] == [
+        "start", "continue", "stop", "none", "start", "continue", "continue", "stop"]
+    conversion = convert_score(built.score, built.context)
+    for layout in ("solfa", "staff", "both"):
+        pdf = render_sheet_pdf(built.score, conversion, ProfileRegistry().get("curwen_la_minor_v1"), layout)
+        assert pdf.startswith(b"%PDF")
+    made = song_from_score(built.score, built.context)
+    assert [bar.cells["S"] for bar in made.song.bars] == [["(d", "r", "m)", "f"], ["(s.f", "m", "-", "r)"]]
+
+
+def test_a_slur_left_open_or_closed_twice_is_reported() -> None:
+    song = Song(doh="C", beats=2, voices=["S"],
+                bars=[SongBar(cells={"S": ["(d", "r"]}), SongBar(cells={"S": ["m)", "f)"]})])
+    messages = [p.message for p in build_song(song, "x").problems]
+    assert any("closes no slur" in m for m in messages)
+    open_song = Song(doh="C", beats=2, voices=["S"], bars=[SongBar(cells={"S": ["(d", "r"]})])
+    assert any("not closed" in p.message for p in build_song(open_song, "x").problems)

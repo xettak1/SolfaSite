@@ -86,18 +86,34 @@ def list_shared(
 def preview_shared(
     score_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
-    """The details and the first bars; the whole score comes only with a download."""
-    from solfa_omr.sheet import render_staff_svg
+    """The details and the music. Whoever may download the score sees all of it, in staff and in
+    sol-fa, with its notes to play; anyone else sees the first bars."""
+    from solfa_omr.sheet import render_sheet_svg, render_staff_svg
 
     from music_engine.models.score import NormalizedScore
+    from music_engine.models.solfa import ConversionResult
+    from music_engine.solfa.profiles import ProfileRegistry
 
     shared = _shared(db, score_id)
     score = NormalizedScore.model_validate_json(shared.score_json)
-    score.measures = score.measures[:PREVIEW_BARS]
     project = db.get(Project, shared.project_id) if shared.project_id and shared.owner_id == user.id else None
+    found: dict[str, Any] = {
+        **_card(shared, user), "written_here": project is not None and project.kind == "composition",
+    }
+    if not may_download(user, shared):
+        score.measures = score.measures[:PREVIEW_BARS]
+        return {**found, "preview_bars": len(score.measures), "preview_svg": render_staff_svg(score)}
+    solfa_svg = None
+    try:
+        solfa_svg = render_sheet_svg(
+            score, ConversionResult.model_validate_json(shared.conversion_json),
+            ProfileRegistry().get(shared.profile_id), "solfa",
+        )
+    except Exception:  # noqa: BLE001 - the staff still shows; the sol-fa download reports its own trouble
+        solfa_svg = None
     return {
-        **_card(shared, user), "preview_bars": len(score.measures), "preview_svg": render_staff_svg(score),
-        "written_here": project is not None and project.kind == "composition",
+        **found, "preview_bars": len(score.measures), "preview_svg": render_staff_svg(score),
+        "solfa_svg": solfa_svg, "score": score.model_dump(mode="json"),
     }
 
 
