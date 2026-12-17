@@ -31,7 +31,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.attempts import check_register, check_signin, client_ip, signin_succeeded
-from app.auth import current_session, current_user, hash_password, issue_token, verify_password
+from app.auth import current_session, current_user, hash_password, signed_in, verify_password
 from app.compositions import router as compositions_router
 from app.config import settings
 from app.db import Base, engine, get_db
@@ -39,6 +39,8 @@ from app.jobs import end_if_stopped
 from app.library import ShareRequest, share
 from app.library import router as library_router
 from app.limits import upload_rate_limit
+from app.mfa import issue_login_code
+from app.mfa import router as mfa_router
 from app.models import Composition, FindingAck, Job, Project, Revision, SharedScore, Upload, User, UserSession, now_utc
 from app.passwords import router as passwords_router
 from app.plain import edit_message, finding_message, job_message, upload_message
@@ -182,6 +184,7 @@ async def internal_error(request: Request, exc: Exception) -> JSONResponse:
 app.include_router(compositions_router)
 app.include_router(library_router)
 app.include_router(passwords_router)
+app.include_router(mfa_router)
 
 
 def owned_project(db: Session, project_id: str, user: User) -> Project:
@@ -265,15 +268,6 @@ def ready(db: Session = Depends(get_db)) -> JSONResponse:
 NO_PASSWORD = hash_password(uuid.uuid4().hex)
 
 
-def signed_in(db: Session, user: User) -> dict[str, Any]:
-    return {
-        "access_token": issue_token(db, user),
-        "token_type": "bearer",
-        "expires_in": settings.token_ttl_seconds,
-        "idle_timeout_seconds": settings.session_idle_minutes * 60,
-    }
-
-
 @app.post("/api/v1/auth/register", status_code=201)
 def register(body: Credentials, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     email = body.email.lower()
@@ -296,6 +290,9 @@ def login(body: Credentials, request: Request, db: Session = Depends(get_db)) ->
     right = verify_password(body.password, user.password_hash if user else NO_PASSWORD)
     if user is None or not right:
         raise HTTPException(401, "That email and password don't match")
+    if user.email_mfa_enabled:
+        challenge = issue_login_code(db, user)
+        return {"mfa_required": True, "challenge_id": challenge.id}
     signin_succeeded(db, email, ip)
     return signed_in(db, user)
 

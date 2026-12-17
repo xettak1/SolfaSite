@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the encrypted SolfaSite backup every 48 hours
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=48h
+Unit=solfasite-backup.service
+
+[Install]
+WantedBy=timers.target

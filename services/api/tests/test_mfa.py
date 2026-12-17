@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import mfa
+from app.config import settings
+from app.main import app
+
+PASSWORD = "correct-horse-battery"
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def sent(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
+    messages: list[tuple[str, str, str]] = []
+
+    def send(to: str, subject: str, text: str) -> bool:
+        messages.append((to, subject, text))
+        return True
+
+    monkeypatch.setattr(mfa, "mail_ready", lambda: True)
+    monkeypatch.setattr(mfa, "send_mail", send)
+    return messages
+
+
+def register(client: TestClient, email: str) -> dict[str, str]:
+    response = client.post("/api/v1/auth/register", json={"email": email, "password": PASSWORD})
+    assert response.status_code == 201
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def code_from(message: tuple[str, str, str]) -> str:
+    match = re.search(r"code is (\d{8})", message[2])
+    assert match
+    return match.group(1)
+
+
+def test_email_mfa_requires_verified_email_then_gates_each_new_signin(
+    client: TestClient, sent: list[tuple[str, str, str]]
+) -> None:
+    headers = register(client, "mfa@example.com")
+    status = client.get("/api/v1/auth/mfa", headers=headers).json()
+    assert status["enabled"] is False and status["email_verified"] is False
+
+    started = client.post("/api/v1/auth/mfa/enable", headers=headers)
+    assert started.status_code == 202
+    challenge = started.json()["challenge_id"]
+    enabled = client.post(
+        "/api/v1/auth/mfa/enable/confirm",
+        headers=headers,
+        json={"challenge_id": challenge, "code": code_from(sent[-1])},
+    )
+    assert enabled.status_code == 200
+    assert enabled.json()["enabled"] is True and enabled.json()["email_verified"] is True
+
+    password_step = client.post("/api/v1/auth/token", json={"email": "mfa@example.com", "password": PASSWORD})
+    assert password_step.status_code == 200
+    pending = password_step.json()
+    assert pending["mfa_required"] and "access_token" not in pending
+    otp = code_from(sent[-1])
+    wrong = "00000000" if otp != "00000000" else "00000001"
+    assert (
+        client.post("/api/v1/auth/token/mfa", json={"challenge_id": pending["challenge_id"], "code": wrong}).status_code
+        == 401
+    )
+
+    completed = client.post("/api/v1/auth/token/mfa", json={"challenge_id": pending["challenge_id"], "code": otp})
+    assert completed.status_code == 200 and completed.json()["access_token"]
+    assert (
+        client.post("/api/v1/auth/token/mfa", json={"challenge_id": pending["challenge_id"], "code": otp}).status_code
+        == 410
+    )
+
+
+def test_disabling_email_mfa_requires_the_password(client: TestClient, sent: list[tuple[str, str, str]]) -> None:
+    headers = register(client, "disable@example.com")
+    pending = client.post("/api/v1/auth/mfa/enable", headers=headers).json()
+    client.post(
+        "/api/v1/auth/mfa/enable/confirm",
+        headers=headers,
+        json={"challenge_id": pending["challenge_id"], "code": code_from(sent[-1])},
+    )
+
+    wrong = client.post("/api/v1/auth/mfa/disable", headers=headers, json={"password": "wrong-password-here"})
+    assert wrong.status_code == 401
+    disabled = client.post("/api/v1/auth/mfa/disable", headers=headers, json={"password": PASSWORD})
+    assert disabled.status_code == 200
+    assert disabled.json()["enabled"] is False and disabled.json()["email_verified"] is True
+    assert client.post("/api/v1/auth/token", json={"email": "disable@example.com", "password": PASSWORD}).json()[
+        "access_token"
+    ]
+
+
+def test_mfa_cannot_be_enabled_without_email_delivery(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    headers = register(client, "no-mail@example.com")
+    monkeypatch.setattr(mfa, "mail_ready", lambda: False)
+
+    result = client.post("/api/v1/auth/mfa/enable", headers=headers)
+
+    assert result.status_code == 503
+    assert client.get("/api/v1/auth/mfa", headers=headers).json()["enabled"] is False
+
+
+def test_mfa_enrollment_code_guesses_are_rate_limited(
+    client: TestClient, sent: list[tuple[str, str, str]]
+) -> None:
+    headers = register(client, "limited-mfa@example.com")
+    pending = client.post("/api/v1/auth/mfa/enable", headers=headers).json()
+    correct_code = code_from(sent[-1])
+    wrong_code = "00000000" if correct_code != "00000000" else "00000001"
+
+    for _ in range(settings.signin_tries):
+        response = client.post(
+            "/api/v1/auth/mfa/enable/confirm",
+            headers=headers,
+            json={"challenge_id": pending["challenge_id"], "code": wrong_code},
+        )
+        assert response.status_code == 401
+
+    blocked = client.post(
+        "/api/v1/auth/mfa/enable/confirm",
+        headers=headers,
+        json={"challenge_id": pending["challenge_id"], "code": correct_code},
+    )
+    assert blocked.status_code == 429

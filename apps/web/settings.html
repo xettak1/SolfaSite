@@ -44,6 +44,25 @@
       </div>
     </section>
 
+    <section class="card">
+      <div class="card-header"><h2 class="font-semibold text-[15px]">Email sign-in verification</h2><p class="text-[13px] text-muted mt-0.5">Add a one-time email code after your password when signing in.</p></div>
+      <div class="card-body flex flex-col gap-3">
+        <p class="text-[13px] text-muted" id="mfa-status">Checking your account…</p>
+        <p class="hint !mt-0">Use a mailbox you can reliably access. If you lose access to it while verification is on, you will not be able to sign in. Email codes protect against password-only access but depend on the security of your email account.</p>
+        <button class="btn btn-secondary self-start" id="mfa-enable" type="button" disabled>Turn on email verification</button>
+        <div id="mfa-pending" class="hidden flex flex-col gap-2">
+          <label class="label" for="mfa-enable-code">Enter the code we emailed you</label>
+          <input class="input max-w-[240px]" id="mfa-enable-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8"/>
+          <button class="btn btn-primary self-start" id="mfa-confirm" type="button">Verify email and turn on</button>
+        </div>
+        <div id="mfa-disable" class="hidden flex flex-col gap-2">
+          <label class="label" for="mfa-disable-password">Confirm your password to turn it off</label>
+          <input class="input max-w-[320px]" id="mfa-disable-password" type="password" autocomplete="current-password" minlength="12" maxlength="256"/>
+          <button class="btn btn-secondary self-start" id="mfa-turn-off" type="button">Turn off email verification</button>
+        </div>
+      </div>
+    </section>
+
     <div class="flex items-center justify-between gap-3">
       <button class="btn btn-ghost" id="reset-settings" type="button">Reset to defaults</button>
       <button class="btn btn-primary" id="save-settings" type="submit">Save settings</button>
@@ -64,6 +83,57 @@
       <span class="block text-[13px] text-muted mt-0.5">${esc(p.detail)}</span></span></label>`).join("");
 
   const clampBpm = (v) => Math.min(240, Math.max(30, Math.round((Number(v) || 90) / 5) * 5));
+  let mfaChallenge = null;
+  function showMfa(status) {
+    const enabled = status.enabled;
+    $("#mfa-status").textContent = enabled
+      ? "Email sign-in verification is on. A code is required at every new sign-in."
+      : status.email_verified
+        ? "Email verified. You can turn on a code requirement for every new sign-in."
+        : "Your email must be verified before email sign-in verification can be turned on.";
+    $("#mfa-enable").classList.toggle("hidden", enabled);
+    $("#mfa-enable").disabled = false;
+    $("#mfa-pending").classList.add("hidden");
+    $("#mfa-disable").classList.toggle("hidden", !enabled);
+  }
+  request("/auth/mfa").then(showMfa).catch((err) => {
+    $("#mfa-status").textContent = err.message;
+    $("#mfa-enable").disabled = true;
+  });
+  $("#mfa-enable").addEventListener("click", async () => {
+    const button = $("#mfa-enable");
+    button.disabled = true;
+    try {
+      const result = await postJson("/auth/mfa/enable", {});
+      mfaChallenge = result.challenge_id;
+      $("#mfa-pending").classList.remove("hidden");
+      $("#mfa-status").textContent = result.message;
+      $("#mfa-enable-code").focus();
+    } catch (err) {
+      toast(err.message, "error");
+      button.disabled = false;
+    }
+  });
+  $("#mfa-confirm").addEventListener("click", async () => {
+    const code = $("#mfa-enable-code").value;
+    if (!mfaChallenge || !/^\d{8}$/.test(code)) { toast("Enter the 8-digit code from your email", "error"); return; }
+    try {
+      const status = await postJson("/auth/mfa/enable/confirm", { challenge_id: mfaChallenge, code });
+      mfaChallenge = null;
+      showMfa(status);
+      toast("Email sign-in verification is on", "success");
+    } catch (err) { toast(err.message, "error"); }
+  });
+  $("#mfa-turn-off").addEventListener("click", async () => {
+    const input = $("#mfa-disable-password");
+    try {
+      const status = await postJson("/auth/mfa/disable", { password: input.value });
+      input.value = "";
+      showMfa(status);
+      toast("Email sign-in verification is off", "success");
+    } catch (err) { toast(err.message, "error"); }
+  });
+
   function fill(prefs) {
     ($(`input[name="profile"][value="${CSS.escape(prefs.profile)}"]`) || $('input[name="profile"]')).checked = true;
     $("#bpm").value = $("#bpm-range").value = clampBpm(prefs.bpm);

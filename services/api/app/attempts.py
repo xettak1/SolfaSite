@@ -24,6 +24,8 @@ WINDOWS = {
     "signin": timedelta(minutes=15),
     "register": timedelta(hours=1),
     "forgot": timedelta(hours=1),
+    "mfa": timedelta(minutes=15),
+    "mfa_code": timedelta(minutes=15),
 }
 
 
@@ -116,6 +118,48 @@ def check_forgot(db: Session, email: str, ip: str) -> bool:
         _drop(db, attempt)
         return False
     return True
+
+
+def check_mfa_email(db: Session, email: str, ip: str) -> None:
+    """Limit MFA enrollment emails per account and caller address."""
+    attempt = _add(db, "mfa", email, ip)
+    same_email = AuthAttempt.email_hash == attempt.email_hash
+    same_ip = AuthAttempt.ip_hash == attempt.ip_hash
+    wait = max(
+        _wait(db, "mfa", 3, same_email),
+        _wait(db, "mfa", 10, same_ip),
+    )
+    if wait:
+        _drop(db, attempt)
+        raise _refuse(wait)
+
+
+def check_mfa_code(db: Session, email: str, ip: str) -> None:
+    """Limit MFA enrollment code guesses per account and caller address."""
+    attempt = _add(db, "mfa_code", email, ip)
+    same_email = AuthAttempt.email_hash == attempt.email_hash
+    same_ip = AuthAttempt.ip_hash == attempt.ip_hash
+    wait = max(
+        _wait(db, "mfa_code", settings.signin_tries, same_email, same_ip),
+        _wait(db, "mfa_code", settings.signin_tries_per_account, same_email),
+        _wait(db, "mfa_code", settings.signin_tries_per_address, same_ip),
+    )
+    if wait:
+        _drop(db, attempt)
+        raise _refuse(wait)
+
+
+def mfa_code_succeeded(db: Session, email: str, ip: str) -> None:
+    db.execute(
+        delete(AuthAttempt)
+        .where(
+            AuthAttempt.kind == "mfa_code",
+            AuthAttempt.email_hash == _hash(email.lower()),
+            AuthAttempt.ip_hash == _hash(ip),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
 
 
 def forget_old_attempts(db: Session) -> None:

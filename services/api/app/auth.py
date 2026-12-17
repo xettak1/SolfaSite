@@ -61,6 +61,15 @@ def issue_token(db: Session, user: User) -> str:
     return payload.decode() + "." + base64.urlsafe_b64encode(signature).rstrip(b"=").decode()
 
 
+def signed_in(db: Session, user: User) -> dict[str, Any]:
+    return {
+        "access_token": issue_token(db, user),
+        "token_type": "bearer",
+        "expires_in": settings.token_ttl_seconds,
+        "idle_timeout_seconds": settings.session_idle_minutes * 60,
+    }
+
+
 def _utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)  # SQLite drops the zone
 

@@ -61,7 +61,7 @@
           <label class="label" for="email">Email</label>
           <input class="input" id="email" name="email" type="email" autocomplete="email" placeholder="name@example.com" required/>
         </div>
-        <div>
+        <div id="password-box">
           <div class="flex items-baseline justify-between"><label class="label" for="password">Password</label>
             <button class="text-[13px] text-brand-600 hover:underline" id="forgot-link" type="button">Forgot password?</button></div>
           <div class="relative">
@@ -69,6 +69,11 @@
             <button type="button" class="btn btn-ghost btn-sm absolute right-1 top-1/2 -translate-y-1/2" id="toggle-password" aria-label="Show password">Show</button>
           </div>
           <p class="hint hidden" id="password-hint">At least 12 characters.</p>
+        </div>
+        <div id="mfa-code-box" class="hidden">
+          <label class="label" for="mfa-code">Email verification code</label>
+          <input class="input" id="mfa-code" name="mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" placeholder="8-digit code"/>
+          <p class="hint">Enter the code sent to your email. It expires in 10 minutes.</p>
         </div>
         <div id="auth-error" class="notice notice-danger hidden" role="alert"><span class="material-symbols-outlined">error</span><span></span></div>
         <button class="btn btn-primary btn-lg w-full mt-1" id="auth-submit" type="submit">Sign in</button>
@@ -87,25 +92,30 @@
   if (query.get("idle")) $("#session-alert span:last-child").textContent = "You were signed out because the page was not in use. Sign in to carry on where you left off.";
   if (query.get("idle") || query.get("expired")) $("#session-alert").classList.remove("hidden");
   const form = $("#auth-form"), submit = $("#auth-submit"), errorBox = $("#auth-error");
-  const password = $("#password");
+  const password = $("#password"), mfaCode = $("#mfa-code");
   let mode = "signin";
+  let mfaChallenge = null;
 
   function setMode(next) {
     mode = next;
-    const signin = mode === "signin", forgot = mode === "forgot";
+    const signin = mode === "signin", register = mode === "register";
+    const forgot = mode === "forgot", mfa = mode === "mfa";
+    if (!mfa) { mfaChallenge = null; mfaCode.value = ""; }
     $("#tab-signin").setAttribute("aria-selected", String(signin));
-    $("#tab-register").setAttribute("aria-selected", String(!signin));
-    $("#mode-tabs").classList.toggle("hidden", forgot);
+    $("#tab-register").setAttribute("aria-selected", String(register));
+    $("#mode-tabs").classList.toggle("hidden", forgot || mfa);
     $("#forgot-link").classList.toggle("hidden", !signin);
-    $("#back-link").classList.toggle("hidden", !forgot);
+    $("#back-link").classList.toggle("hidden", !forgot && !mfa);
     $("#forgot-sent").classList.add("hidden");
-    password.closest(".relative").parentElement.classList.toggle("hidden", forgot);
-    $("#form-title").textContent = forgot ? "Reset your password" : signin ? "Welcome back" : "Create your account";
-    $("#form-subtitle").textContent = forgot ? "We'll email you a link to choose a new one." : signin ? "Sign in to open your scores." : "It takes a few seconds. All you need is an email and a password.";
+    $("#password-box").classList.toggle("hidden", forgot || mfa);
+    $("#email-box").classList.toggle("hidden", mfa);
+    $("#mfa-code-box").classList.toggle("hidden", !mfa);
+    $("#form-title").textContent = mfa ? "Check your email" : forgot ? "Reset your password" : signin ? "Welcome back" : "Create your account";
+    $("#form-subtitle").textContent = mfa ? "Enter the one-time code to finish signing in." : forgot ? "We'll email you a link to choose a new one." : signin ? "Sign in to open your scores." : "It takes a few seconds. All you need is an email and a password.";
     submit.disabled = false;
-    submit.textContent = forgot ? "Send the link" : signin ? "Sign in" : "Create account";
+    submit.textContent = mfa ? "Verify code" : forgot ? "Send the link" : signin ? "Sign in" : "Create account";
     password.autocomplete = signin ? "current-password" : "new-password";
-    $("#password-hint").classList.toggle("hidden", mode !== "register");
+    $("#password-hint").classList.toggle("hidden", !register);
     errorBox.classList.add("hidden");
   }
   $("#tab-signin").addEventListener("click", () => setMode("signin"));
@@ -132,8 +142,9 @@
     e.preventDefault();
     errorBox.classList.add("hidden");
     const email = $("#email").value.trim();
-    if (!email || !$("#email").checkValidity()) return showError("Enter a valid email address.");
-    if (mode !== "forgot" && password.value.length < 12) return showError("The password must be at least 12 characters.");
+    if (mode !== "mfa" && (!email || !$("#email").checkValidity())) return showError("Enter a valid email address.");
+    if (mode !== "forgot" && mode !== "mfa" && password.value.length < 12) return showError("The password must be at least 12 characters.");
+    if (mode === "mfa" && !/^\d{8}$/.test(mfaCode.value)) return showError("Enter the 8-digit code from your email.");
     submit.disabled = true;
     const label = submit.textContent;
     submit.innerHTML = '<span class="spinner"></span>';
@@ -146,7 +157,18 @@
         submit.disabled = false;
         return;
       }
-      const result = await postJson(mode === "signin" ? "/auth/token" : "/auth/register", { email, password: password.value });
+      let result;
+      if (mode === "mfa") {
+        result = await postJson("/auth/token/mfa", { challenge_id: mfaChallenge, code: mfaCode.value });
+      } else {
+        result = await postJson(mode === "signin" ? "/auth/token" : "/auth/register", { email, password: password.value });
+        if (mode === "signin" && result.mfa_required) {
+          mfaChallenge = result.challenge_id;
+          setMode("mfa");
+          mfaCode.focus();
+          return;
+        }
+      }
       setToken(result.access_token);
       sessionStorage.setItem("solfasite-user", email);
       sessionStorage.setItem("solfasite-idle", String(result.idle_timeout_seconds));

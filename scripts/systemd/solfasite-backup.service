@@ -1,0 +1,15 @@
+[Unit]
+Description=Create and upload an encrypted SolfaSite backup
+Wants=network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/solfasite-backup.env
+ExecStart=/usr/local/sbin/solfasite-backup-to-drive
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=read-only
+TimeoutStartSec=6h

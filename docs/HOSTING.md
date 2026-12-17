@@ -73,6 +73,15 @@ VM/cloud firewall, and arrange SMTP credentials for password-reset email.
 To update: get the new code and run the same command again. The database is
 brought up to date on its own.
 
+## Optional email MFA
+
+Email-based multi-factor authentication is optional and can be enabled from
+Account Settings after signing in. Enabling it sends a one-time code to the
+account's email address; entering that code verifies the address and turns MFA
+on. New sign-ins then require an emailed code. Users can turn MFA off from
+Account Settings after confirming their password. Configure working SMTP
+settings in `.env.prod` before enabling it.
+
 ## Troubleshooting startup
 
 If Compose cannot connect to `/var/run/docker.sock`, check whether Docker is
@@ -149,22 +158,73 @@ sudo docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm --n
   api python scripts/import_local_sqlite.py /tmp/local-export.db
 ```
 
-This imports database records only. Original PDFs/images are separate files and
-are not included in the SQLite database or this import; without copying them,
-source previews and reprocessing those uploads will not work. The snapshot
-contains account emails and password hashes, so transfer it only over SSH and
-remove the temporary copies after checking the import.
+This imports database records only. The local Compose stack stores uploaded
+objects in the MinIO bucket `solfa-uploads`, not in `data/uploads`. Export the
+bucket with MinIO Client (`mc`) from the MinIO container, preserving the object
+keys that the imported database refers to.
+
+From PowerShell on Windows, in the local project directory:
+
+```
+$minio = docker compose ps -q minio
+if (-not $minio) { throw "The local MinIO container is not running." }
+docker compose exec -T minio mc alias set local http://127.0.0.1:9000 minioadmin minioadmin
+if ($LASTEXITCODE -ne 0) { throw "Could not connect to local MinIO." }
+docker compose exec -T minio mc cp --recursive local/solfa-uploads/ /tmp/solfasite-uploads-export/
+if ($LASTEXITCODE -ne 0) { throw "Could not export the MinIO bucket." }
+New-Item -ItemType Directory -Force .\uploads-export | Out-Null
+docker cp "${minio}:/tmp/solfasite-uploads-export/." .\uploads-export
+if ($LASTEXITCODE -ne 0) { throw "Could not copy exported objects from MinIO." }
+tar -czf .\uploads-export.tgz -C .\uploads-export .
+pscp .\uploads-export.tgz azureuser@<VM-IP>:~/.hosting/SolfaSite/uploads-export.tgz
+```
+
+The local Compose file uses `minioadmin` credentials. If you changed them,
+replace those values with your MinIO credentials. If your bucket name differs,
+use the configured bucket instead of `solfa-uploads`.
+
+On the Azure VM, extract the archive into the production uploads volume. This
+preserves the object-key directory structure:
+
+```
+sudo docker run --rm -i -v solfasite-prod_uploads:/u ubuntu:24.04 \
+  sh -c 'tar xzf - -C /u && chown -R 10001:0 /u' < uploads-export.tgz
+```
+
+The upload files are separate from the database. After copying and extracting
+the uploads archive into the production volume, verify the paths and file
+contents against the imported database:
+
+```
+sudo docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T \
+  -e PYTHONPATH=/app/services/api api python /app/scripts/verify_uploads.py
+```
+
+The command reports missing files and SHA-256 mismatches. It exits with an
+error if any referenced file is missing, changed, or outside the upload
+directory. A plain file count is a useful quick check, but this verifies that
+the database and file volume match.
 
 ## Backups
 
-The production database is PostgreSQL, not SQLite. A full restore needs a
-PostgreSQL dump, the uploads archive, the project code, and `.env.prod`; a
-standalone SQLite file cannot replace the production database.
+Here, a **full application-data backup** means a dump of the complete PostgreSQL
+database plus an archive of the entire production uploads volume. Together
+these cover SolfaSite's stored records and uploaded files. A restore also needs
+the app code and `.env.prod`, which are not app data: restore the code from Git
+and keep `.env.prod` separately in encrypted storage. Redis queues and Caddy's
+renewable certificate state are runtime state, not included in this data
+backup; jobs that were in progress may need to be run again.
 
 On your Windows computer, run the backup script every two days:
 
 ```
 .\scripts\backup_production.ps1 -Server azureuser@<VM-IP>
+```
+
+If your SSH key is a PuTTY `.ppk` file, pass its path to `-PuTTYKey`:
+
+```
+.\scripts\backup_production.ps1 -Server azureuser@<VM-IP> -PuTTYKey "C:\path\to\solfasite_key.ppk"
 ```
 
 It uses SSH to create a compressed PostgreSQL dump and a tar archive of the
@@ -174,7 +234,8 @@ non-interactive Docker access on the VM. For unattended runs, add the SSH user
 to the `docker` group (root-equivalent access), then configure Windows Task
 Scheduler to run the script every two days under the same Windows account. The
 computer must be awake and connected, and the encrypted vault must be unlocked
-when the task runs.
+when the task runs. This creates a full application-data backup: one PostgreSQL
+dump and one archive of the complete uploads volume.
 
 The script can save into any local folder. To sync backups to OneDrive or Google
 Drive, first create a client-side encrypted vault inside that provider's synced
@@ -193,6 +254,79 @@ dated copies and protect `.env.prod` separately in encrypted storage.
 Protect `.env.prod` separately in encrypted storage; it contains the database
 password, session signing key and SMTP credentials. Test a restore on a separate
 VM before relying on these backups.
+
+### Automatic Google Drive backups from the VM
+
+The VM can upload this full application-data backup—a PostgreSQL dump and the
+complete uploads archive—to Google Drive every 48 hours using rclone. The
+Google Drive remote must be wrapped in an rclone `crypt` remote: the script
+refuses to upload if the configured destination is not encrypted. Backup
+contents and names are encrypted before upload, though Google can still observe
+that encrypted files exist and how much storage and transfer they use. This
+VM-side job runs without your computer being on. It keeps dated backups and
+does not automatically delete older copies, so monitor Drive storage and
+remove old backups when appropriate.
+
+Install rclone and configure two remotes as root:
+
+```
+sudo apt-get update
+sudo apt-get install -y rclone
+sudo rclone config
+```
+
+In the interactive setup, create a Google Drive remote (for example, `gdrive`).
+If the VM has no browser, answer **No** to automatic configuration and follow
+rclone's instructions to authorize the account from a trusted computer. Then
+create a `crypt` remote (for example, `solfasite-crypt`) whose underlying path
+is `gdrive:SolfaSiteBackups`; choose and securely keep its encryption password.
+Do not configure the backup job to use the plain `gdrive` remote. Restrict
+rclone's token/config file to root:
+
+```
+sudo chmod 700 /root/.config/rclone
+sudo chmod 600 /root/.config/rclone/rclone.conf
+sudo rclone lsd solfasite-crypt:
+```
+
+Set the project directory in a root-only systemd environment file. Replace the
+example path and rclone remote as needed:
+
+```
+sudo install -m 600 /dev/null /etc/solfasite-backup.env
+sudoedit /etc/solfasite-backup.env
+```
+
+Put these entries in the file:
+
+```
+PROJECT_DIR=/home/azureuser/.hosting/SolfaSite
+RCLONE_REMOTE=solfasite-crypt:
+UPLOADS_VOLUME=solfasite-prod_uploads
+```
+
+Install and enable the provided systemd service and timer from the project root:
+
+```
+sudo install -m 755 scripts/backup_to_google_drive.sh /usr/local/sbin/solfasite-backup-to-drive
+sudo install -m 644 scripts/systemd/solfasite-backup.service /etc/systemd/system/
+sudo install -m 644 scripts/systemd/solfasite-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now solfasite-backup.timer
+```
+
+Run a first backup now and check its log and timer status:
+
+```
+sudo systemctl start solfasite-backup.service
+sudo journalctl -u solfasite-backup.service --no-pager
+sudo systemctl list-timers solfasite-backup.timer
+```
+
+The service needs Docker, the rclone config created as root, and working Google
+Drive authorization. Protect the crypt password and OAuth token as carefully
+as `.env.prod`; anyone with the crypt password and token can read the backups.
+Test downloading and restoring a dated backup before relying on it.
 
 ### Restore on a replacement VM
 
