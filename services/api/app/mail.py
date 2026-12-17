@@ -14,14 +14,16 @@ logger = logging.getLogger("solfasite.mail")
 
 
 def mail_ready() -> bool:
-    return bool(settings.smtp_host and settings.mail_from)
+    return bool(settings.smtp_host.strip() and settings.mail_from.strip())
 
 
-def send_mail(to: str, subject: str, text: str) -> bool:
-    """Send a plain message; a few tries, then give up. Never logs the text."""
+def send_mail(to: str, subject: str, text: str, html: str | None = None) -> bool:
+    """Send a message with an optional HTML alternative; never logs its contents."""
     message = EmailMessage()
     message["From"], message["To"], message["Subject"] = settings.mail_from, to, subject
     message.set_content(text)
+    if html:
+        message.add_alternative(html, subtype="html")
     context = ssl.create_default_context()
     for attempt in range(3):
         try:
@@ -37,7 +39,13 @@ def send_mail(to: str, subject: str, text: str) -> bool:
                 server.send_message(message)
             return True
         except (OSError, smtplib.SMTPException) as exc:
-            logger.warning("email try %d failed: %s", attempt + 1, type(exc).__name__)
+            logger.warning(
+                "email try %d failed on SMTP port %d: %s: %s",
+                attempt + 1,
+                settings.smtp_port,
+                type(exc).__name__,
+                exc,
+            )
             if attempt < 2:
                 time.sleep(2 * (attempt + 1))
     logger.error("an email could not be sent; check the SMTP settings")

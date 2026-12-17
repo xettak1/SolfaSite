@@ -291,7 +291,7 @@ def login(body: Credentials, request: Request, db: Session = Depends(get_db)) ->
     if user is None or not right:
         raise HTTPException(401, "That email and password don't match")
     if user.email_mfa_enabled:
-        challenge = issue_login_code(db, user)
+        challenge = issue_login_code(db, user, request)
         return {"mfa_required": True, "challenge_id": challenge.id}
     signin_succeeded(db, email, ip)
     return signed_in(db, user)

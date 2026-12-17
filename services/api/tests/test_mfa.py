@@ -20,11 +20,11 @@ def client() -> Iterator[TestClient]:
 
 
 @pytest.fixture
-def sent(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
-    messages: list[tuple[str, str, str]] = []
+def sent(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str, str | None]]:
+    messages: list[tuple[str, str, str, str | None]] = []
 
-    def send(to: str, subject: str, text: str) -> bool:
-        messages.append((to, subject, text))
+    def send(to: str, subject: str, text: str, html: str | None = None) -> bool:
+        messages.append((to, subject, text, html))
         return True
 
     monkeypatch.setattr(mfa, "mail_ready", lambda: True)
@@ -38,14 +38,44 @@ def register(client: TestClient, email: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-def code_from(message: tuple[str, str, str]) -> str:
-    match = re.search(r"code is (\d{8})", message[2])
+def code_from(message: tuple[str, str, str, str | None]) -> str:
+    match = re.search(r"code is (\d{6})", message[2])
     assert match
     return match.group(1)
 
 
+def test_email_mfa_issues_a_zero_padded_six_digit_code(
+    client: TestClient, sent: list[tuple[str, str, str, str | None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = register(client, "mfa-six-digits@example.com")
+    monkeypatch.setattr(mfa.secrets, "randbelow", lambda upper: 7)
+
+    started = client.post("/api/v1/auth/mfa/enable", headers=headers)
+
+    assert started.status_code == 202
+    assert code_from(sent[-1]) == "000007"
+    assert sent[-1][3] is not None
+    assert "Activity details" in sent[-1][2]
+    assert "IP address:" in sent[-1][2] and "Device:" in sent[-1][2]
+    assert "<h1" in sent[-1][3]
+    assert "000007" in sent[-1][3]
+    challenge = started.json()["challenge_id"]
+    too_long = client.post(
+        "/api/v1/auth/mfa/enable/confirm",
+        headers=headers,
+        json={"challenge_id": challenge, "code": "00000007"},
+    )
+    assert too_long.status_code == 422
+    confirmed = client.post(
+        "/api/v1/auth/mfa/enable/confirm",
+        headers=headers,
+        json={"challenge_id": challenge, "code": "000007"},
+    )
+    assert confirmed.status_code == 200
+
+
 def test_email_mfa_requires_verified_email_then_gates_each_new_signin(
-    client: TestClient, sent: list[tuple[str, str, str]]
+    client: TestClient, sent: list[tuple[str, str, str, str | None]]
 ) -> None:
     headers = register(client, "mfa@example.com")
     status = client.get("/api/v1/auth/mfa", headers=headers).json()
@@ -67,7 +97,7 @@ def test_email_mfa_requires_verified_email_then_gates_each_new_signin(
     pending = password_step.json()
     assert pending["mfa_required"] and "access_token" not in pending
     otp = code_from(sent[-1])
-    wrong = "00000000" if otp != "00000000" else "00000001"
+    wrong = "000000" if otp != "000000" else "000001"
     assert (
         client.post("/api/v1/auth/token/mfa", json={"challenge_id": pending["challenge_id"], "code": wrong}).status_code
         == 401
@@ -81,7 +111,9 @@ def test_email_mfa_requires_verified_email_then_gates_each_new_signin(
     )
 
 
-def test_disabling_email_mfa_requires_the_password(client: TestClient, sent: list[tuple[str, str, str]]) -> None:
+def test_disabling_email_mfa_requires_the_password(
+    client: TestClient, sent: list[tuple[str, str, str, str | None]]
+) -> None:
     headers = register(client, "disable@example.com")
     pending = client.post("/api/v1/auth/mfa/enable", headers=headers).json()
     client.post(
@@ -111,12 +143,12 @@ def test_mfa_cannot_be_enabled_without_email_delivery(client: TestClient, monkey
 
 
 def test_mfa_enrollment_code_guesses_are_rate_limited(
-    client: TestClient, sent: list[tuple[str, str, str]]
+    client: TestClient, sent: list[tuple[str, str, str, str | None]]
 ) -> None:
     headers = register(client, "limited-mfa@example.com")
     pending = client.post("/api/v1/auth/mfa/enable", headers=headers).json()
     correct_code = code_from(sent[-1])
-    wrong_code = "00000000" if correct_code != "00000000" else "00000001"
+    wrong_code = "000000" if correct_code != "000000" else "000001"
 
     for _ in range(settings.signin_tries):
         response = client.post(

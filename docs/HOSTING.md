@@ -77,10 +77,22 @@ brought up to date on its own.
 
 Email-based multi-factor authentication is optional and can be enabled from
 Account Settings after signing in. Enabling it sends a one-time code to the
-account's email address; entering that code verifies the address and turns MFA
-on. New sign-ins then require an emailed code. Users can turn MFA off from
-Account Settings after confirming their password. Configure working SMTP
-settings in `.env.prod` before enabling it.
+account's email address; entering the six-digit code verifies the address and
+turns MFA on. New sign-ins then require a fresh emailed code. Users can turn
+MFA off from Account Settings after confirming their password. Configure working
+SMTP settings in `.env.prod` before enabling it. After changing those settings,
+rebuild the shared app image and recreate the API container so it receives the
+updated environment:
+
+```
+sudo docker compose -f docker-compose.prod.yml --env-file .env.prod build migrate
+sudo docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --force-recreate api
+```
+
+If delivery fails, the API returns an email-unavailable error. Check
+`sudo docker compose -f docker-compose.prod.yml --env-file .env.prod logs --tail=100 api`
+for the SMTP provider's error response. The log does not include verification
+codes or email contents.
 
 ## Troubleshooting startup
 
