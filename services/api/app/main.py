@@ -32,16 +32,31 @@ from sqlalchemy.orm import Session
 
 from app.attempts import check_register, check_signin, client_ip, signin_succeeded
 from app.auth import current_session, current_user, hash_password, signed_in, verify_password
+from app.collaboration import router as collaboration_router
 from app.compositions import router as compositions_router
 from app.config import settings
 from app.db import Base, engine, get_db
 from app.jobs import end_if_stopped
-from app.library import ShareRequest, share
+from app.library import ShareRequest, share, solfa_key_label
 from app.library import router as library_router
 from app.limits import upload_rate_limit
 from app.mfa import issue_login_code
 from app.mfa import router as mfa_router
-from app.models import Composition, FindingAck, Job, Project, Revision, SharedScore, Upload, User, UserSession, now_utc
+from app.models import (
+    Composition,
+    FindingAck,
+    Job,
+    Project,
+    Revision,
+    SharedScore,
+    SharedScoreEditRequest,
+    SharedScoreVersion,
+    SharedScoreWorkspace,
+    Upload,
+    User,
+    UserSession,
+    now_utc,
+)
 from app.passwords import router as passwords_router
 from app.plain import edit_message, finding_message, job_message, upload_message
 from app.queue import celery_app
@@ -185,6 +200,7 @@ app.include_router(compositions_router)
 app.include_router(library_router)
 app.include_router(passwords_router)
 app.include_router(mfa_router)
+app.include_router(collaboration_router)
 
 
 def owned_project(db: Session, project_id: str, user: User) -> Project:
@@ -196,6 +212,26 @@ def owned_project(db: Session, project_id: str, user: User) -> Project:
     return project
 
 
+def accessible_project(db: Session, project_id: str, user: User) -> Project:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(404, "Project not found")
+    if project.owner_id != user.id:
+        workspace = db.scalar(select(SharedScoreWorkspace).where(SharedScoreWorkspace.project_id == project.id))
+        if workspace is None:
+            raise HTTPException(404, "Project not found")
+        request = db.scalar(
+            select(SharedScoreEditRequest).where(
+                SharedScoreEditRequest.shared_score_id == workspace.shared_score_id,
+                SharedScoreEditRequest.requester_id == user.id,
+                SharedScoreEditRequest.status == "approved",
+            )
+        )
+        if request is None:
+            raise HTTPException(404, "Project not found")
+    project.last_accessed_at = now_utc()
+    db.commit()
+    return project
 def finding_ack_key(finding: Mapping[str, Any]) -> str:
     """Stable identity of a finding: code + message + affected references.
 
@@ -344,7 +380,7 @@ def list_projects(
 ) -> dict[str, Any]:
     if limit < 1 or limit > 100 or offset < 0:
         raise HTTPException(422, "limit must be 1-100 and offset non-negative")
-    conditions = [Project.owner_id == user.id]
+    conditions = [Project.owner_id == user.id, ~Project.id.in_(select(SharedScoreWorkspace.project_id))]
     query = (q or "").strip()
     if query:
         conditions.append(Project.name.ilike(f"%{query}%"))
@@ -554,7 +590,7 @@ def list_revisions(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    owned_project(db, project_id, user)
+    accessible_project(db, project_id, user)
     revisions = db.scalars(
         select(Revision).where(Revision.project_id == project_id).order_by(Revision.number.desc())
     ).all()
@@ -618,23 +654,7 @@ def find_duplicate_patch(db: Session, latest: Revision, patch_json: str) -> Revi
     )
 
 
-def solfa_key_label(score_json: str, conversion_json: str, profile_id: str) -> str | None:
-    """The sol-fa key line for the first bar, e.g. "Doh = F" or "Doh = C (A minor)"."""
-    from music_engine.models.score import NormalizedScore
-    from music_engine.models.solfa import ConversionResult
-    from music_engine.render.text import doh_by_measure, doh_label
-    from music_engine.solfa.profiles import ProfileRegistry
-
-    score = NormalizedScore.model_validate_json(score_json)
-    conversion = ConversionResult.model_validate_json(conversion_json)
-    profile = ProfileRegistry().get(profile_id)
-    if not score.measures or not conversion.results:
-        return None
-    doh = doh_by_measure(score, conversion, profile).get(score.measures[0].measure_id)
-    return doh_label(doh, conversion.results[0].mode, profile) if doh else None
-
-
-def revision_payload(db: Session, project: Project, revision: Revision) -> dict[str, Any]:
+def revision_payload(db: Session, project: Project, revision: Revision, user: User) -> dict[str, Any]:
     """The canonical revision/sol-fa response shape.
 
     Shared by ``GET /projects/{id}/revisions/{n}`` and ``GET /projects/{id}/solfa``
@@ -644,6 +664,33 @@ def revision_payload(db: Session, project: Project, revision: Revision) -> dict[
     if revision.parent_revision_id is not None:
         parent = db.get(Revision, revision.parent_revision_id)
         parent_number = parent.number if parent is not None else None
+    workspace = db.scalar(select(SharedScoreWorkspace).where(SharedScoreWorkspace.project_id == project.id))
+    collaboration = None
+    shared_id = db.scalar(select(SharedScore.id).where(SharedScore.project_id == project.id))
+    if workspace is not None:
+        shared_id = workspace.shared_score_id
+        approved = project.owner_id != user.id and db.scalar(
+            select(SharedScoreEditRequest.id).where(
+                SharedScoreEditRequest.shared_score_id == workspace.shared_score_id,
+                SharedScoreEditRequest.requester_id == user.id,
+                SharedScoreEditRequest.status == "approved",
+            )
+        ) is not None
+        pending = db.scalar(
+            select(SharedScoreVersion.id).where(
+                SharedScoreVersion.shared_score_id == workspace.shared_score_id,
+                SharedScoreVersion.status == "pending",
+            )
+        ) is not None
+        shared = db.get(SharedScore, workspace.shared_score_id)
+        collaboration = {
+            "shared_id": workspace.shared_score_id,
+            "base_version": workspace.base_version,
+            "can_submit": approved and not pending and shared is not None
+            and workspace.base_version == shared.current_version,
+            "pending": pending,
+            "outdated": shared is None or workspace.base_version != shared.current_version,
+        }
     return {
         "id": revision.id,
         "number": revision.number,
@@ -653,7 +700,8 @@ def revision_payload(db: Session, project: Project, revision: Revision) -> dict[
         "parent_revision_id": revision.parent_revision_id,
         "upload_id": revision.upload_id,
         "notation": db.scalar(select(Upload.notation).where(Upload.id == revision.upload_id)),
-        "shared_id": db.scalar(select(SharedScore.id).where(SharedScore.project_id == project.id)),
+        "shared_id": shared_id,
+        "collaboration": collaboration,
         "tonic": revision.tonic,
         "mode": revision.mode,
         "profile_id": revision.profile_id,
@@ -670,7 +718,7 @@ def revision_payload(db: Session, project: Project, revision: Revision) -> dict[
 @app.get("/api/v1/projects/{project_id}/solfa")
 def latest_solfa(project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
     """The most recent revision of a project, with its sol-fa conversion."""
-    project = owned_project(db, project_id, user)
+    project = accessible_project(db, project_id, user)
     revision = db.scalar(
         select(Revision)
         .where(Revision.project_id == project.id)
@@ -679,7 +727,7 @@ def latest_solfa(project_id: str, user: User = Depends(current_user), db: Sessio
     )
     if revision is None:
         raise HTTPException(404, "No revision found for this project")
-    return revision_payload(db, project, revision)
+    return revision_payload(db, project, revision, user)
 
 
 @app.get("/api/v1/projects/{project_id}/uploads/{upload_id}/preview")
@@ -787,11 +835,11 @@ def job_status(job_id: str, user: User = Depends(current_user), db: Session = De
 def get_revision(
     project_id: str, revision_number: int, user: User = Depends(current_user), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
-    project = owned_project(db, project_id, user)
+    project = accessible_project(db, project_id, user)
     revision = db.scalar(select(Revision).where(Revision.project_id == project.id, Revision.number == revision_number))
     if revision is None:
         raise HTTPException(404, "Revision not found")
-    return revision_payload(db, project, revision)
+    return revision_payload(db, project, revision, user)
 
 
 @app.post("/api/v1/projects/{project_id}/interpretation", status_code=201)
@@ -957,7 +1005,20 @@ def edit_project(
     conversion and verification suite re-runs, so an edit can never bypass the
     audit trail. Repeating an identical batch returns the existing revision.
     """
-    project = owned_project(db, project_id, user)
+    project = accessible_project(db, project_id, user)
+    workspace = db.scalar(select(SharedScoreWorkspace).where(SharedScoreWorkspace.project_id == project.id))
+    if workspace is not None and project.owner_id != user.id:
+        shared = db.get(SharedScore, workspace.shared_score_id)
+        if shared is None or workspace.base_version != shared.current_version:
+            raise HTTPException(409, "The shared score changed. Reopen the workspace to start from its latest version.")
+        pending = db.scalar(
+            select(SharedScoreVersion.id).where(
+                SharedScoreVersion.shared_score_id == workspace.shared_score_id,
+                SharedScoreVersion.status == "pending",
+            )
+        )
+        if pending is not None:
+            raise HTTPException(409, "Your version is waiting for the owner. Further edits are paused until review.")
     parent = db.scalar(
         select(Revision).where(Revision.project_id == project.id).order_by(Revision.number.desc()).limit(1)
     )

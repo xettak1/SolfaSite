@@ -52,7 +52,7 @@
         <button class="btn btn-secondary self-start" id="mfa-enable" type="button" disabled>Turn on email verification</button>
         <div id="mfa-pending" class="hidden flex flex-col gap-2">
           <label class="label" for="mfa-enable-code">Enter the code we emailed you</label>
-          <input class="input max-w-[240px]" id="mfa-enable-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8"/>
+          <input class="input max-w-[240px]" id="mfa-enable-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"/>
           <button class="btn btn-primary self-start" id="mfa-confirm" type="button">Verify email and turn on</button>
         </div>
         <div id="mfa-disable" class="hidden flex flex-col gap-2">
@@ -116,7 +116,7 @@
   });
   $("#mfa-confirm").addEventListener("click", async () => {
     const code = $("#mfa-enable-code").value;
-    if (!mfaChallenge || !/^\d{8}$/.test(code)) { toast("Enter the 8-digit code from your email", "error"); return; }
+    if (!mfaChallenge || !/^\d{6}$/.test(code)) { toast("Enter the 6-digit code from your email", "error"); return; }
     try {
       const status = await postJson("/auth/mfa/enable/confirm", { challenge_id: mfaChallenge, code });
       mfaChallenge = null;

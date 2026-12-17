@@ -26,6 +26,11 @@
     </div>
   </div>
 
+  <section class="card hidden mb-6" id="collaboration-feed">
+    <div class="card-header"><h2 class="font-semibold text-[15px]">Collaboration inbox</h2><p class="text-[13px] text-muted mt-0.5">Approve edit requests and review proposed shared-score versions.</p></div>
+    <div class="card-body"><ul class="flex flex-col gap-4" id="collaboration-items"></ul></div>
+  </section>
+
   <div class="card">
     <div class="flex flex-wrap items-center gap-3 p-3 border-b border-line">
       <div class="relative flex-1 min-w-[200px] max-w-sm">
@@ -80,6 +85,57 @@
   if (was.sort) $("#sort-select").value = was.sort;
   onLeave(() => view.keep({ offset: state.offset, query: state.query, sort: state.sort, scrollY: window.scrollY }));
   const list = $("#score-list");
+
+  async function loadCollaboration() {
+    try {
+      const inbox = await request("/collaboration/inbox");
+      const items = $("#collaboration-items");
+      const requests = inbox.requests.map((item) => {
+        const action = item.status === "pending"
+          ? `<button class="btn btn-primary btn-sm" data-collab-action="approve-request" data-score="${esc(item.score_id)}" data-id="${esc(item.id)}" type="button">Approve</button>
+             <button class="btn btn-secondary btn-sm" data-collab-action="decline-request" data-score="${esc(item.score_id)}" data-id="${esc(item.id)}" type="button">Decline</button>`
+          : `<button class="btn btn-danger-ghost btn-sm" data-collab-action="revoke-request" data-score="${esc(item.score_id)}" data-id="${esc(item.id)}" type="button">Revoke access</button>`;
+        return `<li class="rounded-xl border border-line p-3 flex flex-wrap items-center gap-3">
+          <div class="min-w-0 flex-1"><div class="font-medium">${esc(item.title)}</div><div class="text-[13px] text-muted mt-0.5">${esc(item.requester)} ${item.status === "pending" ? "requested edit access" : "has edit access"}</div></div>
+          <div class="flex gap-2">${action}</div></li>`;
+      });
+      const versions = inbox.versions.map((item) => {
+        const actions = item.status === "pending"
+          ? `<button class="btn btn-primary btn-sm" data-collab-action="approve-version" data-score="${esc(item.score_id)}" data-id="${esc(item.id)}" type="button">Approve v${item.number}</button>
+             <button class="btn btn-secondary btn-sm" data-collab-action="decline-version" data-score="${esc(item.score_id)}" data-id="${esc(item.id)}" type="button">Decline</button>`
+          : `<span class="badge badge-warning">Needs a fresh version</span>`;
+        return `<li class="rounded-xl border border-line p-3">
+          <div class="flex flex-wrap items-center gap-3"><div class="min-w-0 flex-1"><div class="font-medium">${esc(item.title)} · v${item.number}</div>
+          <div class="text-[13px] text-muted mt-0.5">Submitted by ${esc(item.submitted_by)} · based on v${item.base_version}</div></div><div class="flex gap-2">${actions}</div></div>
+          <details class="mt-3"><summary class="cursor-pointer text-[13px] font-medium">Preview proposed version</summary><div class="mt-2 rounded-lg border border-line bg-white p-3 overflow-auto max-h-[360px]">${item.preview_svg}</div></details>
+        </li>`;
+      });
+      items.innerHTML = [...requests, ...versions].join("");
+      $("#collaboration-feed").classList.toggle("hidden", items.children.length === 0);
+    } catch (err) {
+      toast(`Collaboration inbox: ${err.message}`, "error");
+    }
+  }
+
+  $("#collaboration-items").addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-collab-action]");
+    if (!button) return;
+    button.disabled = true;
+    const { collabAction, score, id } = button.dataset;
+    const decision = {
+      "approve-request": "approve", "decline-request": "decline", "revoke-request": "revoke",
+      "approve-version": "approve", "decline-version": "decline",
+    }[collabAction];
+    const route = collabAction.endsWith("-version")
+      ? `/library/${encodeURIComponent(score)}/versions/${encodeURIComponent(id)}/decision`
+      : `/library/${encodeURIComponent(score)}/edit-requests/${encodeURIComponent(id)}/decision`;
+    try {
+      await postJson(route, { decision });
+      toast("Collaboration updated", "success");
+      await loadCollaboration();
+    } catch (err) { toast(err.message, "error"); }
+    finally { button.disabled = false; }
+  });
 
   function row(p) {
     const song = p.kind === "composition";
@@ -164,6 +220,7 @@
   $("#prev-btn").addEventListener("click", () => { state.offset = Math.max(0, state.offset - state.pageSize); load(); });
   $("#next-btn").addEventListener("click", () => { state.offset += state.pageSize; load(); });
   load().then(() => { if (was.scrollY) window.scrollTo(0, was.scrollY); });
+  loadCollaboration();
 })();
 </script>
 </body>

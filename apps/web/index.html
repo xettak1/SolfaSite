@@ -72,7 +72,7 @@
         </div>
         <div id="mfa-code-box" class="hidden">
           <label class="label" for="mfa-code">Email verification code</label>
-          <input class="input" id="mfa-code" name="mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" placeholder="8-digit code"/>
+          <input class="input" id="mfa-code" name="mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code"/>
           <p class="hint">Enter the code sent to your email. It expires in 10 minutes.</p>
         </div>
         <div id="auth-error" class="notice notice-danger hidden" role="alert"><span class="material-symbols-outlined">error</span><span></span></div>
@@ -144,7 +144,7 @@
     const email = $("#email").value.trim();
     if (mode !== "mfa" && (!email || !$("#email").checkValidity())) return showError("Enter a valid email address.");
     if (mode !== "forgot" && mode !== "mfa" && password.value.length < 12) return showError("The password must be at least 12 characters.");
-    if (mode === "mfa" && !/^\d{8}$/.test(mfaCode.value)) return showError("Enter the 8-digit code from your email.");
+    if (mode === "mfa" && !/^\d{6}$/.test(mfaCode.value)) return showError("Enter the 6-digit code from your email.");
     submit.disabled = true;
     const label = submit.textContent;
     submit.innerHTML = '<span class="spinner"></span>';

@@ -197,6 +197,57 @@ class SharedScore(Base):
     profile_id: Mapped[str] = mapped_column(String(80))
     score_json: Mapped[str] = mapped_column(Text)
     conversion_json: Mapped[str] = mapped_column(Text)
+    current_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     downloads: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)
+
+
+class SharedScoreEditRequest(Base):
+    __tablename__ = "shared_score_edit_requests"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    shared_score_id: Mapped[str] = mapped_column(ForeignKey("shared_scores.id", ondelete="CASCADE"), index=True)
+    requester_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("shared_score_id", "requester_id", name="uq_shared_edit_requester"),)
+
+
+class SharedScoreWorkspace(Base):
+    __tablename__ = "shared_score_workspaces"
+    shared_score_id: Mapped[str] = mapped_column(
+        ForeignKey("shared_scores.id", ondelete="CASCADE"), primary_key=True
+    )
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    base_version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class SharedScoreVersion(Base):
+    __tablename__ = "shared_score_versions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    shared_score_id: Mapped[str] = mapped_column(ForeignKey("shared_scores.id", ondelete="CASCADE"), index=True)
+    version_number: Mapped[int] = mapped_column(Integer)
+    base_version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16))
+    submitted_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    request_id: Mapped[str | None] = mapped_column(
+        ForeignKey("shared_score_edit_requests.id", ondelete="SET NULL"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    composer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subtitle: Mapped[str | None] = mapped_column(Text, nullable=True)
+    doh: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    meter: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    bars: Mapped[int] = mapped_column(Integer)
+    tonic: Mapped[str] = mapped_column(String(2))
+    mode: Mapped[str] = mapped_column(String(12))
+    profile_id: Mapped[str] = mapped_column(String(80))
+    score_json: Mapped[str] = mapped_column(Text)
+    conversion_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (UniqueConstraint("shared_score_id", "version_number", name="uq_shared_score_version"),)

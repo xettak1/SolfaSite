@@ -20,11 +20,14 @@ from sqlalchemy.orm import Session
 
 from app.auth import current_user
 from app.db import get_db
-from app.models import Project, SharedScore, User, now_utc
+from app.models import Project, SharedScore, SharedScoreVersion, User, now_utc
 
 router = APIRouter(prefix="/api/v1/library", tags=["library"])
 
 PREVIEW_BARS = 8
+_SHARED_FIELDS = (
+    "title", "composer", "subtitle", "doh", "meter", "bars", "profile_id", "score_json", "conversion_json"
+)
 
 
 class ShareRequest(BaseModel):
@@ -49,7 +52,7 @@ def _card(score: SharedScore, user: User) -> dict[str, Any]:
     return {
         "id": score.id, "title": score.title, "composer": score.composer, "subtitle": score.subtitle,
         "doh": score.doh, "meter": score.meter, "bars": score.bars, "downloads": score.downloads,
-        "shared_at": score.created_at, "updated_at": score.updated_at,
+        "version": score.current_version, "shared_at": score.created_at, "updated_at": score.updated_at,
         "mine": score.owner_id == user.id, "project_id": score.project_id if score.owner_id == user.id else None,
     }
 
@@ -149,25 +152,121 @@ def stop_sharing(score_id: str, user: User = Depends(current_user), db: Session 
     db.commit()
 
 
+def solfa_key_label(score_json: str, conversion_json: str, profile_id: str) -> str | None:
+    """The sol-fa key line for the first bar, e.g. "Doh = F" or "Doh = C (A minor)"."""
+    from music_engine.models.score import NormalizedScore
+    from music_engine.models.solfa import ConversionResult
+    from music_engine.render.text import doh_by_measure, doh_label
+    from music_engine.solfa.profiles import ProfileRegistry
+
+    score = NormalizedScore.model_validate_json(score_json)
+    conversion = ConversionResult.model_validate_json(conversion_json)
+    profile = ProfileRegistry().get(profile_id)
+    if not score.measures or not conversion.results:
+        return None
+    doh = doh_by_measure(score, conversion, profile).get(score.measures[0].measure_id)
+    return doh_label(doh, conversion.results[0].mode, profile) if doh else None
+
+
+def score_snapshot(name: str, score_json: str, conversion_json: str, profile_id: str) -> dict[str, Any]:
+    """Return all metadata stored with a published or pending library version."""
+    score = json.loads(score_json)
+    measures = score.get("measures") or []
+    if not measures:
+        raise HTTPException(422, "This score has no measures")
+    times = [measure["time_signature"] for measure in measures if measure.get("time_signature")]
+    conversion = json.loads(conversion_json)
+    context = next(
+        (result for result in conversion.get("results", []) if result.get("tonic") and result.get("mode")),
+        None,
+    )
+    return {
+        "title": (score.get("movement_title") or name)[:200],
+        "composer": score.get("composer"),
+        "subtitle": score.get("subtitle"),
+        "doh": solfa_key_label(score_json, conversion_json, profile_id),
+        "meter": f"{times[0]['numerator']}/{times[0]['denominator']}" if times else None,
+        "bars": len(measures),
+        "tonic": context["tonic"] if context else "C",
+        "mode": context["mode"] if context else "major",
+        "profile_id": profile_id,
+        "score_json": score_json,
+        "conversion_json": conversion_json,
+    }
+
+
+def _version(
+    shared_score_id: str,
+    snapshot: dict[str, Any],
+    version_number: int,
+    base_version: int,
+    status: str,
+    submitted_by: str | None,
+    request_id: str | None = None,
+) -> SharedScoreVersion:
+    return SharedScoreVersion(
+        shared_score_id=shared_score_id,
+        version_number=version_number,
+        base_version=base_version,
+        status=status,
+        submitted_by=submitted_by,
+        request_id=request_id,
+        **snapshot,
+    )
+
+
+def shared_snapshot(score: SharedScore) -> dict[str, Any]:
+    snapshot = score_snapshot(score.title, score.score_json, score.conversion_json, score.profile_id)
+    for field in (
+        "title", "composer", "subtitle", "doh", "meter", "bars", "profile_id", "score_json", "conversion_json"
+    ):
+        snapshot[field] = getattr(score, field)
+    return snapshot
+
+
 def share(
     db: Session, user: User, project_id: str, name: str, score_json: str, conversion_json: str, profile_id: str,
     doh: str | None,
 ) -> dict[str, Any]:
     """Put a score in the library, or bring its copy there up to date."""
-    score = json.loads(score_json)
-    measures = score.get("measures") or []
+    snapshot = score_snapshot(name, score_json, conversion_json, profile_id)
+    snapshot["doh"] = doh or snapshot["doh"]
+    measures = json.loads(score_json).get("measures") or []
     if not any(event["kind"] == "note" for measure in measures for event in measure["events"]):
         raise HTTPException(422, "This score has no notes yet")
-    times = [measure["time_signature"] for measure in measures if measure.get("time_signature")]
     shared = db.scalar(select(SharedScore).where(SharedScore.project_id == project_id))
     if shared is None:
-        shared = SharedScore(owner_id=user.id, project_id=project_id)
+        shared = SharedScore(
+            owner_id=user.id,
+            project_id=project_id,
+            current_version=1,
+            **{field: snapshot[field] for field in _SHARED_FIELDS},
+        )
         db.add(shared)
-    shared.title = (score.get("movement_title") or name)[:200]
-    shared.composer, shared.subtitle = score.get("composer"), score.get("subtitle")
-    shared.doh, shared.bars, shared.profile_id = doh, len(measures), profile_id
-    shared.meter = f"{times[0]['numerator']}/{times[0]['denominator']}" if times else None
-    shared.score_json, shared.conversion_json = score_json, conversion_json
-    shared.updated_at = now_utc()
+        db.flush()
+        db.add(_version(shared.id, snapshot, 1, 0, "published", user.id))
+    else:
+        changed = any(getattr(shared, field) != snapshot[field] for field in _SHARED_FIELDS)
+        if changed:
+            current = db.scalar(
+                select(SharedScoreVersion.id).where(
+                    SharedScoreVersion.shared_score_id == shared.id,
+                    SharedScoreVersion.version_number == shared.current_version,
+                )
+            )
+            if current is None:
+                db.add(_version(shared.id, shared_snapshot(shared), shared.current_version, 0, "published", user.id))
+            db.execute(
+                update(SharedScoreVersion)
+                .where(SharedScoreVersion.shared_score_id == shared.id, SharedScoreVersion.status == "pending")
+                .values(status="stale", decided_at=now_utc())
+                .execution_options(synchronize_session=False)
+            )
+            next_version = shared.current_version + 1
+            db.add(_version(shared.id, snapshot, next_version, shared.current_version, "published", user.id))
+            for field in _SHARED_FIELDS:
+                setattr(shared, field, snapshot[field])
+            shared.current_version = next_version
+        shared.updated_at = now_utc()
     db.commit()
     return _card(shared, user)

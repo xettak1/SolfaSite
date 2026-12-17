@@ -64,6 +64,7 @@
             <button class="menu-item export-fmt" data-fmt="json" role="menuitem" type="button"><span class="material-symbols-outlined">data_object</span><span>Data (JSON)<small>Full score and sol-fa</small></span></button>
           </div>
         </div>
+        <button class="btn btn-primary hidden" id="submit-collab-btn" type="button">Submit for owner review</button>
         <button class="btn btn-secondary" id="share-btn" type="button"><span class="material-symbols-outlined icon-sm">group_add</span><span id="share-label">Share</span></button>
         <!-- More -->
         <div class="relative">
@@ -416,6 +417,18 @@
     $("#meta-meter").textContent = ts ? `${tsText(ts)} time` : "No meter";
     $("#share-label").textContent = rev.shared_id ? "Shared" : "Share";
     $("#rev-label").textContent = rev.parent_revision ? `Version ${rev.number} · edited from ${rev.parent_revision}` : `Version ${rev.number}`;
+    const collaboration = rev.collaboration;
+    $("#submit-collab-btn").classList.toggle("hidden", !collaboration);
+    $("#submit-collab-btn").disabled = !!collaboration && !collaboration.can_submit;
+    $("#submit-collab-btn").textContent = collaboration?.pending ? "Awaiting owner review"
+      : collaboration?.outdated ? "Workspace out of date" : "Submit for owner review";
+    $("#submit-collab-btn").title = collaboration?.pending
+      ? "Editing is paused until the owner reviews this version."
+      : collaboration?.outdated ? "Reopen the workspace from the shared library to get the latest version." : "";
+    $("#share-btn").classList.toggle("hidden", !!collaboration);
+    for (const id of ["verify-btn", "reread-btn", "typed-btn", "new-file-link"]) {
+      $("#" + id).classList.toggle("hidden", !!collaboration);
+    }
   }
 
   // --- Sheet -------------------------------------------------------------------
@@ -1587,6 +1600,17 @@
     toast(!done.id ? "Taken out of the library" : before ? "The library copy is up to date" : "Shared in the library", "success");
     state.revision.shared_id = done.id;
     renderHeader(state.revision);
+  });
+  $("#submit-collab-btn").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    if (!state.revision?.collaboration?.can_submit) return;
+    button.disabled = true;
+    try {
+      const result = await postJson(`/projects/${pid}/collaboration-submissions`, {});
+      toast(result.message, "success");
+      await loadRevision();
+    } catch (err) { toast(err.message, "error"); }
+    finally { button.disabled = !state.revision?.collaboration?.can_submit; }
   });
 
   const detailsDialog = $("#details-dialog"), rereadDialog = $("#reread-dialog");

@@ -113,5 +113,16 @@ without them, development writes the link to the API log and production answers 
 - `POST /projects/{id}/share` with `has_permission: true` puts a copy in the library.
 - `GET /library?q=`, `GET /library/{id}` (first 8 bars), `POST /library/{id}/export`,
   `DELETE /library/{id}` (owner only).
+- `GET /library/{id}/collaboration` reads the caller's request status.
+- `POST /library/{id}/edit-requests` asks the owner to approve editing.
+- `POST /library/{id}/edit-requests/{request_id}/decision` lets the owner approve,
+  decline, or revoke a request.
+- `POST /library/{id}/workspace` opens the separate workspace for an approved
+  collaborator; `POST /projects/{id}/edits` saves workspace changes as revisions.
+- `POST /projects/{id}/collaboration-submissions` submits the latest workspace
+  revision for owner review. It is not published until approved.
+- `GET /collaboration/inbox` lists the owner's pending requests and proposed
+  versions; `POST /library/{id}/versions/{version_id}/decision` approves or
+  declines a proposal.
 - `POST|GET|PUT /compositions`, and `POST /compositions/from-upload/{upload_id}` to type in a
   sheet that could not be read.

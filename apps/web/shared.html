@@ -62,8 +62,12 @@
         <button class="btn btn-secondary btn-sm" type="button" data-fmt="musicxml">MusicXML</button>
       </div></div>
   </div>
-  <div class="modal-footer hidden" id="view-mine"><span class="text-[13px] text-muted mr-auto self-center">You shared this score.</span>
+  <div class="modal-footer hidden" id="view-mine"><span class="text-[13px] text-muted mr-auto self-center">You shared this score. Manage edit requests from your Scores page.</span>
     <a class="btn btn-secondary btn-sm" id="view-open">Open</a><button class="btn btn-danger-ghost btn-sm" id="view-stop" type="button">Stop sharing</button></div>
+  <div class="modal-footer hidden" id="view-collaboration">
+    <span class="text-[13px] text-muted mr-auto self-center" id="collaboration-status"></span>
+    <button class="btn btn-secondary btn-sm" id="collaboration-action" type="button">Request edit permission</button>
+  </div>
 </dialog>
 
 <script src="/shell.js"></script>
@@ -75,7 +79,7 @@
   buildShell("shared");
   const PAGE = 24, state = { q: "", offset: 0, open: null, turn: 0 };
   const sharpen = (text) => esc(text).replace(/([A-G])b/g, "$1♭").replace(/#/g, "♯");
-  const facts = (s) => [s.doh && sharpen(s.doh), s.meter && `${esc(s.meter)} time`, `${s.bars} bar${s.bars === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
+  const facts = (s) => [`v${s.version || 1}`, s.doh && sharpen(s.doh), s.meter && `${esc(s.meter)} time`, `${s.bars} bar${s.bars === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
   const card = (s) => `<li><button class="card w-full h-full text-left p-4 hover:border-[#b8c0c0] transition-colors" type="button" data-id="${esc(s.id)}">
     <span class="flex items-start gap-2"><span class="font-semibold text-[15px] min-w-0 flex-1 break-words">${esc(s.title)}</span>${s.mine ? '<span class="badge badge-brand">Yours</span>' : ""}</span>
     <span class="block text-[13.5px] mt-0.5 min-h-[20px]">${esc((s.composer || "").split("\n")[0])}</span>
@@ -102,6 +106,21 @@
   }
 
   const view = $("#view");
+  let collaboration = null;
+  function renderCollaboration() {
+    const status = collaboration?.status || "none";
+    const labels = {
+      none: ["Ask the owner to approve your edit request.", "Request edit permission"],
+      pending: ["Your request is waiting for the owner.", "Request pending"],
+      approved: [collaboration.outdated ? "A newer version is published; opening refreshes your workspace." : "You can edit a separate workspace and submit versions for owner approval.", collaboration.outdated ? "Refresh and open editor" : "Open shared editor"],
+      denied: ["Your request was declined. You can ask again.", "Request edit permission"],
+      revoked: ["Your edit access was revoked. You can ask again.", "Request edit permission"],
+    };
+    const [message, label] = labels[status] || labels.none;
+    $("#collaboration-status").textContent = message;
+    $("#collaboration-action").textContent = label;
+    $("#collaboration-action").disabled = status === "pending";
+  }
   closeOnBackdrop(view);
   $("[data-close]", view).addEventListener("click", () => view.close());
   $("#cards").addEventListener("click", async (e) => {
@@ -127,6 +146,11 @@
       $("#view-mine").classList.toggle("hidden", !s.mine);
       $("#view-open").classList.toggle("hidden", !s.project_id);
       if (s.project_id) $("#view-open").href = `/${s.written_here ? "composer" : "review"}.html?project=${encodeURIComponent(s.project_id)}`;
+      $("#view-collaboration").classList.toggle("hidden", s.mine);
+      if (!s.mine) {
+        collaboration = await request(`/library/${encodeURIComponent(s.id)}/collaboration`);
+        renderCollaboration();
+      }
       view.showModal();
     } catch (err) { toast(err.message, "error"); load(); }
     finally { button.disabled = false; }
@@ -220,6 +244,21 @@
     button.disabled = true;
     try { await request(`/library/${encodeURIComponent(state.open.id)}`, { method: "DELETE" }); view.close(); toast("Taken out of the library", "success"); load(); }
     catch (err) { toast(err.message, "error"); }
+    finally { button.disabled = false; }
+  });
+  $("#collaboration-action").addEventListener("click", async (e) => {
+    const button = e.currentTarget;
+    if (!state.open || collaboration?.status === "pending") return;
+    button.disabled = true;
+    try {
+      if (collaboration?.status === "approved") {
+        const workspace = await postJson(`/library/${encodeURIComponent(state.open.id)}/workspace`, {});
+        location.href = `/review.html?project=${encodeURIComponent(workspace.project_id)}`;
+      } else {
+        collaboration = await postJson(`/library/${encodeURIComponent(state.open.id)}/edit-requests`, {});
+        renderCollaboration();
+      }
+    } catch (err) { toast(err.message, "error"); }
     finally { button.disabled = false; }
   });
   let timer = 0;

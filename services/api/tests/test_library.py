@@ -83,6 +83,66 @@ def test_a_shared_score_is_found_previewed_and_downloaded_by_others(client: Test
     assert client.get("/api/v1/library").status_code == 401
 
 
+def test_shared_score_edits_require_approval_before_publication(client: TestClient) -> None:
+    owner = _headers(client, "collab-owner@example.com")
+    collaborator = _headers(client, "collab-editor@example.com")
+    outsider = _headers(client, "collab-outsider@example.com")
+    song = client.post("/api/v1/compositions", json={"title": "Akwaaba", "song": SONG}, headers=owner).json()
+    shared = client.post(
+        f"/api/v1/projects/{song['id']}/share", json={"has_permission": True}, headers=owner
+    ).json()
+    score_url = f"/api/v1/library/{shared['id']}"
+
+    assert client.get(f"{score_url}/collaboration", headers=collaborator).json()["status"] == "none"
+    assert client.post(f"{score_url}/workspace", headers=outsider).status_code == 403
+    requested = client.post(f"{score_url}/edit-requests", headers=collaborator)
+    assert requested.status_code == 202 and requested.json()["status"] == "pending"
+    inbox = client.get("/api/v1/collaboration/inbox", headers=owner).json()
+    edit_request = inbox["requests"][0]
+    assert edit_request["status"] == "pending" and edit_request["requester"] == "collab-editor@example.com"
+
+    decision_url = f"{score_url}/edit-requests/{edit_request['id']}/decision"
+    approved = client.post(decision_url, json={"decision": "approve"}, headers=owner)
+    assert approved.status_code == 200 and approved.json()["status"] == "approved"
+    workspace = client.post(f"{score_url}/workspace", headers=collaborator).json()["project_id"]
+    assert workspace not in [item["id"] for item in client.get("/api/v1/projects", headers=owner).json()["items"]]
+    revision = client.get(f"/api/v1/projects/{workspace}/solfa", headers=collaborator).json()
+    assert revision["collaboration"]["can_submit"] is True
+    assert client.get(f"/api/v1/projects/{workspace}/solfa", headers=outsider).status_code == 404
+
+    edited = client.post(
+        f"/api/v1/projects/{workspace}/edits",
+        json={"edits": [{"op": "set_details", "composer": "Collaborator edit"}]},
+        headers=collaborator,
+    )
+    assert edited.status_code == 201
+    assert client.get(score_url, headers=outsider).json()["composer"] is None
+
+    submitted = client.post(f"/api/v1/projects/{workspace}/collaboration-submissions", headers=collaborator)
+    assert submitted.status_code == 201 and submitted.json()["status"] == "pending"
+    blocked_edit = client.post(
+        f"/api/v1/projects/{workspace}/edits",
+        json={"edits": [{"op": "set_details", "composer": "Unreviewed edit"}]},
+        headers=collaborator,
+    )
+    assert blocked_edit.status_code == 409
+    inbox = client.get("/api/v1/collaboration/inbox", headers=owner).json()
+    proposed = inbox["versions"][0]
+    assert proposed["status"] == "pending" and proposed["preview_svg"].startswith("<svg")
+    approved_version = client.post(
+        f"{score_url}/versions/{proposed['id']}/decision", json={"decision": "approve"}, headers=owner
+    )
+    assert approved_version.status_code == 200 and approved_version.json()["status"] == "published"
+    public = client.get(score_url, headers=outsider).json()
+    assert public["composer"] == "Collaborator edit" and public["version"] == 2
+    workspace_revision = client.get(f"/api/v1/projects/{workspace}/solfa", headers=collaborator).json()
+    assert workspace_revision["collaboration"]["base_version"] == 2
+
+    revoked = client.post(decision_url, json={"decision": "revoke"}, headers=owner)
+    assert revoked.status_code == 200 and revoked.json()["status"] == "revoked"
+    assert client.get(f"/api/v1/projects/{workspace}/solfa", headers=collaborator).status_code == 404
+
+
 def test_a_picture_of_sol_fa_never_goes_to_the_staff_reader(
     client: TestClient, queued: list[list[Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

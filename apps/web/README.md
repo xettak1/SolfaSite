@@ -10,12 +10,12 @@ JetBrains Mono fonts, and Material Symbols icons.
 |------|---------|
 | `index.html` | Sign in / create account / ask for a password reset link |
 | `reset.html` | Choose a new password, opened from the emailed link |
-| `library.html` | Scores: search, sort, open and delete |
+| `library.html` | Scores: search, sort, open, delete, and review shared-score collaboration requests |
 | `converter.html` | Upload a score and say whether it is staff notation or tonic sol-fa (required; nothing is guessed) |
 | `processing.html` | Conversion progress; says in plain words why a sheet couldn't be read and what to do next |
-| `review.html` | The sol-fa sheet: click a note, an empty beat, a word or the heading to change it; playback, checks, export, sharing |
+| `review.html` | The sol-fa sheet: edit notes, words or details; playback, checks, export, sharing, and submit collaborator versions for owner review |
 | `composer.html` | Write a song in tonic sol-fa (live staff, verses, repeats, chord hints, moving bars, dragging words, slurs typed `(d r m)` and ties), or open an uploaded score beside its sheet, or type in a sheet that couldn't be read beside its picture |
-| `shared.html` | The shared library: search, preview, download |
+| `shared.html` | The shared library: search, preview, download, and request permission to edit another person's score |
 | `settings.html` | Default sol-fa style, default tempo, account |
 
 ## Shared assets
@@ -72,6 +72,13 @@ index.html (sign in)
         → review.html?project=ID (check, correct, play, export)
 settings.html (top bar)
 ```
+
+## Shared-score collaboration
+
+From a shared score, a colleague can request edit permission. The owner approves
+or declines requests from the Scores page. Approved collaborators edit a separate
+workspace and submit proposed versions; the shared library changes only after
+the owner approves a proposal. Editing pauses while a proposal is awaiting review.
 
 ## Running
 
