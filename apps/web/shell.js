@@ -89,6 +89,12 @@ function savePlayPrefs(p) {
   setPrefs({ ...getPrefs(), play: p });
   document.dispatchEvent(new CustomEvent("play-prefs"));
 }
+function setPlaySound(p, key, value) {
+  if (key === "singing" && p.singing === "none" && value !== "none" && p.instrument === "plain") {
+    p.instrument = "none";
+  }
+  p[key] = value;
+}
 // The singing and the instrument, chosen beside the Play button; ``changed`` is told after.
 function bindSoundPickers(singing, instrument, changed = () => {}) {
   const fill = () => {
@@ -96,7 +102,7 @@ function bindSoundPickers(singing, instrument, changed = () => {}) {
     singing.innerHTML = options(SINGING, p.singing);
     instrument.innerHTML = options(INSTRUMENTS, p.instrument);
   };
-  const pick = (key) => (e) => { const p = playPrefs(); p[key] = e.target.value; savePlayPrefs(p); changed(p); };
+  const pick = (key) => (e) => { const p = playPrefs(); setPlaySound(p, key, e.target.value); savePlayPrefs(p); changed(p); };
   singing.addEventListener("change", pick("singing"));
   instrument.addEventListener("change", pick("instrument"));
   document.addEventListener("play-prefs", fill);
@@ -147,8 +153,8 @@ function bindPlaySettings(button, changed = () => {}, { score, options, name } =
   };
   document.addEventListener("play-prefs", draw);
   panel.addEventListener("change", (e) => {
-    if (e.target.matches("[data-singing]")) save((p) => { p.singing = e.target.value; });
-    else if (e.target.matches("[data-instrument]")) save((p) => { p.instrument = e.target.value; });
+    if (e.target.matches("[data-singing]")) save((p) => setPlaySound(p, "singing", e.target.value));
+    else if (e.target.matches("[data-instrument]")) save((p) => setPlaySound(p, "instrument", e.target.value));
     else if (e.target.dataset.opt) save((p) => { p[e.target.dataset.opt] = e.target.checked; });
   });
   panel.addEventListener("click", (e) => {
