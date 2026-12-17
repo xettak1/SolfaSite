@@ -120,15 +120,97 @@ sudo docker compose -f docker-compose.prod.yml --env-file .env.prod logs caddy
 Caddy is included in the Compose stack and retries certificate issuance
 automatically once DNS and network access are correct.
 
+## Import local SQLite data
+
+The production app uses PostgreSQL. Do not copy `data/local.db` into the
+PostgreSQL volume or point production at it; use the importer to transfer rows.
+The source SQLite database is currently at migration `0005`, while the importer
+maps its existing columns into the migrated production schema.
+
+From the project root on Windows, create a consistent SQLite snapshot:
+
+```
+python -c "import sqlite3; source=sqlite3.connect(r'data\local.db'); target=sqlite3.connect(r'data\local-export.db'); source.backup(target); target.close(); source.close()"
+```
+
+Copy it to the server over SSH:
+
+```
+scp data/local-export.db azureuser@<VM-IP>:~/.hosting/SolfaSite/local-export.db
+```
+
+After the importer is available on the server, run this from its project
+directory. The app stack must be up, and the importer refuses to write if the
+production database already contains application rows:
+
+```
+sudo docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm --no-deps \
+  -v "$PWD/local-export.db:/tmp/local-export.db:ro" \
+  api python scripts/import_local_sqlite.py /tmp/local-export.db
+```
+
+This imports database records only. Original PDFs/images are separate files and
+are not included in the SQLite database or this import; without copying them,
+source previews and reprocessing those uploads will not work. The snapshot
+contains account emails and password hashes, so transfer it only over SSH and
+remove the temporary copies after checking the import.
+
 ## Backups
 
-Run this daily and copy both files to another machine. Try restoring once before
-you have customers.
+The production database is PostgreSQL, not SQLite. A full restore needs a
+PostgreSQL dump, the uploads archive, the project code, and `.env.prod`; a
+standalone SQLite file cannot replace the production database.
+
+On your Windows computer, run the backup script every two days:
 
 ```
-sudo docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T postgres pg_dump -U solfa solfa | gzip > db.sql.gz
-sudo docker run --rm -v solfasite-prod_uploads:/u -v "$PWD":/out ubuntu:24.04 tar czf /out/uploads.tgz -C /u .
+.\scripts\backup_production.ps1 -Server azureuser@<VM-IP>
 ```
+
+It uses SSH to create a compressed PostgreSQL dump and a tar archive of the
+uploads volume, copies both to `C:\Users\<you>\SolfaSiteBackups`, then removes
+the temporary copies from the VM. It requires SSH key authentication and
+non-interactive Docker access on the VM. For unattended runs, add the SSH user
+to the `docker` group (root-equivalent access), then configure Windows Task
+Scheduler to run the script every two days under the same Windows account. The
+computer must be awake and connected, and the encrypted vault must be unlocked
+when the task runs.
+
+The script can save into any local folder. To sync backups to OneDrive or Google
+Drive, first create a client-side encrypted vault inside that provider's synced
+folder and unlock it. Point the script at the vault's mounted folder (for
+example, if it is mounted as `X:`):
+
+```
+.\scripts\backup_production.ps1 -Server azureuser@<VM-IP> -DestinationDirectory "X:\SolfaSiteBackups"
+```
+
+The encrypted vault itself should live under the OneDrive or Google Drive sync
+folder. Do not point the script directly at the provider's plain sync folder:
+the `.dump` and `.tgz` contain private account data and scores. Keep several
+dated copies and protect `.env.prod` separately in encrypted storage.
+
+Protect `.env.prod` separately in encrypted storage; it contains the database
+password, session signing key and SMTP credentials. Test a restore on a separate
+VM before relying on these backups.
+
+### Restore on a replacement VM
+
+Install the stack on the new VM and restore the same `.env.prod` (update
+`DOMAIN` if needed). Copy the chosen `.dump` and `.tgz` files from
+`C:\Users\<you>\SolfaSiteBackups` to the new VM, then, from the Compose project
+directory, start only PostgreSQL and Redis and restore the database and files:
+
+```
+sudo docker compose -f docker-compose.prod.yml --env-file .env.prod up -d postgres redis
+sudo docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T postgres pg_restore --clean --if-exists --no-owner -U solfa -d solfa < ~/solfa-<STAMP>.dump
+sudo docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm migrate
+sudo docker run --rm -i -v solfasite-prod_uploads:/u ubuntu:24.04 tar xzf - -C /u < ~/uploads-<STAMP>.tgz
+sudo docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
+```
+
+The restore commands assume a fresh VM and an empty database/volume. Do not use
+`--clean` against a live database whose contents you need to keep.
 
 ## Before charging money
 
