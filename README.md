@@ -106,8 +106,9 @@ apps/tests/                node tests for the browser's chord hints and singing 
 - A sign-in that is not used for `SESSION_IDLE_MINUTES` (30 by default) ends, in
   the page and in the database.
 - The singing voices and instruments are made by the computer in the browser (no
-  recordings): the singing sounds like a machine, not a choir, and English spelling is
-  read only roughly. Words can be dragged on the composer's staff, not yet on the staff
+  recordings). The voice is a formant synthesiser: every note comes out equally loud in
+  any key and vowels stay clear on high notes, but it is still a synthetic voice, not a
+  recorded choir, and English spelling is read only roughly. Words can be dragged on the composer's staff, not yet on the staff
   of a converted score.
 - The page styling (Tailwind), fonts and icons are loaded from CDNs: on a slow or no
   connection the icons show as words such as `play_arrow`.
