@@ -24,6 +24,12 @@ def send_mail(to: str, subject: str, text: str, html: str | None = None) -> bool
     message.set_content(text)
     if html:
         message.add_alternative(html, subtype="html")
+    return deliver(message)
+
+
+def deliver(message: EmailMessage) -> bool:
+    """Hand a finished message to the SMTP server, trying three times. False when it could not
+    be sent: the caller says so, and never tells the user it went."""
     context = ssl.create_default_context()
     for attempt in range(3):
         try:

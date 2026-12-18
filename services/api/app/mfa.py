@@ -9,7 +9,6 @@ import hashlib
 import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
-from html import escape
 from typing import Any, cast
 from uuid import uuid4
 
@@ -21,7 +20,9 @@ from sqlalchemy.orm import Session
 from app.attempts import check_mfa_code, check_mfa_email, check_signin, client_ip, mfa_code_succeeded, signin_succeeded
 from app.auth import _secret, _utc, current_user, signed_in, verify_password
 from app.db import get_db
-from app.mail import mail_ready, send_mail
+from app.emails import Email, device_of, when
+from app.emails import send as send_email
+from app.mail import mail_ready
 from app.models import EmailMfaChallenge, User
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -40,6 +41,32 @@ class DisableRequest(BaseModel):
 def _code_hash(challenge_id: str, code: str) -> str:
     message = f"{challenge_id}:{code}".encode()
     return hmac.new(_secret(), message, hashlib.sha256).hexdigest()
+
+
+def code_email(user: User, code: str, purpose: str, now: datetime, ip: str, agent: str | None) -> Email:
+    """The verification code email: the code starts the subject and the first sentence, where
+    mail apps offer their own "Copy code" button, and stands alone in the message to copy."""
+    signin = purpose == "signin"
+    name = (user.display_name or "").strip()
+    return Email(
+        subject=f"{code} is your SolfaSite verification code",
+        heading="Your verification code",
+        lines=[
+            f"Hi{' ' + name if name else ''}, your SolfaSite verification code is {code}.",
+            "Enter it to finish signing in." if signin else "Enter it to turn on sign-in codes by email.",
+        ],
+        code=code,
+        code_label="Verification code",
+        code_hint=f"Valid for {CODE_MINUTES} minutes, and only once. Never share it.",
+        details=[
+            ("Account", user.email),
+            ("Action", "Sign-in" if signin else "Turning on email codes"),
+            ("Time", when(now)),
+            ("Device", device_of(agent)),
+            ("IP address", ip),
+        ],
+        note="If this wasn't you, ignore this email and change your password: no one can sign in without this code.",
+    )
 
 
 def _issue_code(db: Session, user: User, purpose: str, request: Request) -> EmailMfaChallenge:
@@ -64,71 +91,8 @@ def _issue_code(db: Session, user: User, purpose: str, request: Request) -> Emai
     )
     db.add(challenge)
     db.commit()
-    action = "sign-in" if purpose == "signin" else "email MFA setup"
-    action_title = "Sign-in" if purpose == "signin" else "Email MFA setup"
-    timestamp = now.strftime("%Y-%m-%d %H:%M UTC")
-    ip_address = client_ip(request)
-    device = request.headers.get("user-agent", "Unavailable").replace("\r", " ").replace("\n", " ")[:160]
-    subject = "Your SolfaSite verification code"
-    text = (
-        "SOLFASITE ACCOUNT SECURITY\n\n"
-        f"Verification code for {action_title}\n\n"
-        "Hi,\n\n"
-        f"Use this code to complete your {action} request:\n\n"
-        f"Your SolfaSite verification code is {code}.\n\n"
-        f"This code is valid for {CODE_MINUTES} minutes and can be used once. Never share it.\n\n"
-        "Activity details\n"
-        f"Account: {user.email}\n"
-        f"Action: {action_title}\n"
-        f"Time: {timestamp}\n"
-        f"IP address: {ip_address}\n"
-        f"Device: {device}\n\n"
-        "If you did not initiate this request, ignore this email and consider changing your password.\n"
-    )
-    html = f"""<!doctype html>
-<html lang="en">
-<body style="margin:0;background:#f3f5f8;color:#182230;font-family:Arial,sans-serif">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:32px 12px">
-    <tr><td align="center">
-      <table role="presentation" width="560" cellspacing="0" cellpadding="0"
-        style="max-width:560px;background:#fff;border:1px solid #e3e8ef;border-radius:12px">
-        <tr><td style="padding:32px">
-          <p style="margin:0 0 24px;color:#4254a5;font-size:13px;font-weight:bold;letter-spacing:1px">
-            SOLFASITE ACCOUNT SECURITY
-          </p>
-          <h1 style="margin:0 0 12px;font-size:24px">Verification code</h1>
-          <p style="margin:0 0 24px;color:#475467">
-            Use this code to complete your {escape(action)} request.
-          </p>
-          <div style="padding:20px;text-align:center;background:#f3f5f8;border-radius:8px">
-            <span style="font-size:32px;font-weight:bold;letter-spacing:9px;color:#182230">{escape(code)}</span>
-          </div>
-          <p style="margin:16px 0 28px;color:#475467;font-size:14px">
-            Valid for {CODE_MINUTES} minutes and can be used once. Never share this code.
-          </p>
-          <h2 style="margin:0 0 12px;font-size:16px">Activity details</h2>
-          <table role="presentation" cellspacing="0" cellpadding="5" style="font-size:14px">
-            <tr><td style="color:#667085">Account</td><td>{escape(user.email)}</td></tr>
-            <tr><td style="color:#667085">Action</td><td>{escape(action_title)}</td></tr>
-            <tr><td style="color:#667085">Time</td><td>{escape(timestamp)}</td></tr>
-            <tr><td style="color:#667085">IP address</td><td>{escape(ip_address)}</td></tr>
-            <tr><td style="color:#667085">Device</td><td>{escape(device)}</td></tr>
-          </table>
-          <p style="margin:28px 0 0;color:#475467;font-size:14px">
-            If you did not initiate this request, ignore this email and consider changing your password.
-          </p>
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>"""
-    if not send_mail(
-        user.email,
-        subject,
-        text,
-        html,
-    ):
+    mail = code_email(user, code, purpose, now, client_ip(request), request.headers.get("user-agent"))
+    if not send_email(user.email, mail):
         db.delete(challenge)
         db.commit()
         raise HTTPException(503, "We couldn't send the verification email. Please try again later.")

@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from email.message import EmailMessage
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import mfa
+from app import emails, mfa
 from app.config import settings
 from app.main import app
 
@@ -23,12 +24,14 @@ def client() -> Iterator[TestClient]:
 def sent(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str, str | None]]:
     messages: list[tuple[str, str, str, str | None]] = []
 
-    def send(to: str, subject: str, text: str, html: str | None = None) -> bool:
-        messages.append((to, subject, text, html))
+    def send(message: EmailMessage) -> bool:
+        text, html = message.get_body(("plain",)), message.get_body(("html",))
+        assert text is not None and html is not None
+        messages.append((message["To"], message["Subject"], text.get_content(), html.get_content()))
         return True
 
     monkeypatch.setattr(mfa, "mail_ready", lambda: True)
-    monkeypatch.setattr(mfa, "send_mail", send)
+    monkeypatch.setattr(emails, "deliver", send)
     return messages
 
 

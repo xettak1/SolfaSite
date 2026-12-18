@@ -5,12 +5,13 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from email.message import EmailMessage
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select, update
 
-from app import passwords
+from app import emails, passwords
 from app.config import settings
 from app.db import SessionLocal
 from app.main import app
@@ -32,7 +33,14 @@ def client() -> Iterator[TestClient]:
 def sent(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
     mails: list[tuple[str, str, str]] = []
     monkeypatch.setattr(passwords, "mail_ready", lambda: True)
-    monkeypatch.setattr(passwords, "send_mail", lambda to, subject, text: mails.append((to, subject, text)))
+
+    def send(message: EmailMessage) -> bool:
+        text = message.get_body(("plain",))
+        assert text is not None
+        mails.append((message["To"], message["Subject"], text.get_content()))
+        return True
+
+    monkeypatch.setattr(emails, "deliver", send)
     return mails
 
 

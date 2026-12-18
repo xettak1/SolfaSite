@@ -20,7 +20,8 @@ from app.attempts import check_forgot, client_ip, signin_succeeded
 from app.auth import hash_password
 from app.config import settings
 from app.db import SessionLocal, get_db
-from app.mail import mail_ready, send_mail
+from app.emails import Email, send
+from app.mail import mail_ready
 from app.models import PasswordReset, User, UserSession
 
 logger = logging.getLogger("solfasite.passwords")
@@ -42,6 +43,27 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def reset_email(link: str) -> Email:
+    return Email(
+        subject="Reset your SolfaSite password",
+        heading="Choose a new password",
+        lines=["Someone asked to reset the password of your SolfaSite account. If it was you, choose a new one."],
+        button=("Choose a new password", link),
+        note=f"The link works once, for {LINK_MINUTES} minutes. If you didn't ask for it, ignore this email: "
+        "your password stays as it is.",
+    )
+
+
+def changed_email() -> Email:
+    return Email(
+        subject="Your SolfaSite password was changed",
+        heading="Your password was changed",
+        lines=["The password of your SolfaSite account was just changed, and every device was signed out."],
+        button=("Reset it again", f"{settings.public_url.rstrip('/')}/index.html?forgot=1"),
+        note="If this wasn't you, reset your password again now.",
+    )
+
+
 def send_reset_link(email: str) -> None:
     """Runs after the reply is sent, so the reply takes as long for an address
     that has no account as for one that has."""
@@ -61,13 +83,7 @@ def send_reset_link(email: str) -> None:
         # Only on a developer's own computer: ``forgot`` refuses in production.
         logger.warning("Email is not set up. Password reset link: %s", link)
         return
-    send_mail(
-        email, "Reset your SolfaSite password",
-        "Someone asked to reset the password of your SolfaSite account.\n\n"
-        f"Choose a new password here:\n{link}\n\n"
-        f"The link works once, for {LINK_MINUTES} minutes. If you didn't ask for it, ignore this email: "
-        "your password stays as it is.\n",
-    )
+    send(email, reset_email(link))
 
 
 @router.post("/forgot", status_code=202)
@@ -115,8 +131,4 @@ def reset(body: ResetRequest, later: BackgroundTasks, db: Session = Depends(get_
     db.commit()
     signin_succeeded(db, user.email)  # a locked account opens again
     if mail_ready():
-        later.add_task(
-            send_mail, user.email, "Your SolfaSite password was changed",
-            "The password of your SolfaSite account was just changed, and every device was signed out.\n\n"
-            f"If this wasn't you, reset it again now: {settings.public_url.rstrip('/')}/index.html?forgot=1\n",
-        )
+        later.add_task(send, user.email, changed_email())
