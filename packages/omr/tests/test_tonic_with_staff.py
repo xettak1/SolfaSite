@@ -73,3 +73,24 @@ def test_a_key_written_doh_is_d_without_spaces_is_read() -> None:
 
     match = _KEY_LINE.search("DohisD")
     assert match is not None and match.group(1) == "D"
+
+
+def test_a_dot_with_nothing_after_it_is_half_a_beat_of_rest() -> None:
+    from fractions import Fraction
+
+    from solfa_omr.tonic_layout import Token, _pulse_items
+
+    items, problems = _pulse_items([Token("note", "m", 0.0), Token("sub", ".", 5.0)], Fraction(0), Fraction(1))
+    assert not problems
+    assert [(i.kind, i.start, i.end) for i in items] == [("note", 0, Fraction(1, 2)), ("rest", Fraction(1, 2), 1)]
+
+
+def test_a_stroke_as_tall_as_the_letters_touching_its_note_is_a_low_octave() -> None:
+    # "d .t|:d" with the stroke set as tall as the letters; "d|d" is a half bar set close.
+    glyphs = [_glyph("d", 0, 7.5), _glyph(".", 8, 1.2), _glyph("t", 12, 6.4), _glyph("|", 17.5, 7.5),
+              _glyph(":", 22, 4.7), _glyph("d", 27, 7.5), _glyph("|", 33.5, 7.5), _glyph("d", 37, 7.5)]
+    line = TextLine(100.0, glyphs)
+    _strip_staff_bars(line)
+    tokens = [(t.kind, t.text, t.rank) for t in _tokens(line.glyphs, [])]
+    assert tokens == [("note", "d", 0), ("sub", ".", 0), ("note", "t", -1), ("sep", ":", 0),
+                      ("note", "d", 0), ("sep", "|", 0), ("note", "d", 0)]

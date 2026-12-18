@@ -821,6 +821,8 @@ def _strip_staff_bars(line: TextLine) -> None:
         g for g in line.glyphs if g.text not in _STAFF_GLYPHS and not g.text.isdigit()
         # a word printed just above the sol-fa ("so") is not a note
         and not (g.text.isalpha() and g.bottom - line.baseline > 2.5)
+        # a dot set well above the line is no half-beat mark (those sit on the line)
+        and not (g.text == "." and g.bottom - line.baseline > 3.5)
     ]
     # Some fonts set the low-octave stroke as tall as the letters: it is the stroke that touches
     # its note ("t|" is t,; "t||" two octaves), where a half-bar mark stands apart.
