@@ -92,3 +92,13 @@ test("the near way round", () => {
   assert.equal(Transpose.nearest("C", "F#"), 6);
   assert.equal(Transpose.nearest("Bb", "C"), 2);
 });
+
+test("a time set at a bar holds on, and gives each bar its pulses", () => {
+  const s = song([{ S: "d:d:d:d" }, { S: "d:r:m:t'" }, { S: "d:d:d" }, { S: "d:d:d:d:d:d" }], { pickup: 1 });
+  s.bars[1].time = "3/4";
+  s.bars[3].time = "6/8";
+  assert.deepEqual([0, 1, 2, 3].map((n) => Harmony.pulses(s, n)), [1, 3, 3, 6]);
+  assert.deepEqual(Harmony.timeAt(s, 2), [3, 4]);
+  assert.equal(Transpose.reach(s)[0].high, 64);  // the fourth pulse is past the end of a 3/4 bar
+  assert.equal(Transpose.transpose(s, 2).bars[3].time, "6/8");
+});

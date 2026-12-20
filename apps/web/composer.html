@@ -73,7 +73,7 @@
     <div class="toolstrip"><div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]" id="song-settings">
       <label class="set" title="The key the notes are written in. To move the song higher or lower, use Transpose">Doh <select class="select select-sm" id="doh"></select></label>
       <button class="btn btn-ghost btn-sm" id="transpose-btn" type="button" title="Move the song, or some bars, to another key, and see how far each voice reaches"><span class="material-symbols-outlined icon-xs">swap_vert</span>Transpose</button>
-      <label class="set">Time <select class="select select-sm" id="time"></select></label>
+      <label class="set" title="The time the song starts in. To change it later in the song, press a bar's number">Time <select class="select select-sm" id="time"></select></label>
       <label class="set">Pulses before bar 1 <select class="select select-sm" id="pickup"></select></label>
       <label class="set">Beats a minute <input class="input input-sm !w-[72px]" id="tempo" type="number" min="30" max="240"/></label>
       <div class="set" role="group" aria-label="Voices">Voices <span class="seg" id="voices"></span></div>
@@ -119,12 +119,22 @@
 </div>
 
 <div class="menu hidden" id="bar-menu" role="menu"></div>
+<div id="select-bar" class="hidden" role="toolbar" aria-label="Selected bars">
+  <span id="select-text" role="status"></span>
+  <button class="btn btn-secondary btn-sm" type="button" data-do="copy" title="Copy (Ctrl+C)">Copy</button>
+  <button class="btn btn-secondary btn-sm" type="button" data-do="cut" title="Cut (Ctrl+X)">Cut</button>
+  <button class="btn btn-secondary btn-sm" type="button" data-do="transpose">Transpose</button>
+  <button class="btn btn-secondary btn-sm" type="button" data-do="clear">Empty</button>
+  <button class="btn btn-secondary btn-sm" type="button" data-do="delete">Delete</button>
+  <button class="btn btn-ghost btn-icon btn-sm" type="button" data-do="close" title="Stop selecting (Esc)" aria-label="Stop selecting"><span class="material-symbols-outlined icon-sm">close</span></button>
+</div>
 
 <script src="/shell.js"></script>
 <script src="/singer.js"></script>
 <script src="/player.js"></script>
 <script src="/harmony.js"></script>
 <script src="/transpose.js"></script>
+<script src="/bars.js"></script>
 <!-- Composer, year, description, dedication: printed at the top of the sheets -->
 <dialog class="modal" id="credits-dialog">
   <form method="dialog">

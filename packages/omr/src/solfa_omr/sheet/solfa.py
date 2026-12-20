@@ -343,12 +343,16 @@ def _draw_labels(
     size = style.number
     marks_y = top + size * 1.75
     for bar, spots, doh in zip(bars, places, dohs, strict=True):
-        if not bar.measure.is_pickup:
-            number = bar.measure.number if bar.measure.number is not None else bar.index + 1
-            canvas.text(spots.x + spots.width / 2, top + size * 0.45, str(number), "Helvetica", size, "center")
         start = spots.x + 2.0
         if doh is not None:
             start += canvas.text(start, top + size * 0.45, f"Doh = {doh}", "Times-Bold", size) + size
+        if bar.new_meter and bar.index:
+            time = f"{bar.meter[0]}/{bar.meter[1]}"
+            start += canvas.text(start, top + size * 0.45, time, "Times-Bold", size) + size
+        if not bar.measure.is_pickup:
+            number = bar.measure.number if bar.measure.number is not None else bar.index + 1
+            middle = max(spots.x + spots.width / 2, start + size * 0.6)  # clear of a new key and time
+            canvas.text(middle, top + size * 0.45, str(number), "Helvetica", size, "center")
         if not style.markings:
             continue
         if bar.measure.repeat_ending:

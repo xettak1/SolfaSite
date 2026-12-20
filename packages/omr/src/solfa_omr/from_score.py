@@ -70,17 +70,15 @@ def song_from_score(
         voice_of[part.part_id] = voice
     voices = [v for v in _VOICES if v in voice_of.values()]
 
-    meter = bars[0].meter
-    beats, beat_type = meter
-    if beat_type not in (2, 4, 8) or not 1 <= beats <= 12:
-        beats, beat_type = 4, 4
-        problems.append(Problem(bar=0, message=f"The time {meter[0]}/{meter[1]} cannot be written in the grid; "
-                                               "4/4 was used."))
-    for bar in bars[1:]:
-        if bar.meter != meter:
-            problems.append(Problem(bar=bar.index, message=f"The time changes to {bar.meter[0]}/{bar.meter[1]} here; "
-                                                           "a song keeps one time all through."))
-            break
+    meters: list[tuple[int, int]] = []  # each bar's time in the grid
+    for bar in bars:
+        before = meters[-1] if meters else (4, 4)
+        fits = bar.meter[1] in (2, 4, 8) and 1 <= bar.meter[0] <= 12
+        meters.append(bar.meter if fits else before)
+        if not fits and bar.new_meter:
+            problems.append(Problem(bar=bar.index, message=f"The time {bar.meter[0]}/{bar.meter[1]} cannot be written "
+                                                           f"in the grid; {before[0]}/{before[1]} was used."))
+    beats, beat_type = meters[0]
     first = bars[0]
     pickup = int(first.length / first.unit) if first.measure.is_pickup and first.length < first.unit * beats else 0
 
@@ -89,7 +87,8 @@ def song_from_score(
     song_bars: list[SongBar] = []
     previous = song_doh
     for bar in bars:
-        pulses = pickup if bar.index == 0 and pickup else beats
+        time = meters[bar.index]
+        pulses = pickup if bar.index == 0 and pickup else time[0]
         cells: dict[Voice, list[str]] = {}
         for part_id, voice in voice_of.items():
             cells[voice] = _pulse_texts(_with_slurs(voice_cells(bar, part_id, results), bar, part_id), pulses)
@@ -99,6 +98,7 @@ def song_from_score(
         doh = dohs.get(bar.measure.measure_id, previous)
         song_bars.append(SongBar(
             cells=cells, doh=doh if doh != previous else None,
+            time=f"{time[0]}/{time[1]}" if bar.index and time != meters[bar.index - 1] else None,
             repeat_start=bar.measure.repeat_start, repeat_end=bar.measure.repeat_end,
             ending=bar.measure.repeat_ending if bar.measure.repeat_ending in (1, 2, 3, 4) else None,
         ))
@@ -165,6 +165,7 @@ def _sounding(events: Iterable[MusicEvent]) -> list[tuple[Fraction, int]]:
 
 def _put_marks(song: Song, bars: list[Bar], voice_of: dict[str, Voice]) -> None:
     """The score's markings, each over the pulse it falls in. One written alike in every voice is the choir's."""
+    lengths = song.lengths()
     for bar in bars:
         found: dict[tuple[MarkingKind, str, int, int], set[Voice | None]] = {}
         for marking in bar.measure.markings:
@@ -174,8 +175,8 @@ def _put_marks(song: Song, bars: list[Bar], voice_of: dict[str, Voice]) -> None:
             if kind == "dynamic" and value not in DYNAMICS:
                 kind = "words"
             index, pulse = bar.index, int(marking.offset_f / bar.unit)
-            if pulse >= song.pulses(index):  # at the barline: a hairpin ends where the next bar starts
-                index, pulse = (index + 1, 0) if value == "stop" else (index, song.pulses(index) - 1)
+            if pulse >= lengths[index]:  # at the barline: a hairpin ends where the next bar starts
+                index, pulse = (index + 1, 0) if value == "stop" else (index, lengths[index] - 1)
             if index >= len(song.bars) or not value:
                 continue
             single = kind in ("dynamic", "wedge") or value.lower().startswith(("cresc", "dim", "decresc"))

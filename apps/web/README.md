@@ -26,6 +26,7 @@ JetBrains Mono fonts, and Material Symbols icons.
 | `ui.css` | Buttons, cards, form fields, badges, notices, menus, dialogs, tabs and the sol-fa sheet |
 | `tailwind.config.js` | Tailwind theme: brand colours and fonts |
 | `harmony.js` | Chord hints for the composer: notes that make a good chord with the other voices (tests: `node --test apps/tests/harmony.test.js`) |
+| `bars.js` | Bars put in, taken out, moved, copied and pasted, each keeping its key and time (tests: `node --test apps/tests/bars.test.js`) |
 | `transpose.js` | Moves a song or some of its bars to another key, and finds notes outside each voice's range (tests: `node --test apps/tests/transpose.test.js`) |
 | `player.js` | Score playback with the Web Audio API: voices singing ("ah", the sol-fa names, or the words) and an instrument (plain tone, piano, electric piano, organ, guitar, strings, flute, clarinet, trumpet), alone or together; the level of each voice, count-in, metronome, playing again, saving as a WAV file; a change while playing carries on from the bar reached |
 | `singer.js` | The singing voice, made in the browser from formants (no recordings): reads Akan, Ewe, Ga and English spellings into sounds (tests: `node --test apps/tests/singer.test.js`) |
@@ -45,7 +46,10 @@ JetBrains Mono fonts, and Material Symbols icons.
   edit its line.
 - **Bars**: the bar number opens a menu (add, copy, empty, delete, move left or right,
   repeats, 1st/2nd time). Alt+Shift+← / → moves the bar being written, and a bar can be
-  dragged by its number. A pickup bar stays first.
+  dragged by its number. A pickup bar stays first. A new key or time can start at a bar; bars
+  moved or taken out leave the others in the key and time they had.
+- **Several bars**: Shift and a click on a bar number (or "Select bars from here" in its menu)
+  selects bars to copy, cut, empty, delete or transpose. Copied bars can go into another song.
 - **Chord hints** (`harmony.js`) appear under the keys while writing; they can be turned off.
 
 ## Playback

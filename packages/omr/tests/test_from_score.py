@@ -123,3 +123,32 @@ def test_a_marking_the_song_cannot_hold_is_refused_and_lost_signs_are_named() ->
     song = Song(voices=["S"], bars=[SongBar(cells={"S": ["d", "r", "m", "f"]}, marks=ends)])
     messages = " ".join(problem.message for problem in build_song(song, "x").problems)
     assert "Segno" in messages and "Coda" in messages
+
+
+def test_time_changes_go_through_musicxml_and_back_to_the_grid() -> None:
+    from music_engine.exporters.musicxml import score_to_musicxml
+    from music_engine.importers.musicxml import musicxml_to_score
+
+    song = Song(beats=4, pickup=1, voices=["S"], bars=[
+        SongBar(cells={"S": ["s,"]}), SongBar(cells={"S": ["d", "r", "m", "-"]}),
+        SongBar(cells={"S": ["d.r", "m", "f"]}, time="3/4"), SongBar(cells={"S": ["d", "r", "m"]}),
+        SongBar(cells={"S": ["d", "-", "r", "m", "-", "-"]}, time="6/8"),
+    ])
+    built = build_song(song, "Times")
+    back, _ = musicxml_to_score(score_to_musicxml(built.score))
+    for score in (built.score, back):
+        made = song_from_score(score, built.context)
+        assert not made.problems
+        assert (made.song.beats, made.song.beat_type, made.song.pickup) == (4, 4, 1)
+        assert [bar.time for bar in made.song.bars] == [None, None, "3/4", None, "6/8"]
+        assert [bar.cells["S"] for bar in made.song.bars] == [bar.cells["S"] for bar in song.bars]
+
+
+def test_a_time_the_grid_cannot_hold_is_named_once() -> None:
+    from music_engine.models.score import TimeSignature
+
+    built = build_song(Song(voices=["S"], bars=[SongBar(cells={"S": ["d"] * 4}) for _ in range(3)]), "Odd")
+    for measure in built.score.measures[1:]:
+        measure.time_signature = TimeSignature(numerator=16, denominator=16)
+    made = song_from_score(built.score, built.context)
+    assert [p.bar for p in made.problems if "cannot be written" in p.message] == [1]

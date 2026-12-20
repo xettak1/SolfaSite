@@ -18,7 +18,8 @@
   const pickupOptions = (beats) => Array.from({ length: beats }, (_, n) => `<option value="${n}">${n || "None"}</option>`).join("");
   // The usual times to pick from, and "Other…" to type one (9/8, 5/4, 12/8 …). ``onPick`` is
   // called with each time chosen; the function returned shows a time without choosing it.
-  function timePicker(select, onPick) {
+  // ``before`` is the text of a first choice that sets no time (its value is "").
+  function timePicker(select, onPick, before = null) {
     const typed = document.createElement("input");
     typed.className = select.className.replaceAll("select", "input") + " hidden";
     Object.assign(typed, { type: "text", placeholder: "e.g. 9/8", maxLength: 7, autocomplete: "off" });
@@ -27,7 +28,7 @@
     let now = "4/4";
     const show = (time) => {
       now = time;
-      select.innerHTML = options(TIMES.includes(time) ? TIMES : [...TIMES, time]) + `<option value="${OTHER_TIME}">Other…</option>`;
+      select.innerHTML = (before === null ? "" : `<option value="">${before}</option>`) + options(!time || TIMES.includes(time) ? TIMES : [...TIMES, time]) + `<option value="${OTHER_TIME}">Other…</option>`;
       select.value = time;
       typed.setCustomValidity("");
       typed.classList.add("hidden");
@@ -62,7 +63,7 @@
     });
     return show;
   }
-  const emptyBar = () => ({ cells: {}, words: [], part_words: {}, repeat_start: false, repeat_end: false, ending: null, marks: [] });
+  const emptyBar = Bars.empty;
   // The markings to choose from: [kind, value, as shown, what it does].
   const DYNAMICS = [["ppp", "as soft as possible"], ["pp", "very soft"], ["p", "soft"], ["mp", "fairly soft"], ["mf", "fairly loud"], ["f", "loud"],
     ["ff", "very loud"], ["fff", "as loud as possible"], ["sfz", "one strong note"], ["fp", "loud, then soft at once"]];
@@ -202,9 +203,10 @@
     let quarter = false;  // the last "," typed began a quarter step, not a low note
 
     const voices = () => ORDER.filter((v) => song.voices.includes(v));
-    const pulses = (bar) => (bar === 0 && song.pickup ? song.pickup : song.beats);
+    const pulses = (bar) => Harmony.pulses(song, bar);
+    const timeAt = (bar) => Harmony.timeAt(song, bar);
     const verses = () => Math.max(1, ...song.bars.map((b) => b.words.length));
-    const compound = () => song.beats >= 6 && song.beats % 3 === 0;
+    const compound = (beats) => beats >= 6 && beats % 3 === 0;
     const barName = (bar) => (song.pickup ? (bar === 0 ? "Pickup" : bar) : bar + 1);
     const cellText = (bar, voice, pulse) => song.bars[bar].cells[voice]?.[pulse] || "";
     const inputAt = (bar, voice, pulse) => $(`.cell input[data-bar="${bar}"][data-voice="${voice}"][data-pulse="${pulse}"]`);
@@ -243,6 +245,7 @@
       to.push(JSON.stringify(song));
       song = JSON.parse(from.pop());
       lastKey = null;
+      selected = null;
       touched();
       settings();
       goTo(at.bar, at.voice, at.pulse);
@@ -353,9 +356,9 @@
     // --- Drawing the grid -----------------------------------------------------------
     function separator(bar, pulse) {
       if (pulse === 0) return "";
-      const place = pulse + (bar === 0 && song.pickup ? song.beats - song.pickup : 0);
-      if (compound()) return place % 3 === 0 ? "/" : ":";
-      return song.beats === 4 && place === 2 ? "|" : ":";
+      const beats = timeAt(bar)[0], place = pulse + (bar === 0 && song.pickup ? beats - song.pickup : 0);
+      if (compound(beats)) return place % 3 === 0 ? "/" : ":";
+      return beats === 4 && place === 2 ? "|" : ":";
     }
     const widths = (bar) => Array.from({ length: pulses(bar) }, (_, p) =>
       `minmax(0, ${Math.max(3, ...voices().map((v) => cellText(bar, v, p).length + 1)) + 1}fr)`).join(" ");
@@ -393,10 +396,12 @@
           `<label class="cell" style="grid-row:${r + 2};grid-column:${p + 1}"><i aria-hidden="true">${separator(index, p)}</i><input data-bar="${index}" data-voice="${row}" data-pulse="${p}" value="${esc(cellText(index, row, p))}" maxlength="24" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="${NAMES[row]}, bar ${name}, pulse ${p + 1}"/></label>`).join("");
       }).join("");
       const ending = (bar.doh ? `<span class="key-mark" title="The key changes here">Doh = ${keyName(bar.doh)}</span>` : "")
+        + (bar.time ? `<span class="key-mark" title="The time changes here">${bar.time}</span>` : "")
         + (bar.ending ? `<span class="ending">${["", "1st", "2nd", "3rd", "4th"][bar.ending]} time</span>` : "");
       return `<div class="cbar${bar.repeat_start ? " repeat-start" : ""}${bar.repeat_end ? " repeat-end" : ""}" data-bar="${index}" style="grid-template-columns:${widths(index)};${rowSizes(plan)};flex-grow:${count}"><div class="cbar-head" style="grid-row:1;grid-column:1/-1"><button type="button" class="bar-no" data-bar="${index}" aria-haspopup="menu" aria-label="Bar ${name} options" title="Bar options">${name}</button>${ending}</div>${rows}</div>`;
     }
-    const fitColumns = () => Math.max(1, Math.min(6, Math.floor(($("#grid").clientWidth - 24) / Math.max(song.beats * 58, 150))));
+    const mostBeats = () => Math.max(song.beats, ...song.bars.map((bar) => (bar.time ? Number(bar.time.split("/")[0]) : 0)));
+    const fitColumns = () => Math.max(1, Math.min(6, Math.floor(($("#grid").clientWidth - 24) / Math.max(mostBeats() * 58, 150))));
     function render() {
       columns = fitColumns();
       const plan = rowPlan(), lines = [];
@@ -407,9 +412,10 @@
         for (let n = first; n < last; n++) bars += barHtml(n, plan);
         // The bars of a short last line keep the usual size.
         const spare = columns - (last - first);
-        lines.push(`<div class="line">${gutter}${bars}${spare ? `<div style="flex:${spare * song.beats} 1 0"></div>` : ""}</div>`);
+        lines.push(`<div class="line">${gutter}${bars}${spare ? `<div style="flex:${spare * timeAt(song.bars.length - 1)[0]} 1 0"></div>` : ""}</div>`);
       }
       $("#grid").innerHTML = lines.join("");
+      showSelected();
       showProblems();
       showActive();
     }
@@ -732,6 +738,16 @@
     let menuBar = 0;
     // The doh in a bar: the last key set at or before it, else the song's.
     const dohAt = (index) => Harmony.dohAt(song, index);
+    // Notes past the end of a shorter bar are kept, not shown: say so when a new time hides some.
+    function hiddenNotes() {
+      return song.bars.flatMap((bar, n) => (voices().some((v) => (bar.cells[v] || []).slice(pulses(n)).some((text) => text.trim())) ? [n] : []));
+    }
+    function newTime(edit) {
+      const before = new Set(hiddenNotes());
+      change(null, edit);
+      const lost = hiddenNotes().filter((n) => !before.has(n));
+      if (lost.length) toast(`Some notes in ${barList(lost)} do not fit the new time and are not shown. They are kept, and come back with a longer time.`, "warning");
+    }
     const closeMenu = () => menu.classList.add("hidden");
     grid.addEventListener("click", (e) => {
       const mark = e.target.closest(".mark");
@@ -746,12 +762,16 @@
       e.stopPropagation();
       if (barDragged) { barDragged = false; return; }  // the end of a drag, not a click
       menuBar = Number(button.dataset.bar);
+      // With bars selected (or Shift held) a bar's number selects up to that bar.
+      if (selected || e.shiftKey) { closeMenu(); choose(selected ? selected.start : at.bar, menuBar); return; }
       const bar = song.bars[menuBar];
       const item = (act, label, icon) => `<button class="menu-item" type="button" role="menuitem" data-act="${act}"><span class="material-symbols-outlined">${icon}</span>${label}</button>`;
       const ticked = (act, label, on) => `<button class="menu-item" type="button" role="menuitemcheckbox" aria-checked="${on}" data-act="${act}"><span class="material-symbols-outlined"${on ? "" : ' style="visibility:hidden"'}>check</span>${label}</button>`;
       menu.innerHTML = item("before", "Add a bar before", "add") + item("after", "Add a bar after", "add")
         + item("copy", "Copy this bar after it", "content_copy") + item("clear", "Empty this bar", "backspace")
         + (song.bars.length > 1 ? item("delete", "Delete this bar", "delete") : "")
+        + item("select", "Select bars from here", "select_all")
+        + (kept() ? item("paste", `Paste ${countBars(kept().bars.length)} after`, "content_paste") + (menuBar || !song.pickup ? item("over", "Paste over the bars from here", "content_paste_go") : "") : "")
         + (canMove(menuBar, menuBar - 1) ? item("left", "Move left", "arrow_back") : "")
         + (canMove(menuBar, menuBar + 1) ? item("right", "Move right", "arrow_forward") : "") + '<div class="menu-sep"></div>'
         + ticked("start", "Repeat starts here", bar.repeat_start) + ticked("end", "Repeat ends here", bar.repeat_end)
@@ -759,8 +779,18 @@
         + '<div class="menu-sep"></div>'
         + `<label class="menu-key"><span class="material-symbols-outlined">music_note</span>Doh from here
             <select class="select select-sm" data-key aria-label="Key from bar ${barName(menuBar)} on">
-            <option value="">${menuBar ? `as before (${keyName(dohAt(menuBar - 1))})` : `the song's (${keyName(song.doh)})`}</option>${dohOptions}</select></label>`;
+            <option value="">${menuBar ? `as before (${keyName(dohAt(menuBar - 1))})` : `the song's (${keyName(song.doh)})`}</option>${dohOptions}</select></label>`
+        + (menuBar ? `<label class="menu-key"><span class="material-symbols-outlined">timer</span>Time from here
+            <select class="select select-sm" data-time aria-label="Time from bar ${barName(menuBar)} on"></select></label>` : "");
       menu.querySelector("[data-key]").value = bar.doh || "";
+      if (menuBar) {
+        const n = menuBar;
+        timePicker(menu.querySelector("[data-time]"), (time) => {
+          newTime(() => { song.bars[n].time = time || null; });
+          closeMenu();
+          goTo(n, at.voice, 0);
+        }, `as before (${timeAt(n - 1).join("/")})`)(bar.time || "");
+      }
       const box = button.getBoundingClientRect();
       menu.classList.remove("hidden");
       menu.style.position = "fixed";
@@ -784,20 +814,98 @@
       const act = e.target.closest("[data-act]")?.dataset.act, n = menuBar;
       if (act === "left" || act === "right") { moveBar(n, n + (act === "left" ? -1 : 1)); return; }
       if (!act || (["before", "after", "copy"].includes(act) && full())) return;
+      if (act === "select") { choose(n, n); return; }
+      if (act === "paste" || act === "over") { pasteBars(n, act === "over"); return; }
       change(null, () => {
         const bars = song.bars, bar = bars[n];
-        if (act === "before") bars.splice(n, 0, emptyBar());
-        else if (act === "after") bars.splice(n + 1, 0, emptyBar());
-        else if (act === "copy") bars.splice(n + 1, 0, { ...emptyBar(), cells: structuredClone(bar.cells), words: [...bar.words], part_words: structuredClone(bar.part_words || {}), marks: (bar.marks || []).filter((m) => ["dynamic", "wedge", "words"].includes(m.kind)) });
+        if (act === "before") Bars.rearrange(song, () => bars.splice(n, 0, emptyBar()));
+        else if (act === "after") Bars.rearrange(song, () => bars.splice(n + 1, 0, emptyBar()));
+        else if (act === "copy") Bars.paste(song, Bars.copy(song, n, n), n + 1);
         else if (act === "clear") { bar.cells = {}; bar.words = bar.words.map(() => ""); bar.part_words = {}; bar.marks = []; }
-        else if (act === "delete") bars.splice(n, 1);
+        else if (act === "delete") Bars.remove(song, n, n);
         else if (act === "start") bar.repeat_start = !bar.repeat_start;
         else if (act === "end") bar.repeat_end = !bar.repeat_end;
         else if (act === "first") bar.ending = bar.ending === 1 ? null : 1;
         else if (act === "second") bar.ending = bar.ending === 2 ? null : 2;
       });
+      settings();
       goTo(act === "after" || act === "copy" ? n + 1 : n, at.voice, 0);
     });
+    // --- Several bars at once: select, copy, cut, paste, empty, delete, transpose ---------------
+    // Copied bars are kept in the browser, so they can be pasted into another song too.
+    const KEPT = "solfasite-bars", CLIP = "application/x-solfasite-bars";
+    let selected = null;  // {start, end}: the bar selected first and the last one chosen
+    const countBars = (n) => (n === 1 ? "1 bar" : `${n} bars`);
+    const kept = () => { try { const found = JSON.parse(localStorage.getItem(KEPT) || "null"); return found?.bars?.length ? found : null; } catch { return null; } };
+    const keep = (bars) => { try { localStorage.setItem(KEPT, JSON.stringify(bars)); return true; } catch { toast("These bars could not be copied: the browser's storage is full", "error"); return false; } };
+    const chosen = () => ({ from: Math.min(selected.start, selected.end), to: Math.max(selected.start, selected.end) });
+    function choose(start, end) {
+      selected = start === null ? null : { start, end };
+      showSelected();
+    }
+    function showSelected() {
+      if (selected && Math.max(selected.start, selected.end) >= song.bars.length) selected = null;
+      const { from, to } = selected ? chosen() : { from: -1, to: -2 };
+      $$("#grid .cbar").forEach((el) => el.classList.toggle("is-selected", Number(el.dataset.bar) >= from && Number(el.dataset.bar) <= to));
+      $("#select-bar").classList.toggle("hidden", !selected);
+      $("#editor").classList.toggle("is-selecting", !!selected);
+      dockHeight();  // the bar of buttons stands just above the keys
+      if (selected) $("#select-text").textContent = from === to ? `Bar ${barName(from)} selected. Press another bar's number to select up to it.` : `Bars ${barName(from)} to ${barName(to)} selected`;
+    }
+    function selectedAct(act) {
+      if (!selected) return;
+      const { from, to } = chosen(), count = countBars(to - from + 1);
+      if (act === "transpose") { openTranspose(from, to); return; }
+      if ((act === "copy" || act === "cut") && !keep(Bars.copy(song, from, to, act === "cut"))) return;
+      choose(null);
+      if (act === "cut" || act === "delete") change(null, () => Bars.remove(song, from, to));
+      else if (act === "clear") change(null, () => {
+        for (const bar of song.bars.slice(from, to + 1)) Object.assign(bar, { cells: {}, words: bar.words.map(() => ""), part_words: {}, marks: [] });
+      });
+      settings();
+      goTo(act === "copy" ? to : from, at.voice, 0);
+      if (act === "copy" || act === "cut") toast(`${count} ${act === "cut" ? "cut" : "copied"}. To paste, press the number of a bar, or Ctrl+V in it.`, "success");
+      else if (act === "delete") toast(`${count} deleted. Undo brings ${to === from ? "it" : "them"} back.`);
+    }
+    // After bar ``n``, or in place of the bars from ``n`` on.
+    function pasteBars(n, over = false) {
+      const bars = kept();
+      if (!bars) return;
+      const count = bars.bars.length, index = over ? n : n + 1, replaced = over ? Math.min(count, song.bars.length - n) : 0;
+      if (song.bars.length - replaced + count > MAX_BARS) { toast(`A song can have ${MAX_BARS} bars`, "error"); return; }
+      change(null, () => Bars.paste(song, bars, index, replaced));
+      if (bars.moved) {  // pasted again, they are a copy: the repeats and signs went with the first
+        keep(Bars.copy(song, index, index + count - 1));
+      }
+      choose(null);
+      settings();
+      goTo(index, at.voice, 0);
+    }
+    $("#select-bar").addEventListener("click", (e) => {
+      const act = e.target.closest("[data-do]")?.dataset.do;
+      if (act === "close") { choose(null); return; }
+      // As Ctrl+C would, so that Ctrl+V pastes them; done here where the browser does not allow that.
+      if (act === "copy" || act === "cut") document.execCommand(act);
+      if (act) selectedAct(act);
+    });
+    for (const act of ["copy", "cut"]) document.addEventListener(act, (e) => {
+      if (!selected || $("dialog[open]")) return;
+      e.preventDefault();
+      e.clipboardData.setData(CLIP, "bars");  // Ctrl+V then means these bars, until something else is copied
+      selectedAct(act);
+    });
+    document.addEventListener("paste", (e) => {
+      if (![...(e.clipboardData?.types || [])].includes(CLIP) || !kept() || $("dialog[open]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      pasteBars(at.bar);
+    }, true);
+    document.addEventListener("keydown", (e) => {
+      if (!selected || $("dialog[open]")) return;
+      if (e.key === "Escape") choose(null);
+      else if (e.key === "Delete" && document.activeElement?.tagName !== "INPUT") { e.preventDefault(); selectedAct("delete"); }
+    });
+
     // Moving a bar: its notes, words and repeat marks go with it. A pickup bar stays first.
     const canMove = (from, to) => to >= 0 && to < song.bars.length && from !== to && !(song.pickup && (from === 0 || to === 0));
     function moveBar(from, to, quiet = false) {
@@ -805,7 +913,8 @@
         if (!quiet && song.pickup && (from === 0 || to === 0)) toast("The pickup bar stays at the start");
         return;
       }
-      change(null, () => { const [bar] = song.bars.splice(from, 1); song.bars.splice(to, 0, bar); });
+      change(null, () => Bars.rearrange(song, () => { const [bar] = song.bars.splice(from, 1); song.bars.splice(to, 0, bar); }));
+      settings();
       goTo(to, at.voice, at.bar === from ? at.pulse : 0);
       showState("Saving…");
     }
@@ -895,7 +1004,7 @@
     $("#title").addEventListener("input", (e) => { title = e.target.value; document.title = `${title || "Untitled song"} · SolfaSite`; touched(); });
     $("#doh").addEventListener("change", (e) => change(null, () => { song.doh = e.target.value; }));
     const showTime = timePicker($("#time"), (time) => {
-      change(null, () => {
+      newTime(() => {
         [song.beats, song.beat_type] = time.split("/").map(Number);
         song.pickup = Math.min(song.pickup, song.beats - 1);
       });
@@ -973,17 +1082,19 @@
       shift = 0;
       showTranspose();
     }
-    $("#transpose-btn").addEventListener("click", () => {
-      $("#tr-part").value = "";
-      for (const id of ["#tr-from", "#tr-to"]) {
+    // With bars selected, those are the bars to move.
+    $("#transpose-btn").addEventListener("click", () => { if (selected) openTranspose(chosen().from, chosen().to); else openTranspose(); });
+    function openTranspose(from = null, to = from) {
+      $("#tr-part").value = from === null ? "" : "bars";
+      for (const [id, bar] of [["#tr-from", from], ["#tr-to", to]]) {
         Object.assign($(id), { min: song.pickup ? 0 : 1, max: song.bars.length - (song.pickup ? 1 : 0) });
-        $(id).value = at.bar + (song.pickup ? 0 : 1);
+        $(id).value = (bar ?? at.bar) + (song.pickup ? 0 : 1);
       }
       trKeys();
       trDialog.returnValue = "";
       trDialog.showModal();
       $("#tr-doh").focus();
-    });
+    }
     for (const id of ["#tr-part", "#tr-from", "#tr-to"]) $(id).addEventListener("change", () => {
       // The key and way chosen stay, unless the first bar chosen now is in another key.
       const chosen = $("#tr-doh").value, by = shift, old = trKey;
@@ -1006,6 +1117,7 @@
         return;
       }
       change(null, () => { song = next; });
+      choose(null);
       settings();
       goTo(at.bar, at.voice, at.pulse);
       const far = Transpose.reach(song, from, to).filter((r) => strain(r, doh));
@@ -1045,7 +1157,7 @@
       const heard = $("#listen").value;
       const pitch = (d) => ({ C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[d[0]] + (d[1] === "#" ? 1 : d[1] === "b" ? -1 : 0) + 12) % 12;
       return {
-        bpm: (song.tempo * (compound() ? 3 : 1) * 4) / song.beat_type,  // the player counts quarters
+        bpm: (song.tempo * (compound(song.beats) ? 3 : 1) * 4) / song.beat_type,  // the player counts quarters
         parts: heard ? [heard] : null,
         dohAt: (index) => pitch(dohAt(first + index)),
       };
@@ -1113,9 +1225,9 @@
     }
     // Which moments the server gives a bar's syllables to (as in compose.py): the melody's first,
     // then the rest of soprano and alto, then the other voices'; within each, one a pulse first.
-    function takers(notes, count) {
+    function takers(notes, count, bar) {
       if (count >= notes.length) return notes.map((_, k) => k);
-      const unit = 4 / song.beat_type, pulse = (k) => Math.floor(notes[k].at / unit + 1e-9);
+      const unit = 4 / timeAt(bar)[1], pulse = (k) => Math.floor(notes[k].at / unit + 1e-9);
       const pick = (pool, need) => {
         if (need >= pool.length) return pool;
         const firsts = pool.filter((k, n) => n === 0 || pulse(k) !== pulse(pool[n - 1]));
@@ -1147,13 +1259,13 @@
       for (let k = which - 1; k >= 0; k--) places[k] = Math.min(places[k], places[k + 1] - 1);
       if (places[0] < 0 || places[places.length - 1] >= notes.length) { toast("There is no room for the other words of this bar", "error"); return false; }
       // As few marks as will do: the words alone when the server would put them there anyway.
-      const plain = takers(notes, words.length);
+      const plain = takers(notes, words.length, bar);
       let text;
       if (plain.every((k, n) => k === places[n])) text = words.map((w) => w.text + (w.on ? "-" : "")).join(" ");
       else {
         const last = places[places.length - 1];
         text = notes.slice(0, last + 1).map((_, k) => { const n = places.indexOf(k); return n < 0 ? "_" : words[n].text + (words[n].on ? "-" : ""); }).join(" ");
-        if (!takers(notes, last + 1).every((k, n) => k === n)) text += " _".repeat(notes.length - last - 1);
+        if (!takers(notes, last + 1, bar).every((k, n) => k === n)) text += " _".repeat(notes.length - last - 1);
       }
       change(null, () => {
         const line = song.bars[bar].words;

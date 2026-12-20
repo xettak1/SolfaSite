@@ -143,3 +143,14 @@
 .reach b { font-weight: 600; }
 .reach s { color: var(--muted); margin-right: 6px; }
 .reach small { grid-column: 2; font-size: 12.5px; color: #9a3412; }
+
+/* Several bars selected, and what can be done with them */
+.cbar.is-selected { background: #dcebec; box-shadow: inset 0 0 0 2px var(--brand, #1f5f64); }
+#select-bar { position: fixed; z-index: 45; left: 50%; bottom: calc(var(--dock, 60px) + 12px); transform: translateX(-50%); display: flex; flex-wrap: wrap;
+  align-items: center; justify-content: center; gap: 6px; width: max-content; max-width: calc(100vw - 16px); padding: 8px 12px; background: var(--surface, #fff);
+  border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg); font-size: 13px; }
+#select-bar.hidden { display: none; }
+/* On a phone the keys make room for the bars while selecting. */
+@media (max-width: 640px) { #editor.is-selecting #dock { display: none; } #select-text { flex-basis: 100%; margin: 0; text-align: center; } }
+#select-text { margin-right: 8px; font-weight: 500; }
+#bar-menu { max-height: calc(100vh - 16px); overflow-y: auto; }

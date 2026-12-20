@@ -241,3 +241,34 @@ def test_notes_read_into_the_wrong_voice_can_be_moved_or_swapped() -> None:
     events = moved.measures[1].events
     assert _line(events, "T") == ["E3/1", "D3/1", "C3/2"]
     assert _line(events, "B") == ["r/2", "C3/2"]
+
+
+def test_a_time_set_at_a_bar_holds_from_there_on() -> None:
+    bar = {"S": "d :r :m :f", "words": "one two three"}
+    song = _song(bar, bar, bar, {"S": "d :r :m :d :r :m", "words": "a b c d e f"}, bar)
+    song.bars[1].time, song.bars[3].time, song.bars[4].time = "3/4", "6/8", "4/4"
+    built = build_song(song, "Time change")
+    assert not built.problems
+    measures = built.score.measures
+    assert [f"{m.time_signature.numerator}/{m.time_signature.denominator}" for m in measures if m.time_signature] == [
+        "4/4", "3/4", "3/4", "6/8", "4/4",
+    ]
+    assert [m.start_offset for m in measures] == ["0", "4", "7", "10", "13"]
+    assert _line(measures[1].events) == ["C4/1", "D4/1", "E4/1"]
+    assert _line(measures[3].events)[:2] == ["C4/1/2", "D4/1/2"]
+    assert [e.lyric for e in measures[3].events] == list("abcdef")
+    conversion = convert_score(built.score, built.context)
+    import pypdfium2 as pdfium
+
+    profile = ProfileRegistry().get("curwen_la_minor_v1")
+    text = pdfium.PdfDocument(render_sheet_pdf(built.score, conversion, profile, "solfa"))[0].get_textpage()
+    printed = text.get_text_range()
+    assert "3/4" in printed and "6/8" in printed and printed.count("4/4") == 1
+
+
+def test_the_first_bar_time_is_the_song_s() -> None:
+    song = Song(bars=[SongBar(time="3/4"), SongBar()])
+    assert (song.beats, song.beat_type, song.bars[0].time) == (3, 4, None)
+    for wrong in ("13/4", "0/4", "3/5", "3"):
+        with pytest.raises(ValidationError):
+            Song(bars=[SongBar(), SongBar(time=wrong)])

@@ -60,8 +60,7 @@ const Transpose = (function () {
     return ["S", "A", "T", "B"].filter((voice) => song.voices.includes(voice)).map((voice) => {
       const [lowest, highest] = H.RANGE[voice], found = { voice, low: null, high: null, tooLow: [], tooHigh: [], lowest, highest };
       for (let n = from; n <= to; n += 1) {
-        const pulses = n === 0 && song.pickup ? song.pickup : song.beats;
-        const pitches = (song.bars[n].cells?.[voice] || []).slice(0, pulses)
+        const pitches = (song.bars[n].cells?.[voice] || []).slice(0, H.pulses(song, n))
           .flatMap((cell) => H.slots(cell)).map((slot) => H.pitchOf(song, voice, slot.text, n)).filter((pitch) => pitch !== null);
         if (!pitches.length) continue;
         const low = Math.min(...pitches), high = Math.max(...pitches);

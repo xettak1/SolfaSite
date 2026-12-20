@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -76,6 +76,7 @@ class SongBar(BaseModel):
     repeat_end: bool = False
     ending: int | None = Field(default=None, ge=1, le=4)
     doh: str | None = Field(default=None, pattern="^[A-G][b#]?$")  # a new key from this bar on
+    time: str | None = Field(default=None, pattern="^([1-9]|1[0-2])/[248]$")  # a new time from this bar on
     marks: list[SongMark] = Field(default_factory=list, max_length=60)
 
     @field_validator("cells")
@@ -113,6 +114,9 @@ class Song(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> Song:
+        if self.bars[0].time:  # the first bar's time is the song's
+            self.beats, self.beat_type = _time_of(self.bars[0].time)
+            self.bars[0].time = None
         if self.pickup >= self.beats:
             raise ValueError("a pickup is shorter than a full bar")
         if len(set(self.voices)) != len(self.voices):
@@ -121,8 +125,23 @@ class Song(BaseModel):
             signature_of(doh)
         return self
 
-    def pulses(self, index: int) -> int:
-        return self.pickup if index == 0 and self.pickup else self.beats
+    def times(self) -> list[tuple[int, Literal[2, 4, 8]]]:
+        """The time of every bar: one set at a bar holds until another bar sets one."""
+        now = (self.beats, self.beat_type)
+        found = []
+        for bar in self.bars:
+            now = _time_of(bar.time) if bar.time else now
+            found.append(now)
+        return found
+
+    def lengths(self) -> list[int]:
+        """How many pulses each bar has."""
+        return [self.pickup if index == 0 and self.pickup else beats for index, (beats, _) in enumerate(self.times())]
+
+
+def _time_of(text: str) -> tuple[int, Literal[2, 4, 8]]:
+    beats, beat_type = text.split("/")
+    return int(beats), cast(Literal[2, 4, 8], int(beat_type))
 
 
 class Problem(BaseModel):
@@ -170,10 +189,11 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
         }
 
     references = {doh: references_of(doh) for doh in fifths_of}
-    pulse = Fraction(4, song.beat_type)
+    times, lengths = song.times(), song.lengths()
+    units = [Fraction(4, beat_type) for _, beat_type in times]  # one pulse of each bar
     starts = [Fraction(0)]
-    for index in range(len(song.bars)):
-        starts.append(starts[-1] + pulse * song.pulses(index))
+    for unit, count in zip(units, lengths, strict=True):
+        starts.append(starts[-1] + unit * count)
     problems: list[Problem] = []
     by_bar: list[list[MusicEvent]] = [[] for _ in song.bars]
 
@@ -183,8 +203,9 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
         slur_from: tuple[int, int] = (0, 0)
         for index, bar in enumerate(song.bars):
             cells = bar.cells.get(voice, [])
+            pulse = units[index]
             count = 0
-            for number in range(song.pulses(index)):
+            for number in range(lengths[index]):
                 text, opens, closes = _slur_marks(cells[number].strip() if number < len(cells) else "")
                 start = starts[index] + pulse * number
                 symbol_number = -1
@@ -242,11 +263,11 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
                                     message="This slur is not closed; put ) after its last note."))
 
     problems.extend(_lost_signs(song))
-    _put_main_words(song, voices, by_bar, problems, starts, pulse)
+    _put_main_words(song, voices, by_bar, problems, starts, units)
     # In a bar where a voice has words of its own it sings them; elsewhere it sings the main words.
     for voice in voices[1:]:
         if voice in song.own_words:
-            _put_words(song, voice, by_bar, problems, starts, pulse,
+            _put_words(song, voice, by_bar, problems, starts, units,
                        _own_lines(voice), own=True)
     score = NormalizedScore(
         movement_title=title,
@@ -261,12 +282,12 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
             Measure(
                 measure_id=f"m{index + 1}",
                 number=index + (0 if song.pickup else 1), label=str(index + (0 if song.pickup else 1)),
-                time_signature=TimeSignature(numerator=song.beats, denominator=song.beat_type),
+                time_signature=TimeSignature(numerator=times[index][0], denominator=times[index][1]),
                 key_signature=KeySignature(fifths=fifths_of[dohs[index]], mode="major"),
                 is_pickup=index == 0 and song.pickup > 0,
                 repeat_start=bar.repeat_start, repeat_end=bar.repeat_end, repeat_ending=bar.ending,
                 start_offset=format_fraction(starts[index]), events=by_bar[index],
-                markings=_markings(song, index, voices, pulse),
+                markings=_markings(song.bars[index], lengths[index], voices, units[index]),
             )
             for index, bar in enumerate(song.bars)
         ],
@@ -274,7 +295,7 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
     return BuiltSong(score, KeyContext(tonic=song.doh, mode="major", source="user"), problems)
 
 
-def _markings(song: Song, index: int, voices: list[Voice], pulse: Fraction) -> list[Marking]:
+def _markings(bar: SongBar, count: int, voices: list[Voice], pulse: Fraction) -> list[Marking]:
     """The markings of one bar. One for a single voice names it, as they all print above the music."""
     printed = {"crescendo": "cresc.", "diminuendo": "dim."}
     return [
@@ -283,8 +304,8 @@ def _markings(song: Song, index: int, voices: list[Voice], pulse: Fraction) -> l
             text=f"{mark.voice}: {printed.get(mark.value, mark.value)}"
             if mark.voice and mark.value != "stop" else None,
         )
-        for mark in sorted(song.bars[index].marks, key=lambda mark: mark.pulse)
-        if mark.pulse < song.pulses(index) and (mark.voice is None or mark.voice in voices)
+        for mark in sorted(bar.marks, key=lambda mark: mark.pulse)
+        if mark.pulse < count and (mark.voice is None or mark.voice in voices)
     ]
 
 
@@ -380,7 +401,7 @@ def _sung_notes(notes: list[MusicEvent], count: int, pulse_of: dict[str, int]) -
 
 def _put_words(
     song: Song, voice: Voice, by_bar: list[list[MusicEvent]], problems: list[Problem],
-    starts: list[Fraction], pulse: Fraction, lines_of: Callable[[SongBar], list[str]], own: bool = False,
+    starts: list[Fraction], units: list[Fraction], lines_of: Callable[[SongBar], list[str]], own: bool = False,
 ) -> None:
     """Give the syllables of a bar to the notes struck in ``voice`` (see ``_sung_notes``):
     the main words to the top voice, or a voice's own words to it (``own``)."""
@@ -401,7 +422,7 @@ def _put_words(
                     message=f"{len(syllables)} syllables but {len(notes)} "
                     f"note{'' if len(notes) == 1 else 's'} in the {_NAMES[voice].lower()}.",
                 ))
-            pulse_of = {note.event_id: int((note.onset_f - starts[index]) // pulse) for note in notes}
+            pulse_of = {note.event_id: int((note.onset_f - starts[index]) // units[index]) for note in notes}
             for note, (text, goes_on) in zip(_sung_notes(notes, len(syllables), pulse_of), syllables, strict=False):
                 if text == "_":
                     continue
@@ -450,7 +471,7 @@ def _sung_places(places: list[Fraction], count: int, pulse_of: Callable[[Fractio
 
 def _put_main_words(
     song: Song, voices: list[Voice], by_bar: list[list[MusicEvent]], problems: list[Problem],
-    starts: list[Fraction], pulse: Fraction,
+    starts: list[Fraction], units: list[Fraction],
 ) -> None:
     """The main words are the whole choir's.
 
@@ -477,7 +498,7 @@ def _put_main_words(
                     message=f"{len(syllables)} syllables but notes in only {len(moments)} "
                     f"place{'' if len(moments) == 1 else 's'} of this bar.",
                 ))
-            pulse_of = lambda moment, start=starts[index]: int((moment - start) // pulse)  # noqa: E731
+            pulse_of = lambda moment, start=starts[index], unit=units[index]: int((moment - start) // unit)  # noqa: E731
             # The melody's notes first, then the rest of soprano and alto, then the lower voices.
             tiers = [[voices[0]], above, voices]
             chosen: list[Fraction] = []

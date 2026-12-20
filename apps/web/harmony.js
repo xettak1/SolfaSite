@@ -38,7 +38,12 @@ const Harmony = (function () {
     for (let n = Math.min(bar, song.bars.length - 1); n >= 0; n -= 1) if (song.bars[n].doh) return song.bars[n].doh;
     return song.doh;
   }
-  const pulses = (song, bar) => (bar === 0 && song.pickup ? song.pickup : song.beats);
+  // The time in a bar, as [beats, beat type]: the last one set at or before it, else the song's.
+  function timeAt(song, bar) {
+    for (let n = Math.min(bar, song.bars.length - 1); n >= 0; n -= 1) if (song.bars[n].time) return song.bars[n].time.split("/").map(Number);
+    return [song.beats, song.beat_type];
+  }
+  const pulses = (song, bar) => (bar === 0 && song.pickup ? song.pickup : timeAt(song, bar)[0]);
 
   // One pulse as typed -> [{at, text}], ``at`` being its place in the pulse. The same
   // reading as the API's: "." is the half, "," a quarter step unless it is a low mark.
@@ -162,6 +167,6 @@ const Harmony = (function () {
         .map(({ pitch, chord }) => ({ text: write(key, voice, pitch), chord: chord.id, tones: spell(chord), sung: pitch === mine })),
     };
   }
-  return { suggest, sounding, slots, pitchOf, dohAt, dohOf, NOTES, RANGE };
+  return { suggest, sounding, slots, pitchOf, dohAt, dohOf, timeAt, pulses, NOTES, RANGE };
 })();
 if (typeof module !== "undefined") module.exports = Harmony;
