@@ -188,8 +188,10 @@ def _convert(job_id: str, options: dict[str, str | None], *, redelivered: bool) 
                     return {"status": job.status}
                 job.stage, job.progress = "import", 45
                 db.commit()
-                pdf = raw if Path(upload.filename).suffix.lower() == ".pdf" else None
-                musicxml_bytes, corrections = correct_recognised(musicxml_bytes, pdf)
+                is_pdf = Path(upload.filename).suffix.lower() == ".pdf"
+                musicxml_bytes, corrections = correct_recognised(
+                    musicxml_bytes, pdf=raw if is_pdf else None, picture=None if is_pdf else raw
+                )
                 omr_findings.extend(corrections)
                 score, import_findings = musicxml_to_score(musicxml_bytes, origin=upload.filename)
                 omr_findings.extend(fold_stray_parts(score) + drop_empty_parts(score))

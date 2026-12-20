@@ -177,6 +177,17 @@ class ReadBar:
 
 
 @dataclass
+class SungLine:
+    """One printed row of words under a line of music, with the voices that sing it. The first
+    of them leads; the others take what is sung while it holds."""
+
+    voices: tuple[str, ...]
+    verse: int
+    bars: range
+    syllables: list[Syllable]
+
+
+@dataclass
 class TonicLayout:
     title: str
     doh: TonicPitch | None
@@ -193,6 +204,8 @@ class TonicLayout:
     # Per bar: lines printed between soprano and alto, sung by the soprano alone (a call the
     # others answer on the words between alto and tenor).
     top_words: list[list[list[Syllable]]] = field(default_factory=list)
+    # The words of a scanned sheet, a line of music at a time.
+    sung: list[SungLine] = field(default_factory=list)
     # Per bar: markings printed above the soprano line, as (x, kind, value, text).
     marks: list[list[tuple[float, str, str, str]]] = field(default_factory=list)
     composer: str | None = None
@@ -1541,6 +1554,17 @@ def _attach_words(
                 done, missed = _place_line(line, notes, verse)
                 placed += done
                 unplaced.extend([f"m{index + 1}"] * missed)
+    for row in layout.sung:
+        # A note inside a slur is sung on the syllable before it.
+        notes = [
+            [(x, event) for index in row.bars if index < bar_count for x, event in struck[voice][index]
+             if event.slur not in ("continue", "stop")]
+            for voice in row.voices if voice in struck
+        ]
+        if notes:
+            done, missed = _place_line(row.syllables, notes, row.verse)
+            placed += done
+            unplaced.extend([f"m{row.bars.start + 1}"] * missed)
     findings: list[VerificationFinding] = []
     if placed:
         findings.append(

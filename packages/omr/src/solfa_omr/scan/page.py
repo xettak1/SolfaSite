@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass, replace
 
 import cv2
@@ -11,6 +12,7 @@ from solfa_omr.scan.letters import HEIGHT, PAD
 
 # Every page is brought to the size of type the reader knows: about this far from voice to voice.
 VOICE_GAP = 58.0
+_PDF_WIDTH = 2500  # pixels a PDF page is drawn at before it is brought to the reader's size
 _WIDTHS = (1800, 2500, 1300, 3400)  # tried in turn; the first suits a page of one column
 
 
@@ -48,6 +50,24 @@ class Page:
     ink: np.ndarray
     feet: np.ndarray  # middle and foot of every letter-sized mark
     systems: list[System]
+
+
+def pictures(data: bytes, is_pdf: bool) -> list[np.ndarray]:
+    """Every page in grey."""
+    from PIL import Image, ImageOps
+
+    if not is_pdf:
+        with Image.open(io.BytesIO(data)) as image:
+            return [np.asarray(ImageOps.exif_transpose(image).convert("L"))]
+    import pypdfium2 as pdfium
+
+    document = pdfium.PdfDocument(data)
+    try:
+        return [
+            np.asarray(page.render(scale=_PDF_WIDTH / page.get_size()[0]).to_pil().convert("L")) for page in document
+        ]
+    finally:
+        document.close()
 
 
 def _clean(grey: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -202,18 +222,23 @@ def moved(page: Page, system: System, rows: tuple[int, int, int, int]) -> System
     return replace(system, bars=bars)
 
 
-def _find(grey: np.ndarray) -> Page:
+def cleaned(grey: np.ndarray) -> Page:
+    """A page with its shade taken out and its letters found, but no music sought."""
     paper, ink = _clean(grey)
-    chains = _chains(_bar_lines(ink), grey.shape[1])
     _, _, boxes, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
     feet = np.array(
         [(x + w / 2, y + h) for x, y, w, h, area in boxes[1:] if 14 <= h <= 42 and 5 <= w <= 42 and area > 50]
     ).reshape(-1, 2)
-    systems = [
-        System(min(line.top for line in chain), max(line.bottom for line in chain), _bars(chain, feet))
-        for chain in chains
+    return Page(paper, ink, feet, [])
+
+
+def _find(grey: np.ndarray) -> Page:
+    page = cleaned(grey)
+    page.systems = [
+        System(min(line.top for line in chain), max(line.bottom for line in chain), _bars(chain, page.feet))
+        for chain in _chains(_bar_lines(page.ink), grey.shape[1])
     ]
-    return Page(paper, ink, feet, systems)
+    return page
 
 
 def _voice_gap(page: Page) -> float:
@@ -223,7 +248,7 @@ def _voice_gap(page: Page) -> float:
 def _tilt(grey: np.ndarray) -> float:
     """How far the lines of print lean, in degrees: levelled, rows of print and the gaps
     between them stand out most sharply."""
-    small = _resized(grey, 700)
+    small = resized(grey, 700)
     shade = cv2.GaussianBlur(small, (0, 0), 12)
     ink = (small < 0.8 * shade).astype(np.float32)
     ink[:, :35] = ink[:, -35:] = 0  # the dark edges of a page say nothing of its print
@@ -252,11 +277,11 @@ def find_music(grey: np.ndarray) -> Page:
     """The music on a page picture (grey, 0 black to 255 white) of any size."""
     page = Page(grey, grey < 0, np.zeros((0, 2)), [])
     for width in _WIDTHS:
-        page = _find(_resized(grey, width))
+        page = _find(resized(grey, width))
         if page.systems:
             gap = _voice_gap(page)
             if abs(gap / VOICE_GAP - 1) > 0.08:  # a smaller or larger print than the reader learned
-                again = _find(_resized(grey, round(width * VOICE_GAP / gap)))
+                again = _find(resized(grey, round(width * VOICE_GAP / gap)))
                 if sum(len(s.bars) for s in again.systems) >= sum(len(s.bars) for s in page.systems):
                     page = again
             break
@@ -264,7 +289,7 @@ def find_music(grey: np.ndarray) -> Page:
     return page
 
 
-def _resized(grey: np.ndarray, width: int) -> np.ndarray:
+def resized(grey: np.ndarray, width: int) -> np.ndarray:
     scale = width / grey.shape[1]
     way = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
     size = (width, max(1, round(grey.shape[0] * scale)))

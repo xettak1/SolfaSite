@@ -17,7 +17,7 @@ from defusedxml.common import DefusedXmlException
 from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import NormalizedScore
 from solfa_omr.clefs import correct_octave_clefs
-from solfa_omr.staff_words import place_printed_credits, place_printed_words
+from solfa_omr.staff_words import place_printed_credits, place_printed_words, place_scanned_words
 from solfa_omr.ties import correct_ties
 from solfa_omr.timing import correct_timing
 
@@ -35,11 +35,14 @@ def _score_xml(data: bytes) -> bytes | None:
     return None
 
 
-def correct_recognised(data: bytes, pdf: bytes | None = None) -> tuple[bytes, list[VerificationFinding]]:
+def correct_recognised(
+    data: bytes, pdf: bytes | None = None, picture: bytes | None = None
+) -> tuple[bytes, list[VerificationFinding]]:
     """Return recogniser output (MusicXML or MXL) with known misreadings undone.
 
     ``pdf`` is the sheet it was read from, when that was a PDF: its own text is
-    a better source for the words than character recognition. Data that needs no
+    a better source for the words than character recognition. A PDF without text, or a
+    ``picture``, has its words read from the print. Data that needs no
     correction, or that cannot be read here, comes back unchanged; the importer
     reports unreadable files.
     """
@@ -57,8 +60,10 @@ def correct_recognised(data: bytes, pdf: bytes | None = None) -> tuple[bytes, li
     findings += correct_ties(root)  # before the words: a held note takes no new syllable
     credited = False
     if pdf is not None:
-        findings += place_printed_words(root, pdf)
+        findings += place_printed_words(root, pdf) or place_scanned_words(root, pdf, is_pdf=True)
         credited = place_printed_credits(root, pdf)
+    elif picture is not None:
+        findings += place_scanned_words(root, picture, is_pdf=False)
     if not findings and not credited:
         return data, []
     return ET.tostring(root, encoding="utf-8", xml_declaration=True), findings

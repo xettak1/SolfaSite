@@ -56,8 +56,8 @@ def _shifted(x: np.ndarray, by: int) -> np.ndarray:
     return out
 
 
-def _probabilities(strips: list[np.ndarray]) -> list[np.ndarray]:
-    """Per strip (grey, 0 black to 255 white): columns x letters."""
+def run_network(strips: list[np.ndarray], layers: list[np.ndarray]) -> list[np.ndarray]:
+    """Per strip (grey, 0 black to 255 white): the chance of each letter at each column."""
     columns = max(strip.shape[1] for strip in strips) // 2 + 2 * PAD
     x = np.zeros((len(strips), columns, HEIGHT), np.float32)
     lengths = []
@@ -67,14 +67,18 @@ def _probabilities(strips: list[np.ndarray]) -> list[np.ndarray]:
         ink = (ink[:, ::2] + ink[:, 1::2]) / 2
         x[number, PAD : PAD + ink.shape[1]] = ink.T
         lengths.append(min(columns, ink.shape[1] + 2 * PAD))
-    layers = _weights()
     for step, reach in enumerate((_WINDOW, _NEAR, _FAR)):
         seen = np.concatenate([_shifted(x, by) for by in reach], axis=2)
         x = np.maximum(seen @ layers[2 * step] + layers[2 * step + 1], 0)
     score = x @ layers[6] + layers[7]
     score = np.exp(score - score.max(2, keepdims=True)).astype(np.float64)
     score /= score.sum(2, keepdims=True)
-    return [_dotted(strip, score[number, : lengths[number]]) for number, strip in enumerate(strips)]
+    return [score[number, : lengths[number]] for number in range(len(strips))]
+
+
+def _probabilities(strips: list[np.ndarray]) -> list[np.ndarray]:
+    """Per strip of one voice of a bar: columns x letters."""
+    return [_dotted(strip, score) for strip, score in zip(strips, run_network(strips, _weights()), strict=True)]
 
 
 def _dotted(strip: np.ndarray, score: np.ndarray) -> np.ndarray:

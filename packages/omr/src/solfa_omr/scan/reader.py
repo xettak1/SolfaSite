@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 import re
 import shutil
 import subprocess
@@ -19,11 +18,14 @@ from music_engine.models.score import KeyContext, NormalizedScore
 from music_engine.solfa.profiles import DEFAULT_PROFILE_ID, ProfileRegistry
 from music_engine.theory.keys import TonicPitch, parse_tonic, transpose_tonic
 from solfa_omr.scan.letters import NOTE, Reading, beats, read_page, usual_beats
-from solfa_omr.scan.page import Page, System, find_music, levelled, moved, place_of, slurs, strips
+from solfa_omr.scan.page import Page, System, find_music, levelled, moved, pictures, place_of, slurs, strips
+from solfa_omr.scan.words import ReadRow, read_words
 from solfa_omr.tonic_layout import (
     VOICE_LABELS,
     VOICES,
     ReadBar,
+    SungLine,
+    Syllable,
     Token,
     TonicKeyError,
     TonicLayout,
@@ -39,9 +41,9 @@ _SOLFA = 0.3  # a line whose middle reading is less certain than this is not sol
 # Where else the four voices may stand, in rows below the place first found for them: all a row
 # lower or higher, or with words between alto and tenor, between soprano and alto, or between both.
 _ROWS = ((0, 0, 0, 0), (1, 1, 1, 1), (-1, -1, -1, -1), (0, 0, 1, 1), (0, 1, 1, 1), (0, 1, 2, 2))
-_PAGE_WIDTH = 2500  # pixels a PDF page is drawn at before it is brought to the reader's size
 # Places on one line of music stay apart from those on every other.
 _LINE = 100_000.0
+_POINTS = 3.0  # the reader's pixels to one of the units typed sheets are measured in
 
 _TOKEN = re.compile(rf"(?P<note>{NOTE})|(?P<hold>-)|(?P<sep>[:/])|(?P<sub>[.,])")
 _SMALL = r"(?:[drmfslt][ea]?[12^]?|-)?"
@@ -76,36 +78,21 @@ class _Bar:
     pulses: int
     stroke: int | None  # the pulse the half-bar stroke stands before
     doubts: set[str] = field(default_factory=set)
+    lines: tuple[int, ...] = ()  # the line of music it stands on; two when it was cut in half
 
 
 @dataclass
 class _Line:
-    """One line of music as read: its bars, its slurs, and the key printed over it."""
+    """One line of music as read: its bars, its slurs, its words, and the key printed over it."""
 
+    number: int
     bars: list[_Bar]
     slurs: dict[str, list[tuple[float, float]]]
     key: TonicPitch | None = None
     minor: bool = False
     time: tuple[int, int] | None = None
     key_unclear: bool = False
-
-
-def _pictures(data: bytes, is_pdf: bool) -> list[np.ndarray]:
-    """Every page in grey."""
-    from PIL import Image, ImageOps
-
-    if not is_pdf:
-        with Image.open(io.BytesIO(data)) as image:
-            return [np.asarray(ImageOps.exif_transpose(image).convert("L"))]
-    import pypdfium2 as pdfium
-
-    document = pdfium.PdfDocument(data)
-    try:
-        return [
-            np.asarray(page.render(scale=_PAGE_WIDTH / page.get_size()[0]).to_pil().convert("L")) for page in document
-        ]
-    finally:
-        document.close()
+    words: list[ReadRow] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- the key line
@@ -240,13 +227,13 @@ def _line(page: Page, system: System, read: list[list[Reading]], number: int) ->
                 voice: _tokens(reading, [number * _LINE + place_of(box, column) for column in reading.columns])
                 for voice, reading in zip(VOICES, readings, strict=True)
             },
-            len(pattern) + 1, pattern.index("/") + 1 if "/" in pattern else None, _doubts(readings),
+            len(pattern) + 1, pattern.index("/") + 1 if "/" in pattern else None, _doubts(readings), (number,),
         ))
     drawn = {
         voice: [(number * _LINE + left, number * _LINE + right) for left, right in lines]
         for voice, lines in zip(VOICES, slurs(page, system), strict=True)
     }
-    return _Line(bars, drawn)
+    return _Line(number, bars, drawn)
 
 
 def _doubtful(readings: list[list[Reading]]) -> float:
@@ -317,10 +304,37 @@ def _join_split_bars(bars: list[_Bar], numerator: int) -> list[_Bar]:
                                                      else 0.0), *bar.tokens[voice]]
                 for voice in VOICES
             }
-            joined[-1] = _Bar(tokens, numerator, before.stroke, before.doubts | bar.doubts)
+            joined[-1] = _Bar(tokens, numerator, before.stroke, before.doubts | bar.doubts, before.lines + bar.lines)
         else:
             joined.append(bar)
     return joined
+
+
+def _sung(lines: list[_Line], bars: list[_Bar]) -> list[SungLine]:
+    """Who sings the rows of words. Under the bass they are everyone's, unless other rows stand
+    between the voices: then each row belongs to the voices above it."""
+    sung = []
+    most = max((sum(row.where == "under" for row in line.words) for line in lines[:-1]), default=1)
+    for line in lines:
+        over = [index for index, bar in enumerate(bars) if line.number in bar.lines]
+        stand = {row.where for row in line.words}
+        singers: dict[str, tuple[str, ...]] = {
+            "top": ("S",),
+            "middle": ("A",) if "top" in stand else ("S", "A"),
+            "low": ("T",) if stand & {"top", "middle"} else ("S", "A", "T"),
+            "under": VOICES if stand == {"under"} else ("B",) if "low" in stand
+            else ("T", "B") if "middle" in stand else ("A", "T", "B"),
+        }
+        verses = Counter[str]()
+        for row in line.words:
+            verses[row.where] += 1
+            if line is lines[-1] and verses[row.where] > max(most, 1):
+                continue  # the verses printed after the tune
+            syllables = [
+                Syllable(said.text, (line.number * _LINE + said.x) / _POINTS, said.syllabic) for said in row.syllables
+            ]
+            sung.append(SungLine(tuple(singers[row.where]), verses[row.where], range(over[0], over[-1] + 1), syllables))
+    return sung
 
 
 def _mark_slurs(bars: list[ReadBar], lines: list[tuple[float, float]]) -> None:
@@ -359,7 +373,7 @@ def read_scan_layout(data: bytes, *, is_pdf: bool) -> TonicLayout:
     """Every line of printed sol-fa in a scan -> per-voice bars, as the typed sheets give them."""
     lines: list[_Line] = []
     lost = 0
-    for picture in _pictures(data, is_pdf):
+    for picture in pictures(data, is_pdf):
         page, read_systems = _read_page(picture)
         systems = page.systems
         for number, (system, readings) in enumerate(read_systems):
@@ -372,6 +386,7 @@ def read_scan_layout(data: bytes, *, is_pdf: bool) -> TonicLayout:
                 text = _heading(page, system, systems[number - 1] if number else None)
                 (line.key, line.minor), line.time = key_in(text), time_in(text)
                 line.key_unclear = line.key is not None and not _CLEAR_KEY.search(text)
+                line.words = read_words(page, system, systems[number + 1] if number + 1 < len(systems) else None)
                 lines.append(line)
     if not lines:
         raise TonicScanError("The pages are pictures, and no printed sol-fa in four voices could be read on them")
@@ -411,6 +426,9 @@ def read_scan_layout(data: bytes, *, is_pdf: bool) -> TonicLayout:
                 bar.doubts.add(voice)
             bars.append(made)
         _mark_slurs(bars, [drawn for line in lines for drawn in line.slurs[voice]])
+        for made in bars:
+            for item in made.items:
+                item.x /= _POINTS
         voice_bars[voice] = bars
     first_number = 0 if read[0].pulses < numerator else 1
     for index, bar in enumerate(read):
@@ -421,7 +439,9 @@ def read_scan_layout(data: bytes, *, is_pdf: bool) -> TonicLayout:
                 message=f"Bar {index + first_number} ({names}): the print is hard to read here. Check it against "
                         "the sheet.",
             ))
-    return TonicLayout("", lines[0].key, lines[0].minor, numerator, denominator, voice_bars, findings)
+    return TonicLayout(
+        "", lines[0].key, lines[0].minor, numerator, denominator, voice_bars, findings, sung=_sung(lines, read),
+    )
 
 
 def parse_scan(

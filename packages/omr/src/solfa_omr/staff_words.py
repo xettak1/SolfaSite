@@ -14,8 +14,10 @@ from __future__ import annotations
 import ctypes
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from xml.etree import ElementTree as ET
+
+import numpy as np
 
 from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import LyricVerse, MusicEvent
@@ -30,11 +32,18 @@ from solfa_omr.tonic_layout import (
     header_credits,
 )
 
+if TYPE_CHECKING:
+    from solfa_omr.scan.page import Page
+
 _STAFF_HEIGHT = 40.0  # tenths, by definition in MusicXML
 _SAME_COLUMN = 8.0  # tenths: notes struck together
 _ABOVE_STAFF = 12.0  # tenths a words line may climb into the staff it belongs to
 _ROOM = 12.0  # points between the middles of two syllables of one line
 _SHAPES = {"x", "X", "q", "Q"}
+_READ_WIDTH = 2000  # pixels a picture is first brought to, to see how large its words are
+_LETTER = 18.0  # pixels: how tall a small letter must be for the reader of words
+_POINTS_WIDE = 595.0  # a page is taken to be this wide, as the PDFs are
+_WORTH = 0.6  # the words read must be at least this share of those the recogniser found
 
 
 # --------------------------------------------------------------------------- the page's text
@@ -350,6 +359,34 @@ def _lines_by_staff(system: _System, following: _System | None, lines: list[Text
     return under
 
 
+def _place_rows(system: _System, under: dict[int, list[list[Syllable]]], scale: float) \
+        -> tuple[int, int, list[_Struck]]:
+    """Put the verses under each staff on its notes. Gives how many syllables were placed and
+    left out, and the notes; ``scale`` brings the notes' places to those of the words."""
+    placed = missed = 0
+    columns = [[(x * scale, s) for x, s in staff.columns] for staff in system.staves]
+    last = len(columns) - 1
+    if last > 0:  # words under the bottom staff are the bass's own
+        columns[last] = [(x * scale, s) for x, s in system.staves[last].lowest]
+    for staff, verses in under.items():
+        # Words between two staves are for both; the upper one leads.
+        below = columns[staff + 1 : staff + 2]
+        notes = cast("list[list[tuple[float, MusicEvent]]]", [columns[staff], *below])
+        for verse, syllables in enumerate(verses, start=1):
+            done, left_out = _place_line(syllables, notes, verse)
+            placed += done
+            missed += left_out
+    return placed, missed, [s for staff in columns for _x, s in staff]
+
+
+def _replace_lyrics(root: ET.Element, struck: list[_Struck]) -> None:
+    for note in root.iterfind("part/measure/note"):
+        for lyric in note.findall("lyric"):
+            note.remove(lyric)
+    for item in struck:
+        _write_lyrics(item.note, item)
+
+
 def _write_lyrics(note: ET.Element, struck: _Struck) -> None:
     verses = [(1, struck.lyric, struck.lyric_syllabic)] if struck.lyric else []
     verses += [(v.verse, v.text, v.syllabic) for v in struck.more_lyrics]
@@ -390,29 +427,109 @@ def place_printed_words(root: ET.Element, pdf: bytes) -> list[VerificationFindin
             for index, system in here:
                 following = systems[index + 1] if index + 1 < len(systems) else None
                 under = _lines_by_staff(system, following, lines, scale, page.get_height())
-                columns = [[(x * scale, s) for x, s in staff.columns] for staff in system.staves]
-                last = len(columns) - 1
-                if last > 0:  # words under the bottom staff are the bass's own
-                    columns[last] = [(x * scale, s) for x, s in system.staves[last].lowest]
-                for staff, printed in under.items():
-                    # Words between two staves are for both; the upper one leads.
-                    below = columns[staff + 1 : staff + 2]
-                    notes = cast("list[list[tuple[float, MusicEvent]]]", [columns[staff], *below])
-                    for verse, syllables in enumerate(_verses(printed), start=1):
-                        done, left_out = _place_line(syllables, notes, verse)
-                        placed += done
-                        missed += left_out
-                struck.extend(s for staff in columns for _x, s in staff)
+                verses = {staff: _verses(printed) for staff, printed in under.items()}
+                done, left_out, notes = _place_rows(system, verses, scale)
+                placed += done
+                missed += left_out
+                struck += notes
     finally:
         document.close()
     if not placed:
         return []
-    for note in root.iterfind("part/measure/note"):
-        for lyric in note.findall("lyric"):
-            note.remove(lyric)
-    for item in struck:
-        _write_lyrics(item.note, item)
+    _replace_lyrics(root, struck)
     message = "The words were taken from the PDF's own text; check that each syllable sits under the right note."
+    if missed:
+        message += f" {missed} syllable(s) had no free note to go under and were left out."
+    return [
+        VerificationFinding(
+            code="R_OMR_LYRICS", severity="review", message=message, affected=["lyrics"], origin="deterministic"
+        )
+    ]
+
+
+def _letter_height(page: Page, spaces: list[tuple[float, float]]) -> float | None:
+    """How tall the small letters under the staves are; None when hardly any stand there."""
+    import cv2
+
+    heights = []
+    for top, bottom in spaces:
+        area = page.ink[max(int(top), 0) : max(int(bottom), 0)].astype(np.uint8)
+        if area.shape[0] < 8:
+            continue
+        _, _, boxes, _ = cv2.connectedComponentsWithStats(area)
+        heights += [h for _x, y, w, h, _a in boxes[1:]
+                    if 7 <= h <= 40 and 4 <= w <= 2 * h and y > 0 and y + h < area.shape[0]]
+    return float(np.percentile(heights, 40)) if len(heights) >= 12 else None
+
+
+def place_scanned_words(root: ET.Element, sheet: bytes, *, is_pdf: bool) -> list[VerificationFinding]:
+    """Read the words under the staves of a picture and put them on the recognised notes.
+
+    The recogniser reads words with a program that knows no ɛ or ɔ; its own words stay only
+    where these cannot be read."""
+    from solfa_omr.scan.page import cleaned, pictures, resized
+    from solfa_omr.scan.rows import rows_under
+    from solfa_omr.scan.words import read_rows
+
+    page_width = _float(root, "defaults/page-layout/page-width")
+    margins = root.find("defaults/page-layout/page-margins")
+    width = page_width - _float(margins, "left-margin") - _float(margins, "right-margin")
+    systems = _systems(root)
+    if width <= 0 or not systems:
+        return []
+    struck: list[_Struck] = []
+    placed = missed = 0
+    for number, picture in enumerate(pictures(sheet, is_pdf)):
+        here = [(i, s) for i, s in enumerate(systems) if s.page == number]
+        if not here:
+            continue
+
+        def spaces(
+            scale: float, staves: list[tuple[int, _System]] = here
+        ) -> dict[tuple[int, int], tuple[float, float]]:
+            """Per system and staff, where its words may stand, down the page."""
+            found = {}
+            for index, system in staves:
+                after = systems[index + 1] if index + 1 < len(systems) else None
+                for staff, at in enumerate(system.staves):
+                    bottom = at.top + _STAFF_HEIGHT
+                    if staff + 1 < len(system.staves):
+                        limit = system.staves[staff + 1].top
+                    else:
+                        limit = bottom + 80
+                        if after is not None and after.page == system.page:
+                            limit = min(limit, (bottom + after.staves[0].top) / 2 + 15)
+                    found[index, staff] = (bottom * scale, limit * scale)
+            return found
+
+        page = cleaned(resized(picture, _READ_WIDTH))
+        height = _letter_height(page, list(spaces(_READ_WIDTH / width).values()))
+        if height is None:
+            continue
+        across = round(_READ_WIDTH * min(max(_LETTER / height, 0.5), 2.2))
+        page = cleaned(resized(picture, across))
+        scale, points = across / width, _POINTS_WIDE / across
+        read: dict[int, dict[int, list[list[Syllable]]]] = defaultdict(dict)
+        for (index, staff), (top, bottom) in spaces(scale).items():
+            places = [x * scale for column in systems[index].staves for x, _ in column.columns]
+            if not places:
+                continue
+            left, right = max(int(min(places)) - 70, 0), min(int(max(places)) + 110, across)
+            ground = np.full(right - left, top)
+            rows = read_rows(rows_under(page, ground, left, right, 12.0, bottom - top, far=True), staff=True)
+            if rows:
+                read[index][staff] = [
+                    [Syllable(s.text, s.x * points, s.syllabic) for s in row.syllables] for row in rows
+                ]
+        for index, system in here:
+            done, left_out, notes = _place_rows(system, read[index], _POINTS_WIDE / width)
+            placed += done
+            missed += left_out
+            struck += notes
+    if placed < _WORTH * len(root.findall("part/measure/note/lyric")) or not placed:
+        return []
+    _replace_lyrics(root, struck)
+    message = "The words were read from the picture; check their spelling, and that each sits under the right note."
     if missed:
         message += f" {missed} syllable(s) had no free note to go under and were left out."
     return [
