@@ -214,7 +214,7 @@ def draw_words(
 
 def marking_text(marking: Marking) -> str:
     if marking.kind == "wedge":
-        return {"crescendo": "cresc.", "diminuendo": "dim."}.get(marking.value, "")
+        return marking.text or {"crescendo": "cresc.", "diminuendo": "dim."}.get(marking.value, "")
     if marking.kind == "jump":
         named = {"dacapo": "D.C.", "dalsegno": "D.S.", "fine": "FINE", "tocoda": "To Coda"}
         # Typed sheets write "#" for the segno; here the sign itself is drawn.
@@ -363,9 +363,9 @@ def draw_markings(canvas: Canvas, bar: Bar, spots: Places, y: float, start: floa
     space = size * 0.36
     gap = size * 0.5
     signs: list[tuple[float, float, Marking]] = []  # wanted x, width
-    seen: set[tuple[str, str, Fraction]] = set()
+    seen: set[tuple[str, str, Fraction, str | None]] = set()
     for marking in sorted(bar.measure.markings, key=lambda item: item.offset_f):
-        key = (marking.kind, marking.value, marking.offset_f)
+        key = (marking.kind, marking.value, marking.offset_f, marking.text)
         if key in seen:
             continue
         seen.add(key)

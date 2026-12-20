@@ -22,6 +22,8 @@
 .reading-notes { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; padding: 8px 10px; border-radius: 8px;
   background: #eef6ff; border: 1px solid #cfe2fb; font-size: 13px; color: #1d3b63; }
 .reading-bar { margin: 0 2px; padding: 0 6px; border-radius: 4px; background: #fff; border: 1px solid #cfe2fb; font-weight: 600; cursor: pointer; }
+.reading-show { margin-left: 6px; padding: 1px 10px; border-radius: 6px; background: #fff; border: 1px solid #cfe2fb; font-weight: 600; cursor: pointer; }
+.reading-show:hover { background: #dcecff; }
 .reading-bar:hover { background: #dcecff; }
 .key-mark { font: 700 12px "Times New Roman", Times, serif; color: #222; white-space: nowrap; }
 .cell { display: flex; align-items: center; min-width: 0; }
@@ -54,6 +56,20 @@
 #hints { max-width: 1400px; margin: 0 auto; padding: 6px 24px; align-items: center; gap: 6px; overflow-x: auto; white-space: nowrap; scrollbar-width: none;
   border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 #hints > * { flex: none; }
+/* Markings: the row of signs to put in, and the ones standing over the bars. */
+#marks:not(.hidden) { display: flex; }
+#marks { max-width: 1400px; margin: 0 auto; padding: 6px 24px; flex-wrap: wrap; align-items: center; gap: 5px 14px; border-bottom: 1px solid var(--line);
+  font-size: 13px; color: var(--muted); }
+#marks .mark-set { display: inline-flex; align-items: center; gap: 4px; }
+#marks .key { font: 500 12.5px Inter, sans-serif; }
+#marks .key.is-dyn { font: italic 700 15px Georgia, "Times New Roman", serif; }
+#marks .key[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); }
+#marks .input { width: 150px; }
+#marks-toggle[aria-expanded="true"] { background: var(--brand-soft); }
+.mark-slot { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; padding-left: 10px; white-space: nowrap; }
+.mark { flex: none; padding: 0 2px; border: 0; border-radius: 4px; background: none; cursor: pointer; font: italic 700 14px/20px Georgia, "Times New Roman", serif; color: #222; }
+.mark:hover { background: var(--brand-soft); }
+.mark.is-sign { font: 700 11.5px/20px Inter, sans-serif; }
 .hint-for { margin-right: 4px; }
 .hint-for b { font: 600 13px "JetBrains Mono", ui-monospace, monospace; color: var(--ink); }
 .hint-note { display: inline-flex; align-items: center; gap: 7px; }
@@ -82,7 +98,9 @@
 @media (max-width: 640px) {
   .dock-bar { padding: 6px 12px; flex-wrap: wrap; gap: 5px; }
   #keys { display: contents; }
-  #hints { padding: 6px 12px; }
+  #hints, #marks { padding: 6px 12px; }
+  #marks:not(.hidden) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #marks > * { flex: none; }
   #problem { order: 1; flex-basis: 100%; }
   #problem:empty { display: none; }
   /* Settings fold away behind a button; the music gets the room. */

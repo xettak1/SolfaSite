@@ -74,3 +74,52 @@ def test_a_slur_left_open_or_closed_twice_is_reported() -> None:
     assert any("closes no slur" in m for m in messages)
     open_song = Song(doh="C", beats=2, voices=["S"], bars=[SongBar(cells={"S": ["(d", "r"]})])
     assert any("not closed" in p.message for p in build_song(open_song, "x").problems)
+
+
+def test_markings_reach_the_score_the_sheets_and_the_grid_again() -> None:
+    from solfa_omr.compose import SongMark
+    from solfa_omr.sheet import render_sheet_pdf, render_staff_svg
+
+    from music_engine.exporters.musicxml import score_to_musicxml
+    from music_engine.importers.musicxml import musicxml_to_score
+    from music_engine.solfa.convert import convert_score
+    from music_engine.solfa.profiles import ProfileRegistry
+
+    first = [
+        SongMark(kind="segno", value="segno"), SongMark(kind="dynamic", value="mf"),
+        SongMark(kind="dynamic", value="p", pulse=1, voice="A"), SongMark(kind="wedge", value="crescendo", pulse=2),
+    ]
+    last = [
+        SongMark(kind="wedge", value="stop"), SongMark(kind="words", value="rit.", pulse=1),
+        SongMark(kind="fermata", value="fermata", pulse=3), SongMark(kind="jump", value="dalsegno", pulse=3),
+    ]
+    cells = {"S": ["d", "r", "m", "f"], "A": ["d", "d", "d", "d"]}
+    song = Song(voices=["S", "A"], bars=[SongBar(cells=cells, marks=first), SongBar(cells=cells, marks=last)])
+    built = build_song(song, "Marked")
+    assert not built.problems
+    assert [(m.value, m.offset, m.part_id) for m in built.score.measures[0].markings] == [
+        ("segno", "0", None), ("mf", "0", None), ("p", "1", "A"), ("crescendo", "2", None)]
+    profile = ProfileRegistry().get("curwen_la_minor_v1")
+    assert all(text in render_staff_svg(built.score) for text in ("mf", "A: p", "cresc.", "rit.", "D.S."))
+    conversion = convert_score(built.score, built.context)
+    assert render_sheet_pdf(built.score, conversion, profile, "solfa").startswith(b"%PDF")
+
+    def marks(of: Song) -> list[set[tuple[str, str, int, str | None]]]:
+        return [{(m.kind, m.value, m.pulse, m.voice) for m in bar.marks} for bar in of.bars]
+
+    assert marks(song_from_score(built.score, built.context).song) == marks(song)
+    back, _ = musicxml_to_score(score_to_musicxml(built.score))
+    values = [{m.value for m in measure.markings} for measure in back.measures]
+    assert {"mf", "p", "crescendo"} <= values[0] and {"stop", "rit.", "fermata", "dalsegno"} <= values[1]
+
+
+def test_a_marking_the_song_cannot_hold_is_refused_and_lost_signs_are_named() -> None:
+    import pytest
+    from solfa_omr.compose import SongMark
+
+    with pytest.raises(ValueError):
+        SongMark(kind="dynamic", value="loud")
+    ends = [SongMark(kind="jump", value="dalsegno"), SongMark(kind="jump", value="tocoda")]
+    song = Song(voices=["S"], bars=[SongBar(cells={"S": ["d", "r", "m", "f"]}, marks=ends)])
+    messages = " ".join(problem.message for problem in build_song(song, "x").problems)
+    assert "Segno" in messages and "Coda" in messages

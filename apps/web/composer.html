@@ -96,7 +96,7 @@
     <div class="min-w-0">
     <div class="reading-notes hidden" id="reading-notes" role="status">
       <span class="material-symbols-outlined icon-sm">fact_check</span>
-      <div class="min-w-0"><b>Read from your sheet.</b> <div id="reading-text"></div></div>
+      <div class="min-w-0"><b>Read from your sheet.</b> <button class="reading-show hidden" id="reading-show" type="button" aria-expanded="false" aria-controls="reading-text"></button><div id="reading-text"></div></div>
       <button class="btn btn-ghost btn-icon btn-sm ml-auto" id="reading-close" type="button" aria-label="Hide this note"><span class="material-symbols-outlined icon-sm">close</span></button>
     </div>
     <div id="grid" aria-label="Tonic sol-fa"></div>
@@ -108,8 +108,10 @@
     <div class="dock-bar">
       <div id="keys" class="flex flex-wrap items-center gap-1" role="group" aria-label="Sol-fa keys"></div>
       <div id="problem" class="text-[13px] truncate" role="status"></div>
-      <button class="btn btn-ghost btn-sm ml-auto shrink-0" id="dock-toggle" type="button" aria-expanded="true"><span class="material-symbols-outlined icon-xs">expand_more</span>Staff</button>
+      <button class="btn btn-ghost btn-sm ml-auto shrink-0" id="marks-toggle" type="button" aria-expanded="false" aria-controls="marks" title="Dynamics, pauses, tempo, D.C. and D.S. (Ctrl+D)"><span class="material-symbols-outlined icon-xs">music_note</span>Markings</button>
+      <button class="btn btn-ghost btn-sm shrink-0" id="dock-toggle" type="button" aria-expanded="true"><span class="material-symbols-outlined icon-xs">expand_more</span>Staff</button>
     </div>
+    <div id="marks" class="hidden" role="group" aria-label="Markings"></div>
     <div id="hints" class="hidden" role="group" aria-label="Chord hints"></div>
     <div id="staff"></div>
   </section>

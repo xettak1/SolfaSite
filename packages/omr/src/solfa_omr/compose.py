@@ -20,6 +20,8 @@ from music_engine.models.score import (
     KeyContext,
     KeySignature,
     LyricVerse,
+    Marking,
+    MarkingKind,
     Measure,
     MusicEvent,
     NormalizedScore,
@@ -40,6 +42,31 @@ _LOWEST, _HIGHEST = 24, 96  # sounding MIDI; beyond this an octave mark was type
 MAX_BARS = 300
 
 
+DYNAMICS = ("ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz", "fp")
+_MARK_VALUES: dict[str, tuple[str, ...]] = {
+    "dynamic": DYNAMICS, "wedge": ("crescendo", "diminuendo", "stop"), "fermata": ("fermata",),
+    "segno": ("segno",), "coda": ("coda",), "jump": ("dacapo", "dalsegno", "fine", "tocoda"),
+}
+
+
+class SongMark(BaseModel):
+    """A marking over a pulse of a bar: "mf", a crescendo, "rit.", a pause, D.C. and the like."""
+
+    kind: MarkingKind
+    value: str = Field(min_length=1, max_length=40)
+    pulse: int = Field(default=0, ge=0, le=15)
+    voice: Voice | None = None  # none: every voice
+
+    @model_validator(mode="after")
+    def _known(self) -> SongMark:
+        known = _MARK_VALUES.get(self.kind)
+        if known is not None and self.value not in known:
+            raise ValueError(f"{self.value} is not a {self.kind} marking")
+        if not self.value.strip():
+            raise ValueError("a marking needs a text")
+        return self
+
+
 class SongBar(BaseModel):
     cells: dict[Voice, list[str]] = Field(default_factory=dict)  # one text per pulse
     words: list[str] = Field(default_factory=list, max_length=8)  # one line per verse
@@ -49,6 +76,7 @@ class SongBar(BaseModel):
     repeat_end: bool = False
     ending: int | None = Field(default=None, ge=1, le=4)
     doh: str | None = Field(default=None, pattern="^[A-G][b#]?$")  # a new key from this bar on
+    marks: list[SongMark] = Field(default_factory=list, max_length=60)
 
     @field_validator("cells")
     @classmethod
@@ -213,6 +241,7 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
             problems.append(Problem(bar=slur_from[0], voice=voice, pulse=slur_from[1],
                                     message="This slur is not closed; put ) after its last note."))
 
+    problems.extend(_lost_signs(song))
     _put_main_words(song, voices, by_bar, problems, starts, pulse)
     # In a bar where a voice has words of its own it sings them; elsewhere it sings the main words.
     for voice in voices[1:]:
@@ -237,11 +266,39 @@ def build_song(song: Song, title: str, profile_id: str = DEFAULT_PROFILE_ID) -> 
                 is_pickup=index == 0 and song.pickup > 0,
                 repeat_start=bar.repeat_start, repeat_end=bar.repeat_end, repeat_ending=bar.ending,
                 start_offset=format_fraction(starts[index]), events=by_bar[index],
+                markings=_markings(song, index, voices, pulse),
             )
             for index, bar in enumerate(song.bars)
         ],
     )
     return BuiltSong(score, KeyContext(tonic=song.doh, mode="major", source="user"), problems)
+
+
+def _markings(song: Song, index: int, voices: list[Voice], pulse: Fraction) -> list[Marking]:
+    """The markings of one bar. One for a single voice names it, as they all print above the music."""
+    printed = {"crescendo": "cresc.", "diminuendo": "dim."}
+    return [
+        Marking(
+            kind=mark.kind, value=mark.value, offset=format_fraction(pulse * mark.pulse), part_id=mark.voice,
+            text=f"{mark.voice}: {printed.get(mark.value, mark.value)}"
+            if mark.voice and mark.value != "stop" else None,
+        )
+        for mark in sorted(song.bars[index].marks, key=lambda mark: mark.pulse)
+        if mark.pulse < song.pulses(index) and (mark.voice is None or mark.voice in voices)
+    ]
+
+
+def _lost_signs(song: Song) -> list[Problem]:
+    """D.S. without a sign to go back to, and To Coda without a coda after it."""
+    at: dict[str, list[int]] = {}
+    for index, bar in enumerate(song.bars):
+        for mark in bar.marks:
+            at.setdefault(mark.value, []).append(index)
+    problems = [Problem(bar=bar, message="D.S. goes back to the sign, but no Segno stands before it.")
+                for bar in at.get("dalsegno", []) if not any(sign <= bar for sign in at.get("segno", []))]
+    problems += [Problem(bar=bar, message="To Coda has no Coda after it to go to.")
+                 for bar in at.get("tocoda", []) if not any(sign > bar for sign in at.get("coda", []))]
+    return problems
 
 
 def _slur_marks(text: str) -> tuple[str, set[int], set[int]]:

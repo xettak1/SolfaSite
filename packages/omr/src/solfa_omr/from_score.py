@@ -14,11 +14,22 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Literal, cast
 
-from music_engine.models.score import KeyContext, MusicEvent, NormalizedScore
+from music_engine.models.score import KeyContext, MarkingKind, MusicEvent, NormalizedScore
 from music_engine.render.text import doh_by_measure
 from music_engine.solfa.convert import convert_score
 from music_engine.solfa.profiles import ProfileRegistry
-from solfa_omr.compose import DEFAULT_PROFILE_ID, MAX_BARS, Problem, Song, SongBar, Voice, _struck_anew, build_song
+from solfa_omr.compose import (
+    DEFAULT_PROFILE_ID,
+    DYNAMICS,
+    MAX_BARS,
+    Problem,
+    Song,
+    SongBar,
+    SongMark,
+    Voice,
+    _struck_anew,
+    build_song,
+)
 from solfa_omr.sheet.bars import Bar, build_bars, ordered_parts
 from solfa_omr.sheet.solfa import Cell, voice_cells
 
@@ -95,6 +106,7 @@ def song_from_score(
 
     song = Song(doh=song_doh, beats=beats, beat_type=cast(Literal[2, 4, 8], beat_type), pickup=pickup,
                 voices=voices, bars=song_bars)
+    _put_marks(song, bars, voice_of)
     _put_words(song, bars, voice_of)
     problems.extend(_compare(score, song, bars, voice_of, profile_id))
     return FromScore(song, problems, getattr(score, "composer", None), getattr(score, "subtitle", None))
@@ -149,6 +161,33 @@ def _sounding(events: Iterable[MusicEvent]) -> list[tuple[Fraction, int]]:
     )
     seen: set[Fraction] = set()
     return [(onset, midi) for onset, midi in found if not (onset in seen or seen.add(onset))]  # type: ignore[func-returns-value]
+
+
+def _put_marks(song: Song, bars: list[Bar], voice_of: dict[str, Voice]) -> None:
+    """The score's markings, each over the pulse it falls in. One written alike in every voice is the choir's."""
+    for bar in bars:
+        found: dict[tuple[MarkingKind, str, int, int], set[Voice | None]] = {}
+        for marking in bar.measure.markings:
+            kind, value = marking.kind, marking.value.strip()
+            if marking.part_id is not None and marking.part_id not in voice_of:
+                continue
+            if kind == "dynamic" and value not in DYNAMICS:
+                kind = "words"
+            index, pulse = bar.index, int(marking.offset_f / bar.unit)
+            if pulse >= song.pulses(index):  # at the barline: a hairpin ends where the next bar starts
+                index, pulse = (index + 1, 0) if value == "stop" else (index, song.pulses(index) - 1)
+            if index >= len(song.bars) or not value:
+                continue
+            single = kind in ("dynamic", "wedge") or value.lower().startswith(("cresc", "dim", "decresc"))
+            voice = voice_of[marking.part_id] if single and marking.part_id is not None else None
+            found.setdefault((kind, value[:40], index, pulse), set()).add(voice)
+        for (kind, value, index, pulse), voices in found.items():
+            shared = None in voices or voices >= set(song.voices)
+            for voice in [None] if shared else sorted(voices, key=str):
+                try:
+                    song.bars[index].marks.append(SongMark(kind=kind, value=value, pulse=pulse, voice=voice))
+                except ValueError:
+                    continue  # a sign the composer does not know
 
 
 # --------------------------------------------------------------------------- words

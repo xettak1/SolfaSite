@@ -32,12 +32,14 @@
 // through a repeat the second verse is sung.
 (function () {
   const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const TEMPO_WORDS = /^(rit|rall|slow|accel|string|(a )?tempo)/i;
   const LOOKAHEAD_S = 1.2;   // schedule notes this far ahead (a busy or hidden tab wakes late)
   const TICK_MS = 100;       // how often the scheduler wakes
   const DYNAMIC_LEVEL = {
     pppp: 0.2, ppp: 0.28, pp: 0.38, p: 0.5, mp: 0.68, mf: 0.85, f: 1, ff: 1.18, fff: 1.32, ffff: 1.42,
     sf: 1.1, sfz: 1.15, sffz: 1.25, fz: 1.1, rf: 1.05, rfz: 1.1, fp: 0.5, sfp: 0.5, pf: 1,
   };
+  const ACCENTS = new Set(["sf", "sfz", "sffz", "fz", "rf", "rfz", "fp", "sfp"]);  // one loud note, then softer again
   const DEFAULT_LEVEL = 0.85;  // mezzo-forte until the score says otherwise
 
   let ctx = null;
@@ -103,7 +105,9 @@
     const order = playOrder(measures);
     const marks = [];
     let clock = starts[0] || 0;
-    const out = order.map((index) => {
+    const out = order.map((index, k) => {
+      // Going back (a repeat, D.C., D.S.) takes up the tempo again.
+      if (k && index <= order[k - 1]) marks.push({ kind: "words", value: "a tempo", time: clock });
       const m = measures[index], shift = clock - starts[index];
       for (const mk of m.markings || []) marks.push({ ...mk, time: clock + frac(mk.offset || "0") });
       const copy = { ...m, start_offset: String(clock), events: (m.events || []).map((e) => ({ ...e, onset: String(frac(e.onset) + shift) })) };
@@ -121,7 +125,11 @@
     let level = DEFAULT_LEVEL;
     for (let k = 0; k < mine.length; k++) {
       const mk = mine[k];
-      if (mk.kind === "dynamic" && DYNAMIC_LEVEL[mk.value] !== undefined) {
+      if (mk.kind === "dynamic" && ACCENTS.has(mk.value)) {
+        points.push({ time: mk.time, level: mk.value.endsWith("p") ? DYNAMIC_LEVEL.f : Math.max(DYNAMIC_LEVEL[mk.value], level * 1.25), ramp: false });
+        if (mk.value.endsWith("p")) level = DYNAMIC_LEVEL.p;
+        points.push({ time: mk.time + 0.05, level, ramp: false });
+      } else if (mk.kind === "dynamic" && DYNAMIC_LEVEL[mk.value] !== undefined) {
         level = DYNAMIC_LEVEL[mk.value];
         points.push({ time: mk.time, level, ramp: false });
       } else if (isGrowth(mk)) {
@@ -156,6 +164,32 @@
       holds.push({ at: mk.time + length, extra: Math.max(0.75, length * 0.6) });
     }
     return (t) => t + holds.reduce((sum, h) => sum + (h.at <= t + 1e-6 ? h.extra : 0), 0);
+  }
+
+  // "rit." slows little by little to three quarters of the tempo, "accel." quickens, both up to the
+  // next tempo word or over two bars of 4/4; "a tempo" takes the tempo up again.
+  // Returns a function mapping score time to played time.
+  function tempoWarp(marks, end) {
+    const words = marks.filter((mk) => mk.kind === "words" && TEMPO_WORDS.test(mk.value)).sort((a, b) => a.time - b.time);
+    const steps = [{ from: 0, to: 0, slow0: 1, slow1: 1 }];  // how long a quarter lasts, changing evenly from..to
+    let slow = 1;
+    words.forEach((mk, k) => {
+      if (/^(a )?tempo/i.test(mk.value)) { slow = 1; steps.push({ from: mk.time, to: mk.time, slow0: 1, slow1: 1 }); return; }
+      const until = Math.max(mk.time + 0.25, Math.min(mk.time + 8, words[k + 1] ? words[k + 1].time : Infinity, Math.max(end, mk.time + 1)));
+      const target = /^(accel|string)/i.test(mk.value) ? slow * 0.8 : slow / 0.75;
+      steps.push({ from: mk.time, to: until, slow0: slow, slow1: target });
+      slow = target;
+    });
+    return (t) => {
+      let played = 0;
+      for (let k = 0; k < steps.length && steps[k].from < t; k++) {
+        const { from, to, slow0, slow1 } = steps[k], stop = Math.min(t, steps[k + 1] ? steps[k + 1].from : Infinity);
+        const bend = Math.min(stop, to) - from;
+        if (bend > 0) played += bend * (slow0 + ((slow1 - slow0) * bend) / (2 * (to - from)));
+        played += Math.max(0, stop - Math.max(from, to)) * slow1;
+      }
+      return played;
+    };
   }
 
   // One sounding note per tie chain: a "stop"/"continue" event extends the
@@ -250,7 +284,8 @@
   function performance(score, parts) {
     const played = unroll(score);
     const notes = buildNotes(played.score, parts, played.from);
-    const warp = fermataWarp(notes, played.marks);
+    const held = fermataWarp(notes, played.marks), paced = tempoWarp(played.marks, Math.max(0, ...notes.map((n) => n.start + n.length)));
+    const warp = (t) => paced(t) + held(t) - t;
     const curves = new Map();
     const curve = (part) => {
       if (!curves.has(part)) curves.set(part, loudness(played.marks, part));
@@ -263,7 +298,7 @@
       level: curve(n.part)(n.start) / DEFAULT_LEVEL,
     }));
     const barStarts = played.score.measures.map((m) => warp(frac(m.start_offset || "0")));
-    return { notes: timed, barStarts, from: played.from };
+    return { notes: timed, barStarts, from: played.from, warp };
   }
 
   function voice(when, seconds, midi, gainLevel, out) {
@@ -453,14 +488,16 @@
     osc.stop(when + 0.08);
   }
   // Beats of the played bars, in quarters: a dotted quarter in 6/8, 9/8 and 12/8.
-  function beatsOf(score, barStarts) {
+  // They follow the music where it slows or holds.
+  function beatsOf(score, warp) {
     const beats = [];
     (score.measures || []).forEach((m, k) => {
       const ts = m.time_signature || { numerator: 4, denominator: 4 };
       const compound = ts.denominator === 8 && ts.numerator % 3 === 0 && ts.numerator > 3;
       const beat = (4 / ts.denominator) * (compound ? 3 : 1);
-      const end = k + 1 < barStarts.length ? barStarts[k + 1] : barStarts[k] + (4 * ts.numerator) / ts.denominator;
-      for (let t = barStarts[k], n = 0; t < end - 1e-6; t += beat, n += 1) beats.push({ at: t, first: n === 0 });
+      const next = (score.measures || [])[k + 1], start = frac(m.start_offset || "0");
+      const end = next ? frac(next.start_offset) : start + (4 * ts.numerator) / ts.denominator;
+      for (let t = start, n = 0; t < end - 1e-6; t += beat, n += 1) beats.push({ at: warp(t), first: n === 0 });
     });
     return beats;
   }
@@ -509,7 +546,7 @@
     const clicks = [];
     for (let t = 0; t < lead - 1e-6; t += beat) clicks.push({ at: t - lead, first: t === 0 });
     if (options.metronome) {
-      clicks.push(...beatsOf(unroll(score).score, whole.barStarts).filter((c) => c.at >= t0 - 1e-6).map((c) => ({ ...c, at: c.at - t0 })));
+      clicks.push(...beatsOf(unroll(score).score, whole.warp).filter((c) => c.at >= t0 - 1e-6).map((c) => ({ ...c, at: c.at - t0 })));
     }
     clicks.sort((x, y) => x.at - y.at);
     return {

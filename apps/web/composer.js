@@ -62,7 +62,21 @@
     });
     return show;
   }
-  const emptyBar = () => ({ cells: {}, words: [], part_words: {}, repeat_start: false, repeat_end: false, ending: null });
+  const emptyBar = () => ({ cells: {}, words: [], part_words: {}, repeat_start: false, repeat_end: false, ending: null, marks: [] });
+  // The markings to choose from: [kind, value, as shown, what it does].
+  const DYNAMICS = [["ppp", "as soft as possible"], ["pp", "very soft"], ["p", "soft"], ["mp", "fairly soft"], ["mf", "fairly loud"], ["f", "loud"],
+    ["ff", "very loud"], ["fff", "as loud as possible"], ["sfz", "one strong note"], ["fp", "loud, then soft at once"]];
+  const MARKS = [
+    DYNAMICS.map(([value, tip]) => ["dynamic", value, value, `${value}: ${tip}`]),
+    [["wedge", "crescendo", "cresc.", "Grow louder from here, to the next dynamic or the end sign"], ["wedge", "diminuendo", "dim.", "Grow softer from here, to the next dynamic or the end sign"],
+      ["wedge", "stop", "end", "The cresc. or dim. ends here"]],
+    [["fermata", "fermata", "Pause", "Hold this note longer (fermata)"], ["words", "rit.", "rit.", "Slow down from here"], ["words", "accel.", "accel.", "Get faster from here"],
+      ["words", "a tempo", "a tempo", "Back to the first tempo"]],
+    [["segno", "segno", "Segno", "The sign D.S. goes back to, at the start of this bar"], ["jump", "tocoda", "To Coda", "After D.C. or D.S., go from here to the Coda"], ["coda", "coda", "Coda", "The Coda starts with this bar"],
+      ["jump", "dacapo", "D.C.", "Go back to the beginning after this bar"], ["jump", "dalsegno", "D.S.", "Go back to the Segno after this bar"], ["jump", "fine", "Fine", "After D.C. or D.S., the song ends with this bar"]],
+  ];
+  const ALL_MARKS = MARKS.flat();
+  const markText = (m) => (m.value === "stop" && m.kind === "wedge" ? "⌐" : ALL_MARKS.find((x) => x[0] === m.kind && x[1] === m.value)?.[2] || m.value);
 
   const projectId = new URLSearchParams(location.search).get("project");
   if (projectId) openSong(); else startForm();
@@ -161,6 +175,18 @@
       $("#reading-text").innerHTML = rows
         ? `Check these bars against it. Point at a bar to see why, or press it to go there.${rows}`
         : "Every bar was written into the grid as read. Check the words and notes against the sheet beside it.";
+      // The bars to check stay behind a button until they are wanted.
+      const count = new Set(notes.map((n) => n.bar)).size, show = $("#reading-show");
+      const open = (on) => {
+        $("#reading-text").classList.toggle("hidden", !on);
+        show.setAttribute("aria-expanded", String(on));
+        show.textContent = on ? "Hide" : `Show ${count} bar${count === 1 ? "" : "s"} to check`;
+      };
+      if (rows) {
+        show.classList.remove("hidden");
+        show.addEventListener("click", () => open(show.getAttribute("aria-expanded") !== "true"));
+        open(false);
+      }
       $("#reading-notes").classList.remove("hidden");
       $("#reading-notes").addEventListener("click", (e) => {
         const b = e.target.closest(".reading-bar");
@@ -340,12 +366,21 @@
       const words = Array.from({ length: verses() }, (_, n) => n);
       const withOwn = (list) => list.flatMap((v) => (ownVoices().includes(v) ? [v, ...words.map((n) => ({ own: v, verse: n }))] : [v]));
       const high = withOwn(voices().filter((v) => v === "S" || v === "A")), low = withOwn(voices().filter((v) => v === "T" || v === "B"));
-      return high.length ? [...high, ...words, ...low] : [...low, ...words];
+      const rows = high.length ? [...high, ...words, ...low] : [...low, ...words];
+      return marksShown() ? [{ marks: true }, ...rows] : rows;
     }
+    const marksOf = (bar) => song.bars[bar].marks || [];
+    const marksShown = () => !$("#marks").classList.contains("hidden") || song.bars.some((bar) => bar.marks?.length);
     const rowSizes = (plan) => `grid-template-rows:22px repeat(${plan.length},26px)`;
     function barHtml(index, plan) {
       const bar = song.bars[index], count = pulses(index), name = barName(index);
       const rows = plan.map((row, r) => {
+        if (row.marks) {
+          return Array.from({ length: count }, (_, p) => `<span class="mark-slot" style="grid-row:${r + 2};grid-column:${p + 1}">${marksOf(index).filter((m) => m.pulse === p).map((m) => {
+            const text = `${m.voice ? `${m.voice}: ` : ""}${m.kind === "wedge" && m.value === "stop" ? "end" : markText(m)}`;
+            return `<button type="button" class="mark${["fermata", "segno", "coda", "jump"].includes(m.kind) ? " is-sign" : ""}" data-bar="${index}" data-pulse="${p}" data-voice="${m.voice || ""}" title="Change or remove" aria-label="${esc(text)}, bar ${name}, pulse ${p + 1}">${esc(text)}</button>`;
+          }).join("")}</span>`).join("");
+        }
         if (typeof row === "object") {
           const text = bar.part_words?.[row.own]?.[row.verse] || "";
           return `<input class="words" data-letters="dock" style="grid-row:${r + 2}" data-bar="${index}" data-own="${row.own}" data-verse="${row.verse}" value="${esc(text)}" maxlength="300" spellcheck="false" autocomplete="off" aria-label="${NAMES[row.own]}'s own words, verse ${row.verse + 1}, bar ${name}"${index === 0 && !text ? ` placeholder="${NAMES[row.own]}'s words${row.verse ? `, verse ${row.verse + 1}` : ""}"` : ""}/>`;
@@ -365,7 +400,7 @@
     function render() {
       columns = fitColumns();
       const plan = rowPlan(), lines = [];
-      const gutter = `<div class="gutter" style="${rowSizes(plan)}" aria-hidden="true"><span></span>${plan.map((row) => (typeof row === "object" ? `<span class="own-mark" title="${NAMES[row.own]}'s own words">${row.own}♪</span>` : `<span>${typeof row === "number" ? "" : row}</span>`)).join("")}</div>`;
+      const gutter = `<div class="gutter" style="${rowSizes(plan)}" aria-hidden="true"><span></span>${plan.map((row) => (row.marks ? "<span></span>" : typeof row === "object" ? `<span class="own-mark" title="${NAMES[row.own]}'s own words">${row.own}♪</span>` : `<span>${typeof row === "number" ? "" : row}</span>`)).join("")}</div>`;
       for (let first = 0; first < song.bars.length; first += columns) {
         const last = Math.min(first + columns, song.bars.length);
         let bars = "";
@@ -409,6 +444,7 @@
     }
     function showActive() {
       showHints();
+      showMarks();
       $$(".is-active").forEach((el) => el.classList.remove("is-active"));
       $(`.cbar[data-bar="${at.bar}"]`)?.classList.add("is-active");
       const area = $(`#staff .bar-area[data-bar="${at.bar}"]`);
@@ -432,6 +468,70 @@
       row.innerHTML = `<span class="hint-for">${NAMES[at.voice]}${sung ? ` with <b>${esc(sung)}</b>` : ""}</span>`
         + hint.notes.map((n) => `<button type="button" class="key hint-note" data-note="${esc(n.text)}" aria-pressed="${n.sung && !place}" title="Chord ${n.chord}: ${n.tones}" aria-label="${esc(n.text)}, chord ${n.tones}">${esc(n.text)}<small>${n.tones}</small></button>`).join("") + state;
     }
+    // --- Markings: put over the pulse the writer is on ---------------------------------------
+    let marksFor = "";  // the voice dynamics are meant for; "" is the whole choir
+    // D.C., D.S., Fine and To Coda stand at the end of their bar, Segno and Coda at its start.
+    const markPulse = (kind) => (kind === "jump" ? pulses(at.bar) - 1 : kind === "segno" || kind === "coda" ? 0 : at.pulse);
+    const oneVoice = (kind, value) => kind === "dynamic" || kind === "wedge" || (kind === "words" && /^(cresc|dim|decresc)/i.test(value));
+    const isMark = (m, kind, value) => m.kind === kind && m.value === value && m.pulse === markPulse(kind)
+      && (m.voice || "") === (oneVoice(kind, value) ? marksFor : "");
+    function showMarks() {
+      const row = $("#marks");
+      if (row.classList.contains("hidden")) return;
+      if (marksFor) marksFor = at.voice;
+      const choice = (kind, value, text, tip) => `<button type="button" class="key${kind === "dynamic" ? " is-dyn" : ""}" data-kind="${kind}" data-value="${esc(value)}" aria-pressed="${marksOf(at.bar).some((m) => isMark(m, kind, value))}" title="${esc(tip)}">${esc(text)}</button>`;
+      const own = marksOf(at.bar).filter((m) => m.kind === "words" && m.pulse === at.pulse && !ALL_MARKS.some((x) => x[0] === "words" && x[1] === m.value));
+      const typing = $("#mark-text")?.value || "", here = document.activeElement?.id === "mark-text";
+      row.innerHTML = `<label class="mark-set">For <select class="select select-sm !w-auto" id="mark-for" aria-label="Which voices the dynamics are for"><option value="">all voices</option><option value="one"${marksFor ? " selected" : ""}>${NAMES[at.voice].toLowerCase()} only</option></select></label>`
+        + MARKS.map((set) => `<span class="mark-set">${set.map((m) => choice(...m)).join("")}</span>`).join("")
+        + `<span class="mark-set">${own.map((m) => choice("words", m.value, m.value, "Remove")).join("")}<input class="input input-sm" id="mark-text" maxlength="40" autocomplete="off" aria-label="Type a marking" placeholder="Type one: mf, dolce"/></span>`;
+      $("#mark-text").value = typing;
+      if (here) $("#mark-text").focus();  // a save redraws the row while a marking is being typed
+    }
+    function toggleMark(kind, value) {
+      const bar = at.bar, pulse = markPulse(kind), voice = oneVoice(kind, value) && marksFor ? marksFor : null;
+      change(null, () => {
+        const marks = marksOf(bar), on = marks.some((m) => isMark(m, kind, value));
+        // One dynamic (and one cresc. or dim.) at a time for a voice: a new one takes the old one's place.
+        const replaced = (m) => ["dynamic", "wedge"].includes(kind) && m.kind === kind && m.pulse === pulse && (!voice || !m.voice || m.voice === voice) && !(voice && !m.voice);
+        song.bars[bar].marks = marks.filter((m) => !isMark(m, kind, value) && !replaced(m));
+        if (!on) song.bars[bar].marks.push({ kind, value, pulse, voice });
+      });
+      goTo(bar, at.voice, at.pulse);
+    }
+    // "mf", "cresc", "D.S." typed by hand are the signs themselves; anything else is a word over the music.
+    function typedMark(text) {
+      const plain = (s) => s.toLowerCase().replace(/[\s.]/g, "");
+      const known = { dc: ["jump", "dacapo"], dacapo: ["jump", "dacapo"], ds: ["jump", "dalsegno"], dalsegno: ["jump", "dalsegno"], fermata: ["fermata", "fermata"], decresc: ["wedge", "diminuendo"],
+        crescendo: ["wedge", "crescendo"], diminuendo: ["wedge", "diminuendo"], rall: ["words", "rall."], ritardando: ["words", "rit."], atempo: ["words", "a tempo"], end: null }[plain(text)];
+      return known || ALL_MARKS.find((m) => m[1] !== "stop" && plain(m[2]) === plain(text))?.slice(0, 2) || ["words", text];
+    }
+    function openMarks(open) {
+      $("#marks").classList.toggle("hidden", !open);
+      $("#marks-toggle").setAttribute("aria-expanded", String(open));
+      goTo(at.bar, at.voice, at.pulse);
+      dockHeight();
+    }
+    $("#marks-toggle").addEventListener("click", () => openMarks($("#marks").classList.contains("hidden")));
+    $("#marks").addEventListener("pointerdown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+    $("#marks").addEventListener("click", (e) => {
+      const button = e.target.closest("[data-kind]");
+      if (button) toggleMark(button.dataset.kind, button.dataset.value);
+    });
+    $("#marks").addEventListener("change", (e) => {
+      if (e.target.id !== "mark-for") return;
+      marksFor = e.target.value ? at.voice : "";
+      showMarks();
+    });
+    $("#marks").addEventListener("keydown", (e) => {
+      if (e.target.id !== "mark-text") return;
+      if (e.key === "Escape") { focusCell(at.bar, at.voice, at.pulse); return; }
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const text = e.target.value.trim();
+      e.target.value = "";
+      if (text) toggleMark(...typedMark(text));
+    });
     function showInStaff(area) {
       const view = $("#staff"), box = area.getBoundingClientRect(), seen = view.getBoundingClientRect();
       if (box.top < seen.top || box.bottom > seen.bottom) view.scrollTop += box.top - seen.top - 4;
@@ -591,6 +691,11 @@
       if (key === "z" && !e.shiftKey) { e.preventDefault(); step(undo, redo); }
       else if (key === "y" || key === "z") { e.preventDefault(); step(redo, undo); }
       else if (key === "s") { e.preventDefault(); save(); }
+      else if (key === "d") {
+        e.preventDefault();
+        if ($("#marks").classList.contains("hidden")) openMarks(true);
+        $("#mark-text").focus();
+      }
     });
 
     // Keys on the screen, for touch and for finding the signs.
@@ -632,6 +737,13 @@
     };
     const closeMenu = () => menu.classList.add("hidden");
     grid.addEventListener("click", (e) => {
+      const mark = e.target.closest(".mark");
+      if (mark) {  // stand where it is, with the signs open to change it
+        marksFor = mark.dataset.voice;
+        Object.assign(at, { bar: Number(mark.dataset.bar), pulse: Number(mark.dataset.pulse), voice: mark.dataset.voice || at.voice });
+        openMarks(true);
+        return;
+      }
       const button = e.target.closest(".bar-no");
       if (!button) return;
       e.stopPropagation();
@@ -679,8 +791,8 @@
         const bars = song.bars, bar = bars[n];
         if (act === "before") bars.splice(n, 0, emptyBar());
         else if (act === "after") bars.splice(n + 1, 0, emptyBar());
-        else if (act === "copy") bars.splice(n + 1, 0, { ...emptyBar(), cells: structuredClone(bar.cells), words: [...bar.words], part_words: structuredClone(bar.part_words || {}) });
-        else if (act === "clear") { bar.cells = {}; bar.words = bar.words.map(() => ""); bar.part_words = {}; }
+        else if (act === "copy") bars.splice(n + 1, 0, { ...emptyBar(), cells: structuredClone(bar.cells), words: [...bar.words], part_words: structuredClone(bar.part_words || {}), marks: (bar.marks || []).filter((m) => ["dynamic", "wedge", "words"].includes(m.kind)) });
+        else if (act === "clear") { bar.cells = {}; bar.words = bar.words.map(() => ""); bar.part_words = {}; bar.marks = []; }
         else if (act === "delete") bars.splice(n, 1);
         else if (act === "start") bar.repeat_start = !bar.repeat_start;
         else if (act === "end") bar.repeat_end = !bar.repeat_end;
@@ -827,8 +939,14 @@
     const quarters = (text) => { const [n, d] = String(text).split("/"); return Number(n) / Number(d || 1); };
     function fromBar(whole, first) {
       const origin = quarters(whole.measures[first].start_offset);
-      return { ...whole, measures: whole.measures.slice(first).map((m) => ({
-        ...m, start_offset: String(quarters(m.start_offset) - origin),
+      // The loudness in force at that bar, each voice's last dynamic before it, goes along.
+      const inForce = new Map();
+      for (const m of whole.measures.slice(0, first)) for (const mk of m.markings || []) if (mk.kind === "dynamic" && !/^(sf|fz|rf|fp)/.test(mk.value)) {
+        if (!mk.part_id) inForce.clear();
+        inForce.set(mk.part_id || "", { ...mk, offset: "0" });
+      }
+      return { ...whole, measures: whole.measures.slice(first).map((m, k) => ({
+        ...m, markings: k ? m.markings : [...inForce.values(), ...(m.markings || [])], start_offset: String(quarters(m.start_offset) - origin),
         events: m.events.map((ev) => ({ ...ev, onset: String(quarters(ev.onset) - origin) })),
       })) };
     }
