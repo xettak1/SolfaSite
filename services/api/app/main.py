@@ -397,7 +397,9 @@ def list_projects(
         select(Project).where(*conditions).order_by(*ordering).offset(offset).limit(limit)
     ).all()
     revision_counts: dict[str, int] = {}
+    uploaded: set[str] = set()
     if items:
+        uploaded = set(db.scalars(select(Upload.project_id).where(Upload.project_id.in_([p.id for p in items]))))
         revision_counts = dict(
             db.execute(
                 select(Revision.project_id, func.count(Revision.id))
@@ -413,6 +415,8 @@ def list_projects(
                 "kind": project.kind,
                 "created_at": project.created_at,
                 "revision_count": revision_counts.get(project.id, 0),
+                # Read from a file: it stays an uploaded score when it is edited in the composer.
+                "uploaded": project.id in uploaded,
             }
             for project in items
         ],

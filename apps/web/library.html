@@ -142,10 +142,14 @@
     const song = p.kind === "composition";
     const converted = song || p.revision_count > 0;
     const href = song ? `/composer.html?project=${encodeURIComponent(p.id)}` : converted ? `/review.html?project=${encodeURIComponent(p.id)}` : `/converter.html?project=${encodeURIComponent(p.id)}`;
-    const status = song ? `<span class="badge badge-brand"><span class="material-symbols-outlined">edit_note</span>Written here</span>` : converted
+    // A score read from a file stays an uploaded one, also after it was edited in the composer.
+    const uploaded = p.uploaded && converted;
+    const status = uploaded
+      ? `<span class="badge badge-success"><span class="material-symbols-outlined">upload_file</span>Uploaded</span>`
+      : song ? `<span class="badge badge-brand"><span class="material-symbols-outlined">edit_note</span>Written here</span>` : converted
       ? `<span class="badge badge-success"><span class="material-symbols-outlined">check_circle</span>Converted</span>`
       : `<span class="badge badge-warning"><span class="material-symbols-outlined">upload_file</span>Needs a file</span>`;
-    const kind = song ? "Written here" : converted ? "Converted" : "Needs a file";
+    const kind = uploaded ? "Uploaded" : song ? "Written here" : converted ? "Converted" : "Needs a file";
     return `<li class="score-row">
       <div class="min-w-0">
         <a href="${href}" class="score-open font-semibold text-[15px] text-ink truncate block after:absolute after:inset-0 focus:outline-none" title="${esc(p.name)}">${esc(p.name)}</a>

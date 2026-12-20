@@ -175,6 +175,11 @@ def test_a_picture_of_sol_fa_never_goes_to_the_staff_reader(
     assert typed.status_code == 201 and typed.json()["id"] == project
     opened = client.get(f"/api/v1/compositions/{project}", headers=headers).json()
     assert opened["pictures"] == [{"upload_id": upload, "pages": 1}]
+    # Edited in the composer, it is still an uploaded score in the list; one begun there is not.
+    client.post("/api/v1/compositions", json={"title": "Begun here", "song": SONG}, headers=headers)
+    listed = {item["name"]: item for item in client.get("/api/v1/projects", headers=headers).json()["items"]}
+    assert listed["Joy"]["kind"] == "composition" and listed["Joy"]["uploaded"] is True
+    assert listed["Begun here"]["uploaded"] is False
 
 
 def test_no_message_names_ids_or_programs() -> None:
