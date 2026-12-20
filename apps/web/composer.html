@@ -71,7 +71,8 @@
       </div>
     </div>
     <div class="toolstrip"><div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]" id="song-settings">
-      <label class="set">Doh <select class="select select-sm" id="doh"></select></label>
+      <label class="set" title="The key the notes are written in. To move the song higher or lower, use Transpose">Doh <select class="select select-sm" id="doh"></select></label>
+      <button class="btn btn-ghost btn-sm" id="transpose-btn" type="button" title="Move the song, or some bars, to another key, and see how far each voice reaches"><span class="material-symbols-outlined icon-xs">swap_vert</span>Transpose</button>
       <label class="set">Time <select class="select select-sm" id="time"></select></label>
       <label class="set">Pulses before bar 1 <select class="select select-sm" id="pickup"></select></label>
       <label class="set">Beats a minute <input class="input input-sm !w-[72px]" id="tempo" type="number" min="30" max="240"/></label>
@@ -123,6 +124,7 @@
 <script src="/singer.js"></script>
 <script src="/player.js"></script>
 <script src="/harmony.js"></script>
+<script src="/transpose.js"></script>
 <!-- Composer, year, description, dedication: printed at the top of the sheets -->
 <dialog class="modal" id="credits-dialog">
   <form method="dialog">
@@ -136,6 +138,24 @@
       <p class="hint">The composer and the year print at the right under the title; the description and the dedication in the middle.</p>
     </div>
     <div class="modal-footer"><button class="btn btn-secondary" type="button" data-close>Cancel</button><button class="btn btn-primary" value="ok">Save</button></div>
+  </form>
+</dialog>
+
+<!-- Another key for the song or some of its bars, and what it asks of each voice -->
+<dialog class="modal" id="transpose-dialog" aria-labelledby="tr-title">
+  <form method="dialog">
+    <div class="modal-header"><h2 id="tr-title">Transpose</h2><button class="btn btn-ghost btn-icon btn-sm" type="button" data-close aria-label="Close"><span class="material-symbols-outlined icon-sm">close</span></button></div>
+    <div class="modal-body flex flex-col gap-4">
+      <div><label class="label" for="tr-part">Move</label>
+        <div class="flex flex-wrap items-center gap-2 text-[13px]">
+          <select class="select !w-auto" id="tr-part"><option value="">The whole song</option><option value="bars">Some bars</option></select>
+          <span class="hidden items-center gap-2" id="tr-bars">from bar <input class="input !w-[72px]" id="tr-from" type="number" aria-label="First bar to move"/> to <input class="input !w-[72px]" id="tr-to" type="number" aria-label="Last bar to move"/></span>
+        </div></div>
+      <div><label class="label" for="tr-doh">New key</label>
+        <div class="flex flex-wrap items-center gap-2"><select class="select !w-auto" id="tr-doh"></select><span class="seg" id="tr-way" role="group" aria-label="Up or down"></span></div></div>
+      <div><div class="label">How far each voice reaches</div><div id="tr-reach" role="status"></div></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-secondary" type="button" data-close>Cancel</button><button class="btn btn-primary" id="tr-ok" value="ok">Transpose</button></div>
   </form>
 </dialog>
 

@@ -217,6 +217,7 @@ dialog.modal::backdrop { background: rgba(14, 22, 22, .45); }
   font-size: 13.5px; box-shadow: var(--shadow-lg); pointer-events: auto; animation: toast-in .18s ease-out; }
 .toast .material-symbols-outlined { font-size: 18px; }
 .toast-success .material-symbols-outlined { color: #7ddba8; }
+.toast-warning .material-symbols-outlined { color: #f5c06a; }
 .toast-error { background: #7a1a12; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 

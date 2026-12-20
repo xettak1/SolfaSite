@@ -1,6 +1,6 @@
 // The song composer. The grid holds exactly what was typed (one text per
 // pulse); the API makes the score, the staff and the list of unreadable cells
-// from it at every save. Only the chord hints (harmony.js) look at pitches here.
+// from it at every save. Only the chord hints (harmony.js) and transposing (transpose.js) look at pitches here.
 (function () {
   if (!requireAuth()) return;
   buildShell("composer");
@@ -731,10 +731,7 @@
     const menu = $("#bar-menu");
     let menuBar = 0;
     // The doh in a bar: the last key set at or before it, else the song's.
-    const dohAt = (index) => {
-      for (let i = Math.min(index, song.bars.length - 1); i >= 0; i--) if (song.bars[i].doh) return song.bars[i].doh;
-      return song.doh;
-    };
+    const dohAt = (index) => Harmony.dohAt(song, index);
     const closeMenu = () => menu.classList.add("hidden");
     grid.addEventListener("click", (e) => {
       const mark = e.target.closest(".mark");
@@ -933,6 +930,88 @@
       });
       settings();
       render();
+    });
+
+    // --- Transposing ---------------------------------------------------------------------------
+    const trDialog = $("#transpose-dialog");
+    let shift = 0, trKey = null;  // semitones to move by, up above zero; the key the bars are in now
+    closeOnBackdrop(trDialog);
+    $$("[data-close]", trDialog).forEach((b) => b.addEventListener("click", () => trDialog.close()));
+    const barIndex = (typed) => Math.max(0, Math.min(song.bars.length - 1, (Math.round(Number(typed)) || 0) - (song.pickup ? 0 : 1)));
+    // The bars to move, first to last, whichever way round they were typed.
+    function trBars() {
+      if (!$("#tr-part").value) return { from: 0, to: song.bars.length - 1 };
+      const ends = [barIndex($("#tr-from").value), barIndex($("#tr-to").value)];
+      return { from: Math.min(...ends), to: Math.max(...ends) };
+    }
+    const barList = (bars) => `${bars.length === 1 ? "bar" : "bars"} ${bars.slice(0, 8).map(barName).join(", ")}${bars.length > 8 ? ` and ${bars.length - 8} more` : ""}`;
+    // "above A5 in bars 3, 7": what a voice cannot comfortably sing.
+    const strain = (r, doh) => [[r.tooHigh, "above", r.highest], [r.tooLow, "below", r.lowest]].filter(([bars]) => bars.length)
+      .map(([bars, side, limit]) => `${side} ${Transpose.pitchName(limit, doh)} in ${barList(bars)}`).join(", ");
+    const trResult = () => Transpose.transpose(song, shift, { doh: $("#tr-doh").value, ...trBars() });
+    function showTranspose() {
+      const { from, to } = trBars(), old = dohAt(from), doh = $("#tr-doh").value, up = ((shift % 12) + 12) % 12;
+      $("#tr-bars").classList.toggle("hidden", !$("#tr-part").value);
+      $("#tr-bars").classList.toggle("inline-flex", !!$("#tr-part").value);
+      const steps = (n) => `${n} semitone${n === 1 ? "" : "s"}`;
+      $("#tr-way").innerHTML = (up ? [[up, "Up"], [up - 12, "Down"]] : [[0, "As it is"], [12, "Octave up"], [-12, "Octave down"]])
+        .map(([by, label]) => `<button type="button" data-by="${by}" aria-pressed="${by === shift}">${label}${up ? ` ${steps(Math.abs(by))}` : ""}</button>`).join("");
+      const was = Transpose.reach(song, from, to), next = Transpose.reach(trResult(), from, to), same = !shift;
+      const span = (r, key) => (r.low === null ? "no notes" : `${Transpose.pitchName(r.low, key)} to ${Transpose.pitchName(r.high, key)}`);
+      $("#tr-reach").innerHTML = next.map((r, n) => {
+        const why = strain(r, doh);
+        return `<div class="reach${why ? " is-far" : ""}"><b>${NAMES[r.voice]}</b><span>${same || r.low === null ? "" : `<s>${span(was[n], old)}</s> `}${span(r, doh)}</span>${why ? `<small>${esc(why[0].toUpperCase() + why.slice(1))}</small>` : ""}</div>`;
+      }).join("");
+      $("#tr-ok").disabled = same && doh === old;
+    }
+    // The keys to choose, for the bars chosen; the one they are in now stands first.
+    function trKeys() {
+      const old = dohAt(trBars().from), all = DOHS.includes(old) ? DOHS : [old, ...DOHS];
+      $("#tr-doh").innerHTML = all.map((d) => `<option value="${d}">${keyName(d)} (${Transpose.signature(d)})${d === old ? ", as now" : ""}</option>`).join("");
+      $("#tr-doh").value = old;
+      trKey = old;
+      shift = 0;
+      showTranspose();
+    }
+    $("#transpose-btn").addEventListener("click", () => {
+      $("#tr-part").value = "";
+      for (const id of ["#tr-from", "#tr-to"]) {
+        Object.assign($(id), { min: song.pickup ? 0 : 1, max: song.bars.length - (song.pickup ? 1 : 0) });
+        $(id).value = at.bar + (song.pickup ? 0 : 1);
+      }
+      trKeys();
+      trDialog.returnValue = "";
+      trDialog.showModal();
+      $("#tr-doh").focus();
+    });
+    for (const id of ["#tr-part", "#tr-from", "#tr-to"]) $(id).addEventListener("change", () => {
+      // The key and way chosen stay, unless the first bar chosen now is in another key.
+      const chosen = $("#tr-doh").value, by = shift, old = trKey;
+      trKeys();
+      if (old === trKey) { $("#tr-doh").value = chosen; shift = by; showTranspose(); }
+    });
+    $("#tr-doh").addEventListener("change", (e) => { shift = Transpose.nearest(dohAt(trBars().from), e.target.value); showTranspose(); });
+    $("#tr-way").addEventListener("click", (e) => {
+      const by = e.target.closest("[data-by]")?.dataset.by;
+      if (by === undefined) return;
+      shift = Number(by);
+      showTranspose();
+      $(`#tr-way [data-by="${by}"]`).focus();
+    });
+    trDialog.addEventListener("close", () => {
+      if (trDialog.returnValue !== "ok") return;
+      const { from, to } = trBars(), doh = $("#tr-doh").value, next = trResult();
+      if (next.bars.some((bar) => Object.values(bar.cells).some((cells) => cells.some((text) => text.length > 24)))) {
+        toast("One pulse would have too many octave marks. Choose a nearer key, or the other way.", "error");
+        return;
+      }
+      change(null, () => { song = next; });
+      settings();
+      goTo(at.bar, at.voice, at.pulse);
+      const far = Transpose.reach(song, from, to).filter((r) => strain(r, doh));
+      const moved = !$("#tr-part").value ? "The song is" : from === to ? `Bar ${barName(from)} is` : `Bars ${barName(from)} to ${barName(to)} are`;
+      const now = Math.abs(shift) === 12 ? `an octave ${shift > 0 ? "higher" : "lower"}` : `in ${keyName(doh)}`;
+      toast(`${moved} now ${now}.${far.map((r) => ` ${NAMES[r.voice]} goes ${strain(r, doh)}.`).join("")}`, far.length ? "warning" : "success");
     });
 
     // --- Listening --------------------------------------------------------------------------------

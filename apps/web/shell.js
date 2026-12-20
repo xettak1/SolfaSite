@@ -271,12 +271,12 @@ document.addEventListener("click", (e) => {
 function toast(message, kind = "info") {
   let region = $("#toast-region");
   if (!region) { region = document.createElement("div"); region.id = "toast-region"; region.setAttribute("aria-live", "polite"); document.body.append(region); }
-  const icon = { success: "check_circle", error: "error", info: "info" }[kind] || "info";
+  const icon = { success: "check_circle", error: "error", warning: "warning", info: "info" }[kind] || "info";
   const el = document.createElement("div");
   el.className = `toast toast-${kind}`;
   el.innerHTML = `<span class="material-symbols-outlined">${icon}</span><span>${esc(message)}</span>`;
   region.append(el);
-  setTimeout(() => el.remove(), kind === "error" ? 6000 : 3500);
+  setTimeout(() => el.remove(), kind === "error" ? 6000 : kind === "warning" ? 9000 : 3500);
 }
 
 function confirmDialog({ title, message, confirmLabel = "Confirm", danger = false }) {

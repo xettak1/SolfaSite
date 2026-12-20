@@ -32,14 +32,19 @@ const Harmony = (function () {
   const pc = (pitch, doh) => (((pitch - doh) % 12) + 12) % 12;
   const dohOf = (name) => (DOH[name[0]] + (name[1] === "#" ? 1 : name[1] === "b" ? 11 : 0)) % 12;
   // The doh written without a mark: from middle C up for soprano and alto, an octave lower for tenor and bass.
-  const plainDoh = (song, voice) => 60 + dohOf(song.doh) - (voice === "T" || voice === "B" ? 12 : 0);
+  const plainDoh = (doh, voice) => 60 + dohOf(doh) - (voice === "T" || voice === "B" ? 12 : 0);
+  // The doh in a bar: the last key set at or before it, else the song's.
+  function dohAt(song, bar) {
+    for (let n = Math.min(bar, song.bars.length - 1); n >= 0; n -= 1) if (song.bars[n].doh) return song.bars[n].doh;
+    return song.doh;
+  }
   const pulses = (song, bar) => (bar === 0 && song.pickup ? song.pickup : song.beats);
 
   // One pulse as typed -> [{at, text}], ``at`` being its place in the pulse. The same
   // reading as the API's: "." is the half, "," a quarter step unless it is a low mark.
   const TOKEN = /((?:[a-z]+|-)(?:'|,(?![a-z-]))*)|(\.,|\.|,)/g;
   function slots(cell) {
-    const text = (cell || "").replace(/\s+/g, "").toLowerCase(), tokens = [...text.matchAll(TOKEN)];
+    const text = (cell || "").replace(/[\s()]+/g, "").toLowerCase(), tokens = [...text.matchAll(TOKEN)];
     if (tokens.map((t) => t[0]).join("") !== text) return [];
     if (!tokens.some((t) => t[2]?.includes(","))) return text.split(".").map((part, n, all) => ({ at: n / all.length, text: part }));
     const found = [];
@@ -52,20 +57,20 @@ const Harmony = (function () {
     }
     return found;
   }
-  function pitchOf(song, voice, text) {
+  function pitchOf(song, voice, text, bar) {
     const match = /^([a-z]+)('*)(,*)$/.exec(text);
     if (!match || !(match[1] in NOTES)) return null;
-    return plainDoh(song, voice) + NOTES[match[1]] + 12 * (match[2].length - match[3].length);
+    return plainDoh(dohAt(song, bar), voice) + NOTES[match[1]] + 12 * (match[2].length - match[3].length);
   }
-  function write(song, voice, pitch) {
-    const up = pitch - plainDoh(song, voice), octave = Math.floor(up / 12);
+  function write(key, voice, pitch) {
+    const up = pitch - plainDoh(key, voice), octave = Math.floor(up / 12);
     return NAMES[((up % 12) + 12) % 12] + (octave > 0 ? "'" : ",").repeat(Math.abs(octave));
   }
   // What a voice sounds at a moment; a hold is followed back to its note. Null: it rests.
   function sounding(song, voice, bar, pulse, at = 0) {
     for (let steps = 0; steps < 64 && bar >= 0; steps += 1) {
       const here = slots(song.bars[bar].cells[voice]?.[pulse]).filter((slot) => slot.at <= at + 1e-6);
-      for (const slot of here.reverse()) if (slot.text !== "-") return slot.text ? pitchOf(song, voice, slot.text) : null;
+      for (const slot of here.reverse()) if (slot.text !== "-") return slot.text ? pitchOf(song, voice, slot.text, bar) : null;
       if (!here.length) return null;
       at = 1;
       pulse -= 1;
@@ -92,8 +97,8 @@ const Harmony = (function () {
     return CHORDS.filter((chord) => tones.every((tone) => chord.tones.includes(tone)) && (chord.own === undefined || tones.includes(chord.own)));
   }
   // The chord that a set of voices makes, when two or more different notes say so.
-  function chordOf(song, heard) {
-    const doh = dohOf(song.doh), tones = [...new Set(Object.values(heard).map((pitch) => pc(pitch, doh)))];
+  function chordOf(key, heard) {
+    const doh = dohOf(key), tones = [...new Set(Object.values(heard).map((pitch) => pc(pitch, doh)))];
     if (tones.length < 2) return null;
     const low = heard.B === undefined ? null : pc(heard.B, doh);
     const worth = (chord) => chord.usual + (low === chord.tones[0] ? 0.5 : 0) - 0.4 * (chord.tones.length - tones.length);
@@ -103,11 +108,11 @@ const Harmony = (function () {
 
   /** Notes for ``voice`` at a place: {others, now, clash, notes: [{text, chord, tones}]}, best first. */
   function suggest(song, bar, voice, pulse, at = 0, most = 4) {
-    const doh = dohOf(song.doh), others = moment(song, bar, pulse, at), mine = others[voice];
-    const now = chordOf(song, others), sung = Object.keys(others).length;
+    const key = dohAt(song, bar), doh = dohOf(key), others = moment(song, bar, pulse, at), mine = others[voice];
+    const now = chordOf(key, others), sung = Object.keys(others).length;
     const distinct = new Set(Object.values(others).map((pitch) => pc(pitch, doh))).size;
     delete others[voice];
-    const last = before(song, bar, pulse, at), lastChord = chordOf(song, last);
+    const last = before(song, bar, pulse, at), lastChord = chordOf(key, last);
     const tones = [...new Set(Object.values(others).map((pitch) => pc(pitch, doh)))];
     let chords = fitting(tones);
     // The others do not agree on a chord: follow the bass, or else the highest voice.
@@ -150,13 +155,13 @@ const Harmony = (function () {
     }
     const ranked = [...best.values()].sort((a, b) => b.score - a.score);
     return {
-      others: Object.entries(others).map(([name, pitch]) => ({ voice: name, text: write(song, name, pitch) })),
+      others: Object.entries(others).map(([name, pitch]) => ({ voice: name, text: write(key, name, pitch) })),
       now: now && { id: now.id, tones: spell(now) },
       clash: !now && sung > 1 && distinct > 1,
       notes: ranked.filter((note) => note.score > ranked[0].score - 1.1).slice(0, most)
-        .map(({ pitch, chord }) => ({ text: write(song, voice, pitch), chord: chord.id, tones: spell(chord), sung: pitch === mine })),
+        .map(({ pitch, chord }) => ({ text: write(key, voice, pitch), chord: chord.id, tones: spell(chord), sung: pitch === mine })),
     };
   }
-  return { suggest, sounding, slots, RANGE };
+  return { suggest, sounding, slots, pitchOf, dohAt, dohOf, NOTES, RANGE };
 })();
 if (typeof module !== "undefined") module.exports = Harmony;
