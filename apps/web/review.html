@@ -115,7 +115,7 @@
           <button class="flex-1" type="button" data-filter="review" aria-pressed="false" id="tab-review">Review</button>
         </div>
       </div>
-      <div class="px-4 pb-4 flex flex-col gap-2 overflow-y-auto" id="findings-container"></div>
+      <div class="px-4 pb-4 flex flex-col overflow-y-auto" id="findings-container"></div>
     </div>
 
     <!-- Edit -->
@@ -354,7 +354,7 @@
   const prefs = getPrefs();
   $("#play-bpm").value = prefs.bpm;
 
-  const state = { revision: null, events: new Map(), measures: new Map(), barNo: new Map(), selected: null, multi: new Set(), keyOf: new Map(), dohOf: new Map(), tsOf: new Map(), wordRows: 0, near: null, fix: null, mode: "idle", addMeasure: null, baseline: null, filter: "all" };
+  const state = { revision: null, events: new Map(), measures: new Map(), barNo: new Map(), selected: null, multi: new Set(), keyOf: new Map(), dohOf: new Map(), tsOf: new Map(), wordRows: 0, near: null, fix: null, mode: "idle", addMeasure: null, baseline: null, filter: "all", groups: {} };
   const VOICE = { S: "Soprano", A: "Alto", T: "Tenor", B: "Bass" };
 
   // Exact fractions (the API stores onsets and durations as "p/q" strings).
@@ -364,8 +364,8 @@
   const fracSub = (a, b) => { const A = toFrac(a), B = toFrac(b); return fracStr({ n: A.n * B.d - B.n * A.d, d: A.d * B.d }); };
   const tsText = (ts) => (ts ? `${ts.numerator}/${ts.denominator}` : "");
   const partLabel = (p) => VOICE[p.voice_role] || p.label || p.part_id;
-  // Bars are numbered on the page from 1; an off-beat start sits in bar 1.
-  const barName = (m) => `Bar ${state.barNo.get(m.measure_id) ?? "?"}`;
+  // Bars are numbered from 1; an off-beat start comes before bar 1, as in the composer and in print.
+  const barName = (m) => (state.barNo.get(m.measure_id) === 0 ? "Pickup" : `Bar ${state.barNo.get(m.measure_id) ?? "?"}`);
 
   // --- Loading -----------------------------------------------------------------
   async function loadRevision() {
@@ -375,13 +375,14 @@
       state.events.clear(); state.measures.clear(); state.barNo.clear(); state.keyOf.clear();
       state.tsOf.clear();
       let fifths = 0, ts = (rev.score?.measures || []).map((m) => m.time_signature).find(Boolean) || null;
+      const first = rev.score?.measures?.[0];
       for (const m of rev.score?.measures || []) {
         state.measures.set(m.measure_id, m);
         if (m.key_signature) fifths = m.key_signature.fifths;
         state.keyOf.set(m.measure_id, fifths);
         ts = m.time_signature || ts;
         state.tsOf.set(m.measure_id, ts);
-        state.barNo.set(m.measure_id, state.barNo.size + 1);
+        state.barNo.set(m.measure_id, state.barNo.size + (first?.is_pickup ? 0 : 1));
         for (const e of m.events || []) state.events.set(e.event_id, { event: e, measure: m });
       }
       findDoh(rev);
@@ -607,6 +608,40 @@
       }).filter(Boolean).join(" "));
   }
 
+  // A slur is a line under the notes it joins, as sol-fa is printed. One that goes on
+  // into the next bar runs to the bar line and is taken up after it.
+  function drawSlurs(rev) {
+    const paper = $("#score-paper");
+    $$(".slur", paper).forEach((line) => line.remove());
+    for (const part of rev.score?.parts || []) {
+      let open = false;
+      for (const m of rev.score.measures || []) {
+        const joined = (m.events || []).filter((e) => e.part_id === part.part_id && e.kind === "note" && (e.slur || "none") !== "none")
+          .sort((a, b) => num(a.onset) - num(b.onset));
+        if (!open && !joined.length) continue;
+        const bar = $(`.bar[data-measure-id="${CSS.escape(m.measure_id)}"]`, paper);
+        const beats = bar ? $$(`.beat[data-part="${CSS.escape(part.part_id)}"]`, bar) : [];
+        if (!beats.length) { open = false; continue; }
+        const box = bar.getBoundingClientRect(), row = beats[0].getBoundingClientRect();
+        const line = (from, to) => {
+          const el = document.createElement("span");
+          el.className = "slur";
+          el.style.cssText = `left:${from - box.left - bar.clientLeft}px;width:${Math.max(4, to - from)}px;top:${row.bottom - box.top - 4}px`;
+          bar.append(el);
+        };
+        let from = open ? row.left : null;
+        for (const e of joined) {
+          const at = $(`.ev[data-event="${CSS.escape(e.event_id)}"]`, bar)?.getBoundingClientRect();
+          if (!at) continue;
+          if (e.slur === "start" || from === null) from = at.left + 2;
+          if (e.slur === "stop") { line(from, at.right - 2); from = null; }
+        }
+        open = from !== null;
+        if (open) line(from, box.right);
+      }
+    }
+  }
+
   // Put as many bars on a line as fit the page (4, then 3, then 2).
   function renderSheet(rev) {
     const paper = $("#score-paper");
@@ -618,6 +653,7 @@
     // Lines still too wide for a phone get one bar each.
     const wide = tooWide();
     if (wide.length) renderSheetWith(rev, 2, new Set(wide.map((el) => Number(el.dataset.first))));
+    drawSlurs(rev);
     $("#wide-hint").classList.toggle("hidden", !tooWide().length);
     sheetWidth = paper.clientWidth;
   }
@@ -634,7 +670,10 @@
     sheetTimer = setTimeout(() => layAgain(() => Math.abs($("#score-paper").clientWidth - sheetWidth) >= 2), 200);
   });
   // The sheet's letters can arrive after the first lines are measured, and be wider.
-  document.fonts?.addEventListener("loadingdone", () => layAgain(() => tooWide().length > 0));
+  document.fonts?.addEventListener("loadingdone", () => {
+    layAgain(() => tooWide().length > 0);
+    if (state.revision) drawSlurs(state.revision);
+  });
 
   // ``split`` holds the first bar of each line to be written one bar to a line.
   function renderSheetWith(rev, perSystem, split = new Set()) {
@@ -723,7 +762,7 @@
           return `<div class="h-6 flex items-center"><button class="voice-pick" type="button" data-part="${esc(rowParts[r])}" data-measures="${esc(ids)}" title="Select the ${esc(partLabel(part))} notes on this line (Shift adds)">${esc(label)}</button></div>`;
         }).join("") + "</div>";
       for (const { m, t, evs, slots, pad } of sys) {
-        const no = state.barNo.get(m.measure_id);
+        const no = state.barNo.get(m.measure_id) || "Pickup";
         const issue = issues.get(m.measure_id);
         const dot = issue ? `<button class="issue-dot issue-${esc(issue.severity)}" type="button" data-fix="${issue.index}" title="${issue.count} check${issue.count === 1 ? "" : "s"} on this bar. Click to fix." aria-label="Fix the checks on bar ${no}"></button>` : "";
         html += `<div class="bar" data-measure-id="${esc(m.measure_id)}" data-pad="${pad}" data-slot="${t.slotLen}">
@@ -804,10 +843,19 @@
     return refs.filter((ref) => state.measures.has(ref))
       .flatMap((ref) => (state.measures.get(ref).events || []).map((e) => e.event_id));
   }
+  // A check in words, naming its bar as the sheet numbers it.
+  function findingText(f) {
+    const ref = findingTarget(f), m = state.events.get(ref)?.measure || state.measures.get(ref);
+    const text = f.plain || f.message;
+    return m ? text.replace(/^Bar \d+/, barName(m)) : text;
+  }
   const findingKey = (f) => f.ack_key || `${f.code}|${f.message}|${(f.affected || []).join(",")}`;
-  // Open checks that point at something on the sheet, errors first, then by bar.
+  const GROUP_ORDER = Object.keys(CHECK_GROUPS);
+  const SEVERITY_ORDER = { error: 0, warning: 1, review: 2 };
+  const groupPlace = (f) => GROUP_ORDER.indexOf(checkGroup(f));
+  // Open checks that point at something on the sheet, kind by kind as listed: errors first, then by bar.
   function fixList() {
-    const order = { error: 0, warning: 1, review: 2 };
+    const order = SEVERITY_ORDER;
     const firstBar = (f) => {
       const t = findingTarget(f);
       const m = state.events.has(t) ? state.events.get(t).measure : state.measures.get(t);
@@ -816,13 +864,13 @@
     return (state.revision?.findings || [])
       .map((f, i) => ({ f, i }))
       .filter(({ f }) => !f.human_reviewed && findingTarget(f))
-      .sort((a, b) => (order[a.f.severity] ?? 3) - (order[b.f.severity] ?? 3) || firstBar(a.f) - firstBar(b.f));
+      .sort((a, b) => groupPlace(a.f) - groupPlace(b.f) || (order[a.f.severity] ?? 3) - (order[b.f.severity] ?? 3) || firstBar(a.f) - firstBar(b.f));
   }
 
   function startFix(index) {
     const f = (state.revision?.findings || [])[index];
     if (!f) return;
-    state.fix = { key: findingKey(f), message: f.plain || f.message, gone: false };
+    state.fix = { key: findingKey(f), message: findingText(f), group: checkGroup(f), gone: false };
     const ids = findingEvents(f);
     if (ids.length) selectMany(ids, { reveal: true });
     else { clearSelection(); showTab("edit"); openSheet(); revealTarget(findingTarget(f)); }
@@ -846,11 +894,13 @@
     const still = (state.revision?.findings || []).find((f) => findingKey(f) === state.fix.key && !f.human_reviewed);
     state.fix.gone = !still;
     box.classList.remove("hidden");
-    $("#fix-label").textContent = still ? "Fixing this check" : "This check is clear";
-    $("#fix-icon").textContent = still ? "build" : "check_circle";
+    const group = CHECK_GROUPS[state.fix.group], mates = list.filter(({ f }) => checkGroup(f) === state.fix.group);
+    const place = mates.findIndex(({ f }) => findingKey(f) === state.fix.key);
+    $("#fix-label").textContent = still ? group.name : `${group.name}: this one is clear`;
+    $("#fix-icon").textContent = still ? group.icon : "check_circle";
     $("#fix-msg").textContent = state.fix.message;
     $("#fix-msg").classList.toggle("line-through", !still);
-    $("#fix-pos").textContent = list.length ? (at >= 0 ? `${at + 1} of ${list.length}` : `${list.length} left`) : "All done";
+    $("#fix-pos").textContent = list.length ? (place >= 0 ? `${place + 1} of ${mates.length} · ${list.length} in all` : `${list.length} left`) : "All done";
     $("#fix-ack").classList.toggle("hidden", !still || !still.ack_key);
     $("#fix-prev").disabled = $("#fix-next").disabled = !list.length || (list.length === 1 && at === 0);
   }
@@ -900,9 +950,15 @@
     const shown = findings.map((f, i) => ({ f, i })).filter(({ f }) => state.filter === "all" || f.severity === state.filter);
     if (!findings.length) { container.innerHTML = '<p class="text-[13px] text-muted text-center py-6">No problems were found.</p>'; return; }
     if (!shown.length) { container.innerHTML = '<p class="text-[13px] text-muted text-center py-6">Nothing in this group.</p>'; return; }
-    // Open findings first, then resolved ones.
-    shown.sort((a, b) => Number(!!a.f.human_reviewed) - Number(!!b.f.human_reviewed));
-    container.innerHTML = shown.map(({ f, i }) => {
+    const barOf = (f) => {
+      const target = findingTarget(f);
+      const measure = state.events.has(target) ? state.events.get(target).measure : state.measures.get(target);
+      return measure ? state.barNo.get(measure.measure_id) : -1;
+    };
+    // Under each kind: open ones first, errors before the rest, then by bar.
+    shown.sort((a, b) => Number(!!a.f.human_reviewed) - Number(!!b.f.human_reviewed)
+      || (SEVERITY_ORDER[a.f.severity] ?? 3) - (SEVERITY_ORDER[b.f.severity] ?? 3) || barOf(a.f) - barOf(b.f));
+    const card = ({ f, i }) => {
       const sev = SEVERITY[f.severity] || SEVERITY.review;
       const done = !!f.human_reviewed;
       const target = findingTarget(f);
@@ -912,7 +968,7 @@
           <span class="badge ${done ? "" : sev.badge}"><span class="material-symbols-outlined">${done ? "check" : sev.icon}</span>${done ? "Resolved" : sev.label}</span>
           ${where ? `<span class="text-[12px] font-medium text-muted flex items-center gap-0.5"><span class="material-symbols-outlined icon-xs">my_location</span>${esc(where)}</span>` : ""}
         </div>
-        <p class="mt-2 text-[13.5px] ${done ? "text-muted line-through decoration-[#cfd5d5]" : ""}">${esc(f.plain || f.message)}</p>
+        <p class="mt-2 text-[13.5px] ${done ? "text-muted line-through decoration-[#cfd5d5]" : ""}">${esc(findingText(f))}</p>
         <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
           <span class="flex items-center gap-1 ml-auto">
             ${f.ack_key ? `<button class="btn btn-ghost btn-sm ack-btn" type="button" data-key="${esc(f.ack_key)}" data-reviewed="${done ? "1" : "0"}">${done ? "Undo" : '<span class="material-symbols-outlined icon-xs">done</span>Mark as checked'}</button>` : ""}
@@ -920,8 +976,26 @@
           </span>
         </div>
       </div>`;
+    };
+    container.innerHTML = GROUP_ORDER.map((id) => {
+      const mine = shown.filter(({ f }) => checkGroup(f) === id);
+      if (!mine.length) return "";
+      const left = mine.filter(({ f }) => !f.human_reviewed), errors = left.filter(({ f }) => f.severity === "error").length;
+      const isOpen = state.groups[id] ?? left.length > 0;
+      const tally = !left.length ? '<span class="material-symbols-outlined icon-xs text-[#146c43]">check_circle</span>'
+        : `${errors ? `<span class="badge badge-danger">${errors} error${errors === 1 ? "" : "s"}</span>` : ""}<span class="count">${left.length}</span>`;
+      return `<details class="check-group" data-group="${id}" ${isOpen ? "open" : ""}>
+        <summary><span class="material-symbols-outlined icon-sm text-brand-600">${CHECK_GROUPS[id].icon}</span>
+          <span class="flex-1 min-w-0">${CHECK_GROUPS[id].name}</span>${tally}
+          <span class="material-symbols-outlined icon-sm check-arrow">expand_more</span></summary>
+        <div class="flex flex-col gap-2 pb-3">${mine.map(card).join("")}</div></details>`;
     }).join("");
   }
+  // A kind opened or closed by hand stays so while the list is redrawn.
+  $("#findings-container").addEventListener("click", (e) => {
+    const group = e.target.closest("summary")?.parentElement;
+    if (group) state.groups[group.dataset.group] = !group.open;
+  });
 
   function renderVerifyStatus() {
     const findings = state.revision?.findings || [];

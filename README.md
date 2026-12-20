@@ -93,7 +93,14 @@ apps/tests/                node tests for the browser's chord hints and singing 
   accuracy is not certified. Known misreadings (a stray octave clef on one
   system, notes put at the wrong moment of a bar) are corrected and reported as
   checks. The words come from the PDF's own text when it has any; on scans they
-  are only as good as character recognition. MIDI is not shipped. Reverse conversion supports
+  are only as good as character recognition. MIDI is not shipped.
+- Printed four-voice tonic sol-fa is read from scans and photos too
+  (`packages/omr/src/solfa_omr/scan/`, a small network of our own that needs no
+  graphics card). Notes, octaves, rhythm, slurs (the line under the notes) and the
+  key line are read; the words, the title, key changes and `D.C.` are not, and only
+  the first tune on a page is taken. Bars it is unsure of are listed for checking.
+  Handwriting is not covered.
+- Reverse conversion supports
   text-layer SolfaSite-style sol-fa PDFs; scanned PDFs require local Tesseract.
   The generated staff PDF is a basic vector rendering and every result carries
   a review requirement.

@@ -58,7 +58,7 @@ from app.models import (
     now_utc,
 )
 from app.passwords import router as passwords_router
-from app.plain import edit_message, finding_message, job_message, upload_message
+from app.plain import edit_message, finding_category, finding_message, job_message, upload_message
 from app.queue import celery_app
 from app.schemas import (
     CorrectionRequest,
@@ -268,6 +268,7 @@ def merge_acks(db: Session, project_id: str, findings: list[dict[str, Any]]) -> 
     for finding, key in zip(findings, keys, strict=False):
         finding["ack_key"] = key
         finding["plain"] = finding_message(finding)
+        finding["category"] = finding_category(str(finding.get("code") or ""))
         row = by_key.get(key)
         if row is not None:
             finding["human_reviewed"] = True

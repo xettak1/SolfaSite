@@ -156,6 +156,7 @@ class Item:
     rank: int = 0
     symbol: str = ""
     x: float = 0.0  # where the symbol is printed, for lining up the words
+    slur: Literal["none", "start", "stop", "continue"] = "none"
 
 
 @dataclass
@@ -1766,6 +1767,7 @@ def layout_to_score(
                     continue
                 if item.kind == "note":
                     last = new_event(start, end, "note", _pitch(item, doh, references[voice]))
+                    last.slur = item.slur
                     struck[voice][index].append((item.x, last))
                 elif item.kind == "hold":
                     if resumed and start == base and before_endings is not None and before_endings.kind == "note":
@@ -1782,6 +1784,8 @@ def layout_to_score(
                             last.tie = "start" if last.tie == "none" else "continue"
                             continued = new_event(start, end, "note", last.pitch)
                             continued.tie = "stop"
+                            if last.slur in ("start", "continue"):
+                                continued.slur = "continue"
                             last = continued
                     else:
                         findings.append(

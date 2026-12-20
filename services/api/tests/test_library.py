@@ -188,3 +188,34 @@ def test_no_message_names_ids_or_programs() -> None:
     for text in said:
         assert not any(word in text for word in ("P1-e2", "E_", "Audiveris", "MusicXML", "converter", "event"))
     assert finding_message({"code": "R_TONIC_SYMBOL", "message": "Bar 2: check this."}) == "Bar 2: check this."
+
+
+def test_checks_are_sorted_into_kinds() -> None:
+    from app.plain import finding_category
+
+    kinds = {
+        "R_SCAN_UNSURE": "print", "E_MEASURE_OVERFULL": "beats", "R_TONIC_BAR_LENGTH": "beats",
+        "R_TONIC_OCTAVE_MARK": "notes", "R_VOICE_RANGE": "notes", "R_VOICE_REGISTER_ASSIGNMENT": "voices",
+        "R_TONIC_HOLD_FILLED": "held", "W_TIE_UNCLOSED": "held", "R_TONIC_LYRICS_UNPLACED": "words",
+        "R_KEY_INFERRED": "key", "R_TONIC_TIME_INFERRED": "key", "R_SOLFA_SOURCE_REVIEW": "general", "": "general",
+    }
+    assert {code: finding_category(code) for code in kinds} == kinds
+
+
+def test_bars_a_scan_was_unsure_of_are_named_by_place() -> None:
+    import json
+
+    from app.compositions import _unsure_bars
+    from music_engine.models.score import Measure, NormalizedScore
+
+    score = NormalizedScore(
+        parts=[], measures=[Measure(measure_id=f"m{n}", number=n, start_offset="0") for n in (1, 2, 3)]
+    )
+    found = [
+        {"code": "R_SCAN_UNSURE", "message": "Bar 3 (alto): hard to read.", "affected": ["m3"]},
+        {"code": "R_SOLFA_SOURCE_REVIEW", "message": "Check it.", "affected": ["upload:1"]},
+    ]
+    notes = _unsure_bars(score, json.dumps(found))
+    assert [(note["bar"], note["category"], note["message"]) for note in notes] == [
+        (2, "print", "This bar (alto): hard to read.")
+    ]

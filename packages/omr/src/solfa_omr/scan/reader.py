@@ -1,0 +1,403 @@
+"""Pictures of printed sol-fa -> one song, with every bar the reader doubts put up for checking."""
+
+from __future__ import annotations
+
+import io
+import re
+import shutil
+import subprocess
+from collections import Counter
+from dataclasses import dataclass, field
+from fractions import Fraction
+from typing import Literal
+
+import cv2
+import numpy as np
+
+from music_engine.models.findings import VerificationFinding
+from music_engine.models.score import KeyContext, NormalizedScore
+from music_engine.solfa.profiles import DEFAULT_PROFILE_ID, ProfileRegistry
+from music_engine.theory.keys import TonicPitch, parse_tonic, transpose_tonic
+from solfa_omr.scan.letters import NOTE, Reading, beats, read_page
+from solfa_omr.scan.page import Page, System, find_music, levelled, moved, place_of, slurs, strips
+from solfa_omr.tonic_layout import (
+    VOICE_LABELS,
+    VOICES,
+    ReadBar,
+    Token,
+    TonicKeyError,
+    TonicLayout,
+    TonicLayoutError,
+    TonicScanError,
+    layout_to_score,
+    parse_tonic_pdf,
+    read_bar,
+)
+
+_SURE = 0.85  # a reading less certain than this is put up for checking
+_SOLFA = 0.3  # a line whose middle reading is less certain than this is not sol-fa at all
+_PAGE_WIDTH = 2500  # pixels a PDF page is drawn at before it is brought to the reader's size
+# Places on one line of music stay apart from those on every other.
+_LINE = 100_000.0
+
+_TOKEN = re.compile(rf"(?P<note>{NOTE})|(?P<hold>-)|(?P<sep>[:/])|(?P<sub>[.,])")
+_SMALL = r"(?:[drmfslt][ea]?[12^]?|-)?"
+_WELL_FORMED = re.compile(rf"^{_SMALL}(?:[.,]{{0,2}}{_SMALL})*(?:[:/]{_SMALL}(?:[.,]{{0,2}}{_SMALL})*)*$")
+_RANKS = {"1": -1, "2": -2, "^": 1}
+# "Doh = E Flat", as the letters of an old book come out of the text reader.
+_KEY = re.compile(
+    r"\b[D0O][o0aceu]h?\s*(?:[=:~\-—–]+|is\b)\s*([A-G])\s*(flat|sharp|[b#♭♯])?(?![a-z])", re.IGNORECASE
+)
+_ACCIDENTALS = {"": "", "b": "b", "♭": "b", "flat": "b", "#": "#", "♯": "#", "sharp": "#"}
+
+
+@dataclass
+class _Bar:
+    tokens: dict[str, list[Token]]
+    pulses: int
+    stroke: int | None  # the pulse the half-bar stroke stands before
+    doubts: set[str] = field(default_factory=set)
+
+
+@dataclass
+class _Line:
+    """One line of music as read: its bars, its slurs, and the key printed over it."""
+
+    bars: list[_Bar]
+    slurs: dict[str, list[tuple[float, float]]]
+    key: TonicPitch | None = None
+    minor: bool = False
+    time: tuple[int, int] | None = None
+
+
+def _pictures(data: bytes, is_pdf: bool) -> list[np.ndarray]:
+    """Every page in grey."""
+    from PIL import Image, ImageOps
+
+    if not is_pdf:
+        with Image.open(io.BytesIO(data)) as image:
+            return [np.asarray(ImageOps.exif_transpose(image).convert("L"))]
+    import pypdfium2 as pdfium
+
+    document = pdfium.PdfDocument(data)
+    try:
+        return [
+            np.asarray(page.render(scale=_PAGE_WIDTH / page.get_size()[0]).to_pil().convert("L")) for page in document
+        ]
+    finally:
+        document.close()
+
+
+# --------------------------------------------------------------------------- the key line
+
+
+def _printed_text(picture: np.ndarray) -> str:
+    """Plain print read by Tesseract; nothing when it is not installed."""
+    executable = shutil.which("tesseract")
+    if not executable:
+        return ""
+    done, encoded = cv2.imencode(".png", picture)
+    if not done:
+        return ""
+    try:
+        result = subprocess.run(
+            [executable, "stdin", "stdout", "--psm", "6"], input=encoded.tobytes(),
+            capture_output=True, timeout=45, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return result.stdout.decode("utf-8", errors="replace")
+
+
+def key_in(text: str) -> tuple[TonicPitch | None, bool]:
+    """The key a heading states ("Doh = E Flat"), and whether it is minor."""
+    match = _KEY.search(text)
+    if match is None:
+        return None, False
+    accidental = _ACCIDENTALS[(match.group(2) or "").lower()]
+    line = text[match.start() :].splitlines()[0]
+    return parse_tonic(match.group(1).upper() + accidental), bool(re.search(r"\bminor\b", line, re.I))
+
+
+def time_in(text: str) -> tuple[int, int] | None:
+    """A time signature printed on one line ("6/8"); a verse metre (8.7.8.7.) is not one."""
+    match = re.search(r"(?<![\d./])(\d{1,2})\s?/\s?([248])(?![\d./])", text)
+    return (int(match.group(1)), int(match.group(2))) if match and 1 < int(match.group(1)) <= 12 else None
+
+
+def _heading(page: Page, system: System, above: System | None) -> str:
+    """What is printed between this line of music and the one before, if it names a key."""
+    top = int(max(above.bottom + 10 if above else 0, system.top - 260, 0))
+    bottom = int(system.top + 20)  # the line may slope, so the key can stand level with the last bar's top
+    if above is not None and bottom - top < 110:
+        return ""  # only words stand between these lines
+    heading = (255 * page.paper[top:bottom].clip(0, 1)).astype(np.uint8)
+    for across in (0.5, 1.0):  # the key stands at the left; the whole width only adds other print
+        text = _printed_text(heading[:, : int(heading.shape[1] * across)])
+        if key_in(text)[0] is not None:
+            return text
+    return ""
+
+
+# --------------------------------------------------------------------------- bars
+
+
+def _doubts(readings: list[Reading]) -> set[str]:
+    """The voices of a bar to check: not certain, not sol-fa, or with other beats than the rest."""
+    patterns = [beats(reading.text) for reading in readings]
+    usual, count = Counter(patterns).most_common(1)[0]
+    return {
+        voice
+        for voice, reading, pattern in zip(VOICES, readings, patterns, strict=True)
+        if reading.confidence < _SURE or count < 3 or pattern != usual
+        or not reading.text or not _WELL_FORMED.match(reading.text) or re.search(r"[.,](?:$|[:/])", reading.text)
+    }
+
+
+def _tokens(reading: Reading, place: list[float]) -> list[Token]:
+    tokens = []
+    for match in _TOKEN.finditer(reading.text):
+        x, text = place[match.start()], match.group()
+        if match.lastgroup == "note":
+            rank = _RANKS.get(text[-1], 0)
+            tokens.append(Token("note", text[:-1] if rank else text, x, rank))
+        elif match.lastgroup == "hold":
+            tokens.append(Token("hold", "-", x))
+        elif match.lastgroup == "sep":
+            tokens.append(Token("sep", text, x))
+        else:
+            tokens.append(Token("sub", text, x))
+    return tokens
+
+
+def _line(page: Page, system: System, read: list[list[Reading]], number: int) -> _Line:
+    bars = []
+    for box, readings in zip(system.bars, read, strict=True):
+        if not any(re.search(r"[a-z\-]", reading.text) for reading in readings):
+            continue  # the sliver between a brace and its line, or an empty cell
+        pattern = Counter(beats(reading.text) for reading in readings).most_common(1)[0][0]
+        bars.append(_Bar(
+            {
+                voice: _tokens(reading, [number * _LINE + place_of(box, column) for column in reading.columns])
+                for voice, reading in zip(VOICES, readings, strict=True)
+            },
+            len(pattern) + 1, pattern.index("/") + 1 if "/" in pattern else None, _doubts(readings),
+        ))
+    drawn = {
+        voice: [(number * _LINE + left, number * _LINE + right) for left, right in lines]
+        for voice, lines in zip(VOICES, slurs(page, system), strict=True)
+    }
+    return _Line(bars, drawn)
+
+
+def _doubtful(readings: list[list[Reading]]) -> float:
+    """The share of a line's bars, voice by voice, that need checking."""
+    return sum(len(_doubts(bar)) for bar in readings) / (4 * len(readings)) if readings else 1.0
+
+
+def _read_systems(page: Page) -> list[tuple[System, list[list[Reading]]]]:
+    """Every line of music on a page with its bars read. A line that reads badly is tried
+    again a row lower and a row higher, as its first row may have been a line of words."""
+    read = read_page([[strips(page, box) for box in system.bars] for system in page.systems])
+    best = []
+    for system, readings in zip(page.systems, read, strict=True):
+        if _doubtful(readings) > 0.4:
+            others = [moved(page, system, rows) for rows in (1, -1)]
+            tries = read_page([[strips(page, box) for box in other.bars] for other in others])
+            for other, again in zip(others, tries, strict=True):
+                if _doubtful(again) < _doubtful(readings) - 0.1:
+                    system, readings = other, again
+        best.append((system, readings))
+    return best
+
+
+def _read_page(picture: np.ndarray) -> tuple[Page, list[tuple[System, list[list[Reading]]]]]:
+    """A page as it lies, or turned straight where that reads clearly better. Every bar is
+    levelled by itself, so turning a page that merely curls can do harm."""
+    def unclear(systems: list[tuple[System, list[list[Reading]]]]) -> float:
+        return _doubtful([bar for _, readings in systems for bar in readings])
+
+    page = find_music(picture)
+    systems = _read_systems(page)
+    if unclear(systems) > 0.35:
+        straight = levelled(picture)
+        if straight is not None:
+            other = find_music(straight)
+            again = _read_systems(other)
+            if unclear(again) < unclear(systems) - 0.05:
+                return other, again
+    return page, systems
+
+
+def _metre(bars: list[_Bar], printed: tuple[int, int] | None) -> tuple[int, int]:
+    """The time, from the beats most bars have: hymn books seldom print it. A printed one is
+    used when the bars agree with it (it tells 6/4 from 6/8, which count the same)."""
+    counts = Counter(bar.pulses for bar in bars)
+    # Nearly every song is in 2/4, 3/4, 4/4 or 6/8: another length is believed only when it stands alone.
+    usual = [count for count in counts.most_common() if count[0] in (2, 3, 4, 6)]
+    pulses = (usual or counts.most_common(1))[0][0]
+    if printed and printed[0] == pulses:
+        return printed
+    return pulses, 8 if pulses in (6, 9, 12) else 4
+
+
+def _join_split_bars(bars: list[_Bar], numerator: int) -> list[_Bar]:
+    """A bar may start on one line and end on the next, or be cut by a double line inside a
+    verse: two short neighbours that make one full bar are one bar."""
+    joined: list[_Bar] = []
+    for number, bar in enumerate(bars):
+        before = joined[-1] if joined else None
+        if before and number > 1 and before.pulses < numerator and before.pulses + bar.pulses == numerator:
+            tokens = {
+                voice: [*before.tokens[voice], Token("sep", ":", before.tokens[voice][-1].x if before.tokens[voice]
+                                                     else 0.0), *bar.tokens[voice]]
+                for voice in VOICES
+            }
+            joined[-1] = _Bar(tokens, numerator, before.stroke, before.doubts | bar.doubts)
+        else:
+            joined.append(bar)
+    return joined
+
+
+def _mark_slurs(bars: list[ReadBar], lines: list[tuple[float, float]]) -> None:
+    """A line drawn under two or more notes is a slur from the first of them to the last."""
+    notes = [item for bar in bars for item in bar.items if item.kind == "note"]
+    for left, right in lines:
+        under = [note for note in notes if left - 12 <= note.x <= right + 12 and note.slur == "none"]
+        if len(under) == 1:
+            # The line was broken by an octave mark, or printed short: it takes in the nearest note.
+            near = [note for note in notes if note is not under[0] and note.slur == "none"
+                    and left - 45 <= note.x <= right + 45]
+            under += sorted(near, key=lambda note: max(left - note.x, note.x - right))[:1]
+            under.sort(key=lambda note: note.x)
+        if len(under) < 2:
+            continue
+        for note in under[1:-1]:
+            note.slur = "continue"
+        under[0].slur, under[-1].slur = "start", "stop"
+
+
+# --------------------------------------------------------------------------- the song
+
+
+def _first_tune(lines: list[_Line]) -> tuple[list[_Line], int]:
+    """A hymn book page may hold several tunes, each under its own key: the lines of the
+    first, and how many tunes there are."""
+    starts = [number for number, line in enumerate(lines) if line.key is not None]
+    if not starts:
+        return lines, 1
+    end = starts[1] if len(starts) > 1 else len(lines)
+    # Lines before the first key end a tune from the page before; the tune with the key is the one meant.
+    return lines[starts[0] : end], len(starts)
+
+
+def read_scan_layout(data: bytes, *, is_pdf: bool) -> TonicLayout:
+    """Every line of printed sol-fa in a scan -> per-voice bars, as the typed sheets give them."""
+    lines: list[_Line] = []
+    lost = 0
+    for picture in _pictures(data, is_pdf):
+        page, read_systems = _read_page(picture)
+        systems = page.systems
+        for number, (system, readings) in enumerate(read_systems):
+            line = _line(page, system, readings, len(lines))
+            sure = [reading.confidence for bar in readings for reading in bar]
+            if not sure or float(np.median(sure)) < _SOLFA:
+                # A heading between two upright marks, or print too poor to use.
+                lost += len(line.bars) > 2
+            elif line.bars:
+                text = _heading(page, system, systems[number - 1] if number else None)
+                (line.key, line.minor), line.time = key_in(text), time_in(text)
+                lines.append(line)
+    if not lines:
+        raise TonicScanError("The pages are pictures, and no printed sol-fa in four voices could be read on them")
+
+    lines, tunes = _first_tune(lines)
+    read = [bar for line in lines for bar in line.bars]
+    numerator, denominator = _metre(read, lines[0].time)
+    read = _join_split_bars(read, numerator)
+    findings: list[VerificationFinding] = []
+    if lines[0].time != (numerator, denominator):
+        findings.append(VerificationFinding(
+            code="R_TONIC_TIME_INFERRED", severity="review", affected=["time signature"],
+            message=f"The time was worked out as {numerator}/{denominator} from the beats in the bars.",
+        ))
+    if tunes > 1:
+        findings.append(VerificationFinding(
+            code="R_SCAN_MORE_TUNES", severity="review", affected=["score"],
+            message=f"There are {tunes} tunes on this sheet and only the first was read. To read another, upload a "
+                    "picture of that tune alone.",
+        ))
+    if lost:
+        findings.append(VerificationFinding(
+            code="R_SCAN_LINE_LOST", severity="error", affected=["score"],
+            message=f"{lost} line(s) of music were too hard to read and were left out. Add them from the sheet.",
+        ))
+    voice_bars: dict[str, list[ReadBar]] = {}
+    for voice in VOICES:
+        bars = []
+        for bar in read:
+            made, problems = read_bar(bar.tokens[voice], numerator, Fraction(4, denominator))
+            if problems:
+                bar.doubts.add(voice)
+            bars.append(made)
+        _mark_slurs(bars, [drawn for line in lines for drawn in line.slurs[voice]])
+        voice_bars[voice] = bars
+    first_number = 0 if read[0].pulses < numerator else 1
+    for index, bar in enumerate(read):
+        if bar.doubts:
+            names = ", ".join(VOICE_LABELS[voice].lower() for voice in VOICES if voice in bar.doubts)
+            findings.append(VerificationFinding(
+                code="R_SCAN_UNSURE", severity="review", affected=[f"m{index + 1}"],
+                message=f"Bar {index + first_number} ({names}): the print is hard to read here. Check it against "
+                        "the sheet.",
+            ))
+    return TonicLayout("", lines[0].key, lines[0].minor, numerator, denominator, voice_bars, findings)
+
+
+def parse_scan(
+    data: bytes,
+    *,
+    source_name: str,
+    is_pdf: bool,
+    tonic: str | None = None,
+    mode: Literal["major", "minor"] | None = None,
+    profile_id: str = DEFAULT_PROFILE_ID,
+) -> tuple[NormalizedScore, KeyContext, list[VerificationFinding]]:
+    """Pictures of printed SATB sol-fa -> staff score. Raises ``TonicScanError`` when they
+    cannot be read and ``TonicKeyError`` when they do not say the key and none is given."""
+    layout = read_scan_layout(data, is_pdf=is_pdf)
+    doh: TonicPitch | None = None
+    if tonic:
+        key = parse_tonic(tonic)
+        layout.minor = mode == "minor"
+        la_minor = layout.minor and ProfileRegistry().get(profile_id).minor_basis == "la"
+        doh = transpose_tonic(key, 2, 3) if la_minor else key
+    return layout_to_score(layout, source_name=source_name, doh_override=doh, profile_id=profile_id)
+
+
+def parse_solfa_sheet(
+    data: bytes,
+    *,
+    source_name: str,
+    is_pdf: bool,
+    tonic: str | None = None,
+    mode: Literal["major", "minor"] | None = None,
+    profile_id: str = DEFAULT_PROFILE_ID,
+) -> tuple[NormalizedScore, KeyContext, list[VerificationFinding]]:
+    """Any printed sol-fa sheet: by its text when it was typed, else by its picture."""
+    if not is_pdf:
+        return parse_scan(
+            data, source_name=source_name, is_pdf=False, tonic=tonic, mode=mode, profile_id=profile_id
+        )
+    try:
+        return parse_tonic_pdf(data, source_name=source_name, tonic=tonic, mode=mode, profile_id=profile_id)
+    except TonicKeyError:
+        raise
+    except TonicLayoutError as typed:
+        # A scan, or one whose hidden text is no use.
+        try:
+            return parse_scan(
+                data, source_name=source_name, is_pdf=True, tonic=tonic, mode=mode, profile_id=profile_id
+            )
+        except TonicScanError:
+            raise typed from None

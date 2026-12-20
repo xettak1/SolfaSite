@@ -6,7 +6,8 @@
   buildShell("composer");
 
   const DOHS = ["C", "Db", "D", "Eb", "E", "F", "F#", "Gb", "G", "Ab", "A", "Bb", "B"];
-  const TIMES = ["4/4", "3/4", "2/4", "6/8", "9/8", "12/8", "2/2", "3/2", "3/8", "5/4", "6/4"];
+  const TIMES = ["2/4", "3/4", "4/4", "6/8"];  // what songs here mostly use; any other is typed
+  const OTHER_TIME = "other";
   const ORDER = ["S", "A", "T", "B"];
   const NAMES = { S: "Soprano", A: "Alto", T: "Tenor", B: "Bass" };
   const CHROMATIC = new Set(["de", "re", "fe", "se", "le", "ra", "ma", "ba", "lo", "ta"]);
@@ -15,6 +16,52 @@
   const keyName = (d) => d.replace("b", "♭").replace("#", "♯");
   const dohOptions = DOHS.map((d) => `<option value="${d}">${keyName(d)}</option>`).join("");
   const pickupOptions = (beats) => Array.from({ length: beats }, (_, n) => `<option value="${n}">${n || "None"}</option>`).join("");
+  // The usual times to pick from, and "Other…" to type one (9/8, 5/4, 12/8 …). ``onPick`` is
+  // called with each time chosen; the function returned shows a time without choosing it.
+  function timePicker(select, onPick) {
+    const typed = document.createElement("input");
+    typed.className = select.className.replaceAll("select", "input") + " hidden";
+    Object.assign(typed, { type: "text", placeholder: "e.g. 9/8", maxLength: 7, autocomplete: "off" });
+    typed.setAttribute("aria-label", "Type the time, for example 9/8");
+    select.after(typed);
+    let now = "4/4";
+    const show = (time) => {
+      now = time;
+      select.innerHTML = options(TIMES.includes(time) ? TIMES : [...TIMES, time]) + `<option value="${OTHER_TIME}">Other…</option>`;
+      select.value = time;
+      typed.setCustomValidity("");
+      typed.classList.add("hidden");
+      select.classList.remove("hidden");
+    };
+    const accept = () => {
+      if (typed.classList.contains("hidden")) return;
+      if (!typed.value.trim()) { show(now); return; }
+      const found = typed.value.match(/^\s*(\d{1,2})\s*\/\s*([248])\s*$/), beats = found ? Number(found[1]) : 0;
+      if (beats < 1 || beats > 12) {
+        typed.setCustomValidity("Type a time such as 9/8 or 5/4: 1 to 12 beats, over 2, 4 or 8.");
+        typed.reportValidity();
+        return;
+      }
+      const time = `${beats}/${found[2]}`, changed = time !== now;
+      show(time);
+      if (changed) onPick(time);
+    };
+    select.addEventListener("change", () => {
+      if (select.value !== OTHER_TIME) { show(select.value); onPick(now); return; }
+      select.classList.add("hidden");
+      typed.classList.remove("hidden");
+      typed.value = "";
+      typed.focus();
+    });
+    typed.addEventListener("input", () => typed.setCustomValidity(""));
+    typed.addEventListener("change", accept);
+    typed.addEventListener("blur", () => { if (!typed.value.trim()) show(now); });
+    typed.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); accept(); }
+      else if (e.key === "Escape") { typed.value = ""; show(now); select.focus(); }
+    });
+    return show;
+  }
   const emptyBar = () => ({ cells: {}, words: [], part_words: {}, repeat_start: false, repeat_end: false, ending: null });
 
   const projectId = new URLSearchParams(location.search).get("project");
@@ -24,14 +71,14 @@
   function startForm() {
     $("#start").classList.remove("hidden");
     $("#new-doh").innerHTML = dohOptions;
-    $("#new-time").innerHTML = options(TIMES);
-    const fill = () => { $("#new-pickup").innerHTML = pickupOptions(Number($("#new-time").value.split("/")[0])); };
-    $("#new-time").addEventListener("change", fill);
-    fill();
+    let time = "4/4";
+    const fill = (picked) => { time = picked; $("#new-pickup").innerHTML = pickupOptions(Number(time.split("/")[0])); };
+    timePicker($("#new-time"), fill)(time);
+    fill(time);
     $("#new-title").focus();
     $("#start-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const [beats, beat_type] = $("#new-time").value.split("/").map(Number);
+      const [beats, beat_type] = time.split("/").map(Number);
       const pickup = Number($("#new-pickup").value);
       const count = Math.max(1, Math.min(64, Number($("#new-bars").value) || 8)) + (pickup ? 1 : 0);
       $("#start-btn").disabled = true;
@@ -103,12 +150,16 @@
       let notes = null;
       try { notes = JSON.parse(sessionStorage.getItem(`reading-${projectId}`) || "null"); } catch { notes = null; }
       if (!Array.isArray(notes)) return;
-      const bars = [...new Set(notes.map((n) => n.bar))].sort((a, b) => a - b);
-      $("#reading-text").innerHTML = bars.length
-        ? `Check ${bars.length === 1 ? "this bar" : "these bars"} against it: ` + bars.map((b) => {
-          const here = notes.filter((n) => n.bar === b), why = here.map((n) => (n.voice ? `${NAMES[n.voice]}: ` : "") + n.message).join("\n");
+      const rows = Object.entries(CHECK_GROUPS).map(([id, group]) => {
+        const mine = notes.filter((n) => checkGroup(n) === id);
+        const bars = [...new Set(mine.map((n) => n.bar))].sort((a, b) => a - b);
+        return bars.length ? `<div class="reading-row"><span class="reading-kind"><span class="material-symbols-outlined icon-xs">${group.icon}</span>${group.name}<span class="count">${bars.length}</span></span><span>${bars.map((b) => {
+          const why = mine.filter((n) => n.bar === b).map((n) => (n.voice ? `${NAMES[n.voice]}: ` : "") + n.message).join("\n");
           return `<button type="button" class="reading-bar" data-bar="${b}" title="${esc(why)}">${esc(barName(b))}</button>`;
-        }).join(" ")
+        }).join(" ")}</span></div>` : "";
+      }).join("");
+      $("#reading-text").innerHTML = rows
+        ? `Check these bars against it. Point at a bar to see why, or press it to go there.${rows}`
         : "Every bar was written into the grid as read. Check the words and notes against the sheet beside it.";
       $("#reading-notes").classList.remove("hidden");
       $("#reading-notes").addEventListener("click", (e) => {
@@ -718,12 +769,11 @@
     // --- Settings ----------------------------------------------------------------------------
     $("#doh").innerHTML = dohOptions;
     function settings() {
-      const time = `${song.beats}/${song.beat_type}`, heard = $("#listen").value;
+      const heard = $("#listen").value;
       document.title = `${title || "Untitled song"} · SolfaSite`;
       $("#title").value = title;
       $("#doh").value = song.doh;
-      $("#time").innerHTML = options(TIMES.includes(time) ? TIMES : [time, ...TIMES]);
-      $("#time").value = time;
+      showTime(`${song.beats}/${song.beat_type}`);
       $("#pickup").innerHTML = pickupOptions(song.beats);
       $("#pickup").value = String(song.pickup);
       $("#tempo").value = song.tempo;
@@ -735,9 +785,9 @@
     }
     $("#title").addEventListener("input", (e) => { title = e.target.value; document.title = `${title || "Untitled song"} · SolfaSite`; touched(); });
     $("#doh").addEventListener("change", (e) => change(null, () => { song.doh = e.target.value; }));
-    $("#time").addEventListener("change", (e) => {
+    const showTime = timePicker($("#time"), (time) => {
       change(null, () => {
-        [song.beats, song.beat_type] = e.target.value.split("/").map(Number);
+        [song.beats, song.beat_type] = time.split("/").map(Number);
         song.pickup = Math.min(song.pickup, song.beats - 1);
       });
       settings();

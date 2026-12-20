@@ -201,6 +201,7 @@ dialog.modal::backdrop { background: rgba(14, 22, 22, .45); }
 .ev-rest:hover { background: #f1efe6; }
 .ev-hold { color: #444; }
 .pm { color: #333; }
+.slur { position: absolute; border-top: 1.5px solid #222; pointer-events: none; }
 .sep { color: #777; padding-right: 4px; }
 .sep-group { color: #333; font-weight: 600; }
 .lyric { font-family: "Times New Roman", Times, "Liberation Serif", serif; font-size: 14px; font-weight: 400; color: #222; }
@@ -318,3 +319,13 @@ body.is-dragging, body.is-dragging * { user-select: none; -webkit-user-select: n
 .letter:hover { background: var(--surface-2); }
 .letter[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); }
 @media (pointer: coarse) { .letter { min-width: 38px; height: 40px; } }
+
+/* Checks, listed by kind */
+.count { font-size: 12px; font-weight: 500; padding: 0 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.check-group { border-top: 1px solid var(--line); }
+.check-group:first-child { border-top: 0; }
+.check-group > summary { display: flex; align-items: center; gap: 8px; padding: 10px 2px; font-size: 13.5px; font-weight: 600; cursor: pointer; list-style: none; }
+.check-group > summary::-webkit-details-marker { display: none; }
+.check-group > summary:hover .check-arrow { color: var(--ink); }
+.check-arrow { color: var(--muted); transition: transform .15s; }
+.check-group[open] > summary .check-arrow { transform: rotate(180deg); }

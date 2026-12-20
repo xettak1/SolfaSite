@@ -16,8 +16,8 @@ JOB_MESSAGES: dict[str, str] = {
     "E_UPLOAD_MISSING": "The uploaded file is no longer stored. Please upload it again.",
     "E_SOURCE_REVISION_MISSING": "That version of the score is no longer stored. Open the score and try again.",
     "E_SOLFA_PICTURE": (
-        "This sol-fa sheet is a picture: a scan, a photo or handwriting. Only typed sol-fa sheets can be read for "
-        "now. You can type it in yourself with the picture beside you."
+        "This sheet is a picture that couldn't be read. Printed sol-fa in four voices can be read from a clear, "
+        "straight scan or photo; handwriting can't yet. You can type it in yourself with the picture beside you."
     ),
     "E_SOLFA_KEY": "The notes were read, but the sheet doesn't say which key it is in. Choose the key to carry on.",
     "E_SOLFA_NOT_FOUND": (
@@ -92,11 +92,41 @@ _FINDINGS: dict[str, str] = {
         "Each staff was split between two voices. Check the places where the voices cross or meet."
     ),
     "R_OMR_REVIEW": "This score was read from a printed page. Play it once and compare it with the sheet.",
+    "R_TONIC_TIME_INFERRED": (
+        "The time was worked out by counting the beats in the bars. If it is wrong, change it where the time is shown."
+    ),
     "R_SOLFA_SOURCE_REVIEW": "This score was read from a sol-fa sheet. Play it once and compare it with the sheet.",
 }
 _TECHNICAL = re.compile(
     r"\b(?:event|measure|part) '|event_id|converter|importer|engine|MusicXML|Audiveris|deterministic|recompute", re.I
 )
+
+
+# The kinds of check, for listing like with like. The page names them and sets their order.
+_CATEGORIES: dict[str, tuple[str, ...]] = {
+    "print": ("R_SCAN_UNSURE", "R_SCAN_LINE_LOST", "R_TONIC_SYMBOL", "R_TONIC_SYSTEM_VOICES"),
+    "beats": (
+        "E_MEASURE_", "W_MEASURE_", "W_FINAL_BAR_SHORT", "R_TONIC_BAR_LENGTH", "E_TONIC_BAR_ALIGNMENT", "R_OMR_TIMING",
+    ),
+    "held": ("W_TIE_", "R_TONIC_HOLD", "R_TONIC_BLANK", "R_OMR_TIES"),
+    "notes": (
+        "E_ALIAS_TOO_FAR", "E_DOUBLE_ACCIDENTAL", "E_RECOMPUTE", "E_ROUNDTRIP", "E_PROFILE", "W_RENDER",
+        "R_VOICE_RANGE", "R_TONIC_OCTAVE_MARK", "R_OMR_CLEF_OCTAVE", "W_GRACE_NOTES_SKIPPED",
+    ),
+    "voices": (
+        "R_VOICE_", "W_EXTRA_VOICE", "W_TRANSPOSING_PART", "R_MISSING_ROLES", "R_OMR_EMPTY_PARTS",
+        "R_OMR_STRAY_PARTS", "R_OMR_SHARED_NOTE", "E_EVENT_UNKNOWN_PART",
+    ),
+    "words": ("R_TONIC_LYRICS", "R_OMR_LYRICS", "R_REVERSE_LYRICS"),
+    "key": ("R_KEY_", "R_MODE_CONFLICT", "R_NO_KEY_SIGNATURE", "R_TONIC_SIG_MISMATCH", "R_TONIC_TIME_INFERRED",
+            "R_TONIC_REPEATS"),
+}
+
+
+def finding_category(code: str) -> str:
+    """Which kind of check this is; "general" for one about the score as a whole."""
+    found = [(len(start), name) for name, starts in _CATEGORIES.items() for start in starts if code.startswith(start)]
+    return max(found)[1] if found else "general"
 
 
 def finding_message(finding: dict[str, Any]) -> str:

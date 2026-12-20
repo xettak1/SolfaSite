@@ -488,10 +488,24 @@ async function saveFile(path, format, name) {
 // Download an export of the latest version.
 const downloadExport = (projectId, format, name) => saveFile(`/projects/${encodeURIComponent(projectId)}/exports`, format, name);
 
+// The kinds of check on a score, in the order to work through them.
+const CHECK_GROUPS = {
+  print: { name: "Hard to read", icon: "document_search" },
+  beats: { name: "Beats and bars", icon: "straighten" },
+  notes: { name: "Notes and octaves", icon: "music_note" },
+  held: { name: "Held notes and ties", icon: "link" },
+  voices: { name: "Voices", icon: "groups" },
+  words: { name: "Words", icon: "lyrics" },
+  key: { name: "Key, time and repeats", icon: "key" },
+  grid: { name: "Written differently here", icon: "grid_on" },
+  general: { name: "The whole score", icon: "description" },
+};
+const checkGroup = (f) => (CHECK_GROUPS[f.category] ? f.category : "general");
+
 // The two kinds of sheet. Each has its own reader; nothing is guessed.
 const SCORE_TYPES = {
   staff: { name: "Staff notation", icon: "music_note", detail: "Notes on five-line staves. PDF, scan or photo." },
-  solfa: { name: "Tonic sol-fa", icon: "table_rows", detail: "Letters like d :r :m. A typed PDF, not a photo." },
+  solfa: { name: "Tonic sol-fa", icon: "table_rows", detail: "Letters like d :r :m, for four voices. Typed PDF, or a clear scan or photo of print." },
   both: { name: "Combined", icon: "library_music", detail: "Staff and sol-fa printed together. The sol-fa is read; the staff if it cannot be." },
 };
 const scoreTypeChoices = (name, checked = "") => Object.entries(SCORE_TYPES).map(([id, s]) => `

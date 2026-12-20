@@ -99,6 +99,7 @@
 #grid-area.with-picture { display: grid; gap: 20px; align-items: start; }
 #picture-view { overflow: auto; max-height: 38vh; background: #f2f4f4; border-radius: 0 0 12px 12px; }
 #picture-view img { display: block; width: 100%; max-width: none; }
+#picture-view img:not([src]) { visibility: hidden; }  /* still on its way */
 @media (min-width: 1100px) {
   #grid-area.with-picture { grid-template-columns: minmax(320px, 5fr) minmax(0, 7fr); max-width: none; }
   #picture { position: sticky; top: 72px; }
@@ -114,3 +115,6 @@
   background: var(--brand, #1f5f64); color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
 .gutter > span.own-mark { font-size: 10px; font-weight: 500; }
 .words[data-own] { font-style: italic; }
+.reading-row { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; line-height: 1.9; }
+.reading-kind { flex: 0 0 190px; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+@media (max-width: 640px) { .reading-row { flex-direction: column; gap: 0; } .reading-kind { flex-basis: auto; } }

@@ -3,7 +3,13 @@ name = "solfa-omr"
 version = "0.1.0"
 description = "Review-first PDF/image OMR adapter for the SolfaSite music engine"
 requires-python = ">=3.12,<3.16"
-dependencies = ["music-engine", "pypdfium2>=4.30,<6", "pillow>=10,<13"]
+dependencies = [
+    "music-engine",
+    "pypdfium2>=4.30,<6",
+    "pillow>=10,<13",
+    "numpy>=2,<3",
+    "opencv-python-headless>=4.10,<6",
+]
 
 [project.scripts]
 solfa-cli = "solfa_omr.cli:main"

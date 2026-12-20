@@ -127,14 +127,14 @@ def _convert(job_id: str, options: dict[str, str | None], *, redelivered: bool) 
             if is_omr_input and notation in ("solfa", "both"):
                 job.stage, job.progress = "read_solfa", 15
                 db.commit()
-                from solfa_omr.tonic_layout import TonicKeyError, TonicLayoutError, TonicScanError, parse_tonic_pdf
+                from solfa_omr.scan import parse_solfa_sheet
+                from solfa_omr.tonic_layout import TonicKeyError, TonicLayoutError, TonicScanError
 
                 try:
-                    if Path(upload.filename).suffix.lower() != ".pdf":
-                        raise TonicScanError("The upload is a picture")
-                    solfa_score, solfa_context, solfa_findings = parse_tonic_pdf(
+                    solfa_score, solfa_context, solfa_findings = parse_solfa_sheet(
                         raw,
                         source_name=Path(upload.filename).stem,
+                        is_pdf=Path(upload.filename).suffix.lower() == ".pdf",
                         tonic=options.get("tonic"),
                         mode=cast(Literal["major", "minor"] | None, options.get("mode")),
                         profile_id=str(options.get("solfa_profile") or "curwen_la_minor_v1"),

@@ -9,7 +9,9 @@ it changes, so a second open tab cannot silently overwrite newer work.
 
 from __future__ import annotations
 
-from typing import Any
+import json
+import re
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -21,6 +23,10 @@ from sqlalchemy.orm import Session
 from app.auth import current_user
 from app.db import get_db
 from app.models import Composition, Project, Revision, SharedScore, Upload, User, now_utc
+from app.plain import finding_category, finding_message
+
+if TYPE_CHECKING:
+    from music_engine.models.score import NormalizedScore
 
 router = APIRouter(prefix="/api/v1/compositions", tags=["compositions"])
 
@@ -169,7 +175,26 @@ def write_out_a_reading(
     )
     db.add(composition)
     db.commit()
-    return {"id": project.id, "version": 1, "notes": [problem.model_dump() for problem in made.problems]}
+    notes = [{**problem.model_dump(), "category": "grid"} for problem in made.problems]
+    return {"id": project.id, "version": 1, "notes": _unsure_bars(score, revision.findings_json) + notes}
+
+
+# Checks made while reading a sheet that point at one bar.
+_READING_TROUBLE = {"R_TONIC_BAR_LENGTH", "R_TONIC_SYMBOL", "R_TONIC_OCTAVE_MARK"}
+
+
+def _unsure_bars(score: NormalizedScore, findings_json: str) -> list[dict[str, Any]]:
+    """The bars a scan was hard to read in, to be looked at first."""
+    places = {measure.measure_id: index for index, measure in enumerate(score.measures)}
+    return [
+        {"bar": places.get(finding["affected"][0], 0), "voice": None,
+         # The composer shows the bar's name itself.
+         "message": re.sub(r"^Bar \d+", "This bar", finding_message(finding)),
+         "category": finding_category(finding["code"])}
+        for finding in json.loads(findings_json)
+        if str(finding.get("code", "")).startswith("R_SCAN_") or finding.get("code") in _READING_TROUBLE
+        if finding.get("affected")
+    ]
 
 
 _PICTURES = (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")
