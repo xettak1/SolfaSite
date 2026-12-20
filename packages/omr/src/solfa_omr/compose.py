@@ -26,6 +26,7 @@ from music_engine.models.score import (
     MusicEvent,
     NormalizedScore,
     Part,
+    SheetPlace,
     TimeSignature,
     WrittenPitch,
     format_fraction,
@@ -78,6 +79,7 @@ class SongBar(BaseModel):
     doh: str | None = Field(default=None, pattern="^[A-G][b#]?$")  # a new key from this bar on
     time: str | None = Field(default=None, pattern="^([1-9]|1[0-2])/[248]$")  # a new time from this bar on
     marks: list[SongMark] = Field(default_factory=list, max_length=60)
+    sheet: list[SheetPlace] = Field(default_factory=list, max_length=4)  # where it stands on the uploaded sheet
 
     @field_validator("cells")
     @classmethod
@@ -111,6 +113,8 @@ class Song(BaseModel):
     voices: list[Voice] = Field(default=["S", "A", "T", "B"], min_length=1, max_length=4)
     own_words: list[Voice] = Field(default_factory=list, max_length=4)  # voices that sing words of their own
     bars: list[SongBar] = Field(min_length=1, max_length=MAX_BARS)
+    # Compared with its sheet and called done: the composer opens it as a complete piece in this notation.
+    finished: Literal["solfa", "staff"] | None = None
 
     @model_validator(mode="after")
     def _check(self) -> Song:

@@ -14,6 +14,7 @@ from solfa_omr.recognised import correct_recognised
 from solfa_omr.scan import parse_scan
 from solfa_omr.scan.reader import _Bar, _Line, _sung
 from solfa_omr.scan.words import ReadRow, _is_words, syllables_of
+from solfa_omr.staff_words import bar_places
 from solfa_omr.tonic_layout import Syllable
 
 NOTES = [{voice: ["d:r:m", "s:f:m", "r:m:r", "d:d:d"] for voice in "SATB"}] * 2
@@ -124,6 +125,9 @@ def test_the_words_under_a_pictured_staff_are_put_on_its_notes() -> None:
     for x, syllable in zip(xs, said, strict=True):
         draw.ellipse([x - 6, 325, x + 6, 335], fill=0)
         draw.text((x, 400), syllable, font=font, fill=0, anchor="ms")
+    (place,) = bar_places(ET.fromstring(score))
+    assert place is not None
+    assert (place.page, place.left, place.right) == (1, 0.1, 0.7) and place.top < 300 / 2600 < 340 / 2600 < place.bottom
     fixed, findings = correct_recognised(score, picture=_png(page))
     lyrics = [note.findtext("lyric/text") for note in ET.fromstring(fixed).iter("note")]
     assert lyrics == [syllable.rstrip("-") for syllable in said]

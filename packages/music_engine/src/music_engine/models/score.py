@@ -90,6 +90,22 @@ class Provenance(BaseModel):
     importer: str  # e.g. "musicxml@0.1.0"
 
 
+class SheetPlace(BaseModel):
+    """Where a bar stands on the sheet it was read from: the page, and the box as shares of it."""
+
+    page: int = Field(ge=1, le=1000)
+    left: float = Field(ge=0, le=1)
+    top: float = Field(ge=0, le=1)  # from the top of the page
+    right: float = Field(ge=0, le=1)
+    bottom: float = Field(ge=0, le=1)
+
+    @classmethod
+    def of(cls, page: int, left: float, top: float, right: float, bottom: float) -> SheetPlace | None:
+        """The part of the box that is on the page; nothing when none of it is."""
+        left, top, right, bottom = (round(min(max(side, 0.0), 1.0), 4) for side in (left, top, right, bottom))
+        return cls(page=page, left=left, top=top, right=right, bottom=bottom) if left < right and top < bottom else None
+
+
 class LyricVerse(BaseModel):
     """A further line of words on a note (verse 2 and on; verse 1 is ``MusicEvent.lyric``)."""
 
@@ -222,6 +238,7 @@ class Measure(BaseModel):
     events: list[MusicEvent] = Field(default_factory=list)
     markings: list[Marking] = Field(default_factory=list)
     provenance: Provenance | None = None
+    sheet: list[SheetPlace] = Field(default_factory=list)  # two when the bar runs on to the next line
 
     @field_validator("start_offset")
     @classmethod

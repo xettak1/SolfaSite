@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 
 from music_engine.models.findings import VerificationFinding
-from music_engine.models.score import KeyContext, NormalizedScore
+from music_engine.models.score import KeyContext, NormalizedScore, SheetPlace
 from music_engine.solfa.profiles import DEFAULT_PROFILE_ID, ProfileRegistry
 from music_engine.theory.keys import TonicPitch, parse_tonic, transpose_tonic
 from solfa_omr.scan.letters import NOTE, Reading, beats, read_page, usual_beats
@@ -79,6 +79,7 @@ class _Bar:
     stroke: int | None  # the pulse the half-bar stroke stands before
     doubts: set[str] = field(default_factory=set)
     lines: tuple[int, ...] = ()  # the line of music it stands on; two when it was cut in half
+    places: list[SheetPlace] = field(default_factory=list)  # and where on the page
 
 
 @dataclass
@@ -216,18 +217,21 @@ def _tokens(reading: Reading, place: list[float]) -> list[Token]:
     return tokens
 
 
-def _line(page: Page, system: System, read: list[list[Reading]], number: int) -> _Line:
+def _line(page: Page, system: System, read: list[list[Reading]], number: int, sheet: int) -> _Line:
+    """``number`` counts the lines of music, ``sheet`` the pages."""
     bars = []
     for box, readings in zip(system.bars, read, strict=True):
         if not any(re.search(r"[a-z\-]", reading.text) for reading in readings):
             continue  # the sliver between a brace and its line, or an empty cell
         pattern = Counter(beats(reading.text) for reading in readings).most_common(1)[0][0]
+        place = page.place(sheet, box)
         bars.append(_Bar(
             {
                 voice: _tokens(reading, [number * _LINE + place_of(box, column) for column in reading.columns])
                 for voice, reading in zip(VOICES, readings, strict=True)
             },
             len(pattern) + 1, pattern.index("/") + 1 if "/" in pattern else None, _doubts(readings), (number,),
+            [place] if place else [],
         ))
     drawn = {
         voice: [(number * _LINE + left, number * _LINE + right) for left, right in lines]
@@ -273,7 +277,8 @@ def _read_page(picture: np.ndarray) -> tuple[Page, list[tuple[System, list[list[
     if unclear(systems) > 0.35:
         straight = levelled(picture)
         if straight is not None:
-            other = find_music(straight)
+            other = find_music(straight[0])
+            other.tilt = straight[1]
             again = _read_systems(other)
             if unclear(again) < unclear(systems) - 0.05:
                 return other, again
@@ -304,7 +309,10 @@ def _join_split_bars(bars: list[_Bar], numerator: int) -> list[_Bar]:
                                                      else 0.0), *bar.tokens[voice]]
                 for voice in VOICES
             }
-            joined[-1] = _Bar(tokens, numerator, before.stroke, before.doubts | bar.doubts, before.lines + bar.lines)
+            joined[-1] = _Bar(
+                tokens, numerator, before.stroke, before.doubts | bar.doubts, before.lines + bar.lines,
+                before.places + bar.places,
+            )
         else:
             joined.append(bar)
     return joined
@@ -373,11 +381,11 @@ def read_scan_layout(data: bytes, *, is_pdf: bool) -> TonicLayout:
     """Every line of printed sol-fa in a scan -> per-voice bars, as the typed sheets give them."""
     lines: list[_Line] = []
     lost = 0
-    for picture in pictures(data, is_pdf):
+    for sheet, picture in enumerate(pictures(data, is_pdf), start=1):
         page, read_systems = _read_page(picture)
         systems = page.systems
         for number, (system, readings) in enumerate(read_systems):
-            line = _line(page, system, readings, len(lines))
+            line = _line(page, system, readings, len(lines), sheet)
             sure = [reading.confidence for bar in readings for reading in bar]
             if not sure or float(np.median(sure)) < _SOLFA:
                 # A heading between two upright marks, or print too poor to use.
@@ -441,6 +449,7 @@ def read_scan_layout(data: bytes, *, is_pdf: bool) -> TonicLayout:
             ))
     return TonicLayout(
         "", lines[0].key, lines[0].minor, numerator, denominator, voice_bars, findings, sung=_sung(lines, read),
+        places=[bar.places for bar in read],
     )
 
 

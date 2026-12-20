@@ -147,7 +147,8 @@ def _same(kept: CompositionVersion, project: Project, composition: Composition, 
     return (
         kept.title == project.name
         and all(getattr(kept, field) == getattr(composition, field) for field in _CREDITS)
-        and Song.model_validate_json(kept.song_json) == song
+        # Whether it was being compared or was finished is no difference in the music.
+        and Song.model_validate_json(kept.song_json).model_copy(update={"finished": song.finished}) == song
     )
 
 

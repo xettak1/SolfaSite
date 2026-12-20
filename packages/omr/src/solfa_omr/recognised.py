@@ -17,7 +17,7 @@ from defusedxml.common import DefusedXmlException
 from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import NormalizedScore
 from solfa_omr.clefs import correct_octave_clefs
-from solfa_omr.staff_words import place_printed_credits, place_printed_words, place_scanned_words
+from solfa_omr.staff_words import bar_places, place_printed_credits, place_printed_words, place_scanned_words
 from solfa_omr.ties import correct_ties
 from solfa_omr.timing import correct_timing
 
@@ -67,6 +67,17 @@ def correct_recognised(
     if not findings and not credited:
         return data, []
     return ET.tostring(root, encoding="utf-8", xml_declaration=True), findings
+
+
+def mark_places(score: NormalizedScore, data: bytes) -> None:
+    """Note on every bar where it stands on the sheet, for showing the two side by side."""
+    xml = _score_xml(data)
+    if xml is None:
+        return
+    places = bar_places(DefusedET.fromstring(xml))
+    if len(places) == len(score.measures):
+        for measure, place in zip(score.measures, places, strict=True):
+            measure.sheet = [place] if place else []
 
 
 def fold_stray_parts(score: NormalizedScore) -> list[VerificationFinding]:

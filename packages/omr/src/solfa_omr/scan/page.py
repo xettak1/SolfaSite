@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 import cv2
 import numpy as np
 
+from music_engine.models.score import SheetPlace
 from solfa_omr.scan.letters import HEIGHT, PAD
 
 # Every page is brought to the size of type the reader knows: about this far from voice to voice.
@@ -50,6 +51,20 @@ class Page:
     ink: np.ndarray
     feet: np.ndarray  # middle and foot of every letter-sized mark
     systems: list[System]
+    tilt: float = 0.0  # how far the picture was turned, in degrees, before it was read
+
+    def place(self, number: int, box: BarBox) -> SheetPlace | None:
+        """Where a bar stands on the picture as it was uploaded; ``number`` is the page's."""
+        height, width = self.paper.shape
+        corners = np.array([
+            [x, box.baseline(voice, x) + beyond]
+            for x in (box.left, box.right) for voice, beyond in ((0, -0.8 * VOICE_GAP), (3, 0.5 * VOICE_GAP))
+        ])
+        if self.tilt:
+            turn = cv2.getRotationMatrix2D((width / 2, height / 2), -self.tilt, 1)
+            corners = corners @ turn[:, :2].T + turn[:, 2]
+        (left, top), (right, bottom) = corners.min(0), corners.max(0)
+        return SheetPlace.of(number, left / width, top / height, right / width, bottom / height)
 
 
 def pictures(data: bytes, is_pdf: bool) -> list[np.ndarray]:
@@ -262,15 +277,16 @@ def _tilt(grey: np.ndarray) -> float:
     return float(max(np.arange(rough - 0.4, rough + 0.41, 0.1), key=sharpness))
 
 
-def levelled(grey: np.ndarray) -> np.ndarray | None:
-    """A crooked photo turned straight; nothing when it leans less than a degree or so."""
+def levelled(grey: np.ndarray) -> tuple[np.ndarray, float] | None:
+    """A crooked photo turned straight, and by how many degrees; nothing when it leans less than
+    a degree or so."""
     angle = _tilt(grey)
     if abs(angle) < 1.2:
         return None
     height, width = grey.shape
     turn = cv2.getRotationMatrix2D((width / 2, height / 2), angle, 1)
     edge = float(np.median(grey))
-    return cv2.warpAffine(grey, turn, (width, height), flags=cv2.INTER_LINEAR, borderValue=edge)
+    return cv2.warpAffine(grey, turn, (width, height), flags=cv2.INTER_LINEAR, borderValue=edge), angle
 
 
 def find_music(grey: np.ndarray) -> Page:

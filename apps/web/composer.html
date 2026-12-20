@@ -92,8 +92,9 @@
         <button class="btn btn-ghost btn-icon btn-sm" id="picture-next" type="button" aria-label="Next page"><span class="material-symbols-outlined icon-sm">chevron_right</span></button>
         <button class="btn btn-ghost btn-icon btn-sm" id="picture-out" type="button" aria-label="Smaller"><span class="material-symbols-outlined icon-sm">zoom_out</span></button>
         <button class="btn btn-ghost btn-icon btn-sm" id="picture-in" type="button" aria-label="Larger"><span class="material-symbols-outlined icon-sm">zoom_in</span></button>
+        <button class="btn btn-primary btn-sm ml-1" type="button" data-finish title="Done comparing: see the complete piece on its own">Next<span class="material-symbols-outlined icon-xs">arrow_forward</span></button>
       </div>
-      <div id="picture-view"><img alt="The sheet you are typing in"/></div>
+      <div id="picture-view"><div id="picture-page"><img alt="The sheet you are typing in"/></div></div>
     </section>
     <div class="min-w-0">
     <div class="reading-notes hidden" id="reading-notes" role="status">
@@ -103,7 +104,19 @@
     </div>
     <div id="grid" aria-label="Tonic sol-fa"></div>
     <button class="btn btn-secondary btn-sm mt-1" id="add-bar" type="button"><span class="material-symbols-outlined icon-xs">add</span>Add bar</button>
+    <button class="btn btn-primary btn-sm mt-1 ml-2 hidden" id="finish-end" type="button" data-finish>Next: the complete piece<span class="material-symbols-outlined icon-xs">arrow_forward</span></button>
     </div>
+  </main>
+
+  <!-- Compared and done: the whole song as a sheet, in one notation -->
+  <main class="max-w-[960px] mx-auto px-4 sm:px-6 py-5 hidden" id="piece" aria-label="The complete piece">
+    <div class="flex flex-wrap items-center gap-2 mb-4">
+      <button class="btn btn-secondary btn-sm" id="piece-back" type="button"><span class="material-symbols-outlined icon-xs">arrow_back</span>Back to editing</button>
+      <div class="seg" role="group" aria-label="Notation"><button type="button" data-piece="solfa" aria-pressed="false">Tonic sol-fa</button><button type="button" data-piece="staff" aria-pressed="false">Staff notation</button></div>
+      <button class="btn btn-primary btn-sm ml-auto" id="piece-pdf" type="button"><span class="material-symbols-outlined icon-xs">download</span>Download PDF</button>
+    </div>
+    <p class="text-[13px] text-muted mb-3 hidden" id="piece-note" role="status"></p>
+    <div class="card" id="piece-sheet" title="Press a bar to play from it"></div>
   </main>
 
   <section id="dock" aria-label="Staff notation">

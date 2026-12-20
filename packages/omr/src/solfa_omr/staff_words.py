@@ -20,7 +20,7 @@ from xml.etree import ElementTree as ET
 import numpy as np
 
 from music_engine.models.findings import VerificationFinding
-from music_engine.models.score import LyricVerse, MusicEvent
+from music_engine.models.score import LyricVerse, MusicEvent, SheetPlace
 from solfa_omr.tonic_layout import (
     Glyph,
     Syllable,
@@ -179,6 +179,7 @@ class _Staff:
 class _System:
     page: int
     staves: list[_Staff]
+    bars: list[tuple[float, float]] = field(default_factory=list)  # left and right edge, in tenths
 
 
 def _float(element: ET.Element | None, path: str, default: float = 0.0) -> float:
@@ -243,8 +244,28 @@ def _systems(root: ET.Element) -> list[_System]:
             if measure is not None:
                 _read_notes(measure, systems[-1].staves[offset : offset + staves_of[number]], left, index)
             offset += staves_of[number]
-        left += max((float(m.get("width") or 0) for m in measures if m is not None), default=0.0)
+        width = max((float(m.get("width") or 0) for m in measures if m is not None), default=0.0)
+        systems[-1].bars.append((left, left + width))
+        left += width
     return systems
+
+
+def bar_places(root: ET.Element) -> list[SheetPlace | None]:
+    """Where each bar stands on the sheet, from the recogniser's own measurements."""
+    layout = root.find("defaults/page-layout")
+    width, height = (
+        _float(layout, size) - sum(_float(layout, f"page-margins/{side}-margin") for side in sides)
+        for size, sides in (("page-width", ("left", "right")), ("page-height", ("top", "bottom")))
+    )
+    if width <= 0 or height <= 0:
+        return []
+    return [
+        SheetPlace.of(
+            system.page + 1, left / width, (system.staves[0].top - _STAFF_HEIGHT / 2) / height,
+            right / width, (system.staves[-1].top + 1.5 * _STAFF_HEIGHT) / height,
+        )
+        for system in _systems(root) for left, right in system.bars
+    ]
 
 
 def _read_notes(measure: ET.Element, staves: list[_Staff], left: float, bar: int) -> None:

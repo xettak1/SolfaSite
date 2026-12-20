@@ -174,7 +174,7 @@ def test_a_picture_of_sol_fa_never_goes_to_the_staff_reader(
     typed = client.post(f"/api/v1/compositions/from-upload/{status['upload_id']}", headers=headers)
     assert typed.status_code == 201 and typed.json()["id"] == project
     opened = client.get(f"/api/v1/compositions/{project}", headers=headers).json()
-    assert opened["pictures"] == [{"upload_id": upload, "pages": 1}]
+    assert opened["pictures"] == [{"upload_id": upload, "pages": 1, "read": False, "notation": "staff"}]
     # Edited in the composer, it is still an uploaded score in the list; one begun there is not.
     client.post("/api/v1/compositions", json={"title": "Begun here", "song": SONG}, headers=headers)
     listed = {item["name"]: item for item in client.get("/api/v1/projects", headers=headers).json()["items"]}

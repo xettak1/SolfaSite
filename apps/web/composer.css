@@ -116,13 +116,26 @@
 /* The sheet being typed in: beside the grid on wide screens, above it on narrow ones. */
 #grid-area.with-picture { display: grid; gap: 20px; align-items: start; }
 #picture-view { overflow: auto; max-height: 38vh; background: #f2f4f4; border-radius: 0 0 12px 12px; }
+#picture-page { position: relative; }
+#picture-page.has-bars { cursor: pointer; }
 #picture-view img { display: block; width: 100%; max-width: none; }
+/* The bar being written, shown on the sheet */
+.sheet-bar { position: absolute; pointer-events: none; border: 2px solid var(--brand, #1f5f64); border-radius: 4px; background: rgba(255, 205, 64, .3); mix-blend-mode: multiply; }
 #picture-view img:not([src]) { visibility: hidden; }  /* still on its way */
+@media (max-width: 1099px) {  /* it stays in view, so the bar being written can be compared */
+  #picture { position: sticky; top: 60px; z-index: 20; }
+  #picture-view { max-height: 27vh; }
+}
 @media (min-width: 1100px) {
   #grid-area.with-picture { grid-template-columns: minmax(320px, 5fr) minmax(0, 7fr); max-width: none; }
   #picture { position: sticky; top: 72px; }
   #picture-view { max-height: calc(100vh - var(--dock, 60px) - 130px); min-height: 220px; }
 }
+
+/* The complete piece, after comparing: only the sheet, and what plays, shares or saves it */
+#editor.is-finished :is(#grid-area, #dock, .toolstrip, #undo, #redo, #play-here, #settings-toggle, #credits-btn) { display: none; }
+#piece-sheet { padding: 8px 12px 20px; background: #fff; }
+#piece-sheet .bar-area { cursor: pointer; }
 
 /* Moving a bar by dragging its number */
 .bar-no { touch-action: none; cursor: grab; }

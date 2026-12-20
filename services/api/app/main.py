@@ -34,6 +34,7 @@ from app.attempts import check_register, check_signin, client_ip, signin_succeed
 from app.auth import current_session, current_user, hash_password, signed_in, verify_password
 from app.collaboration import router as collaboration_router
 from app.compositions import router as compositions_router
+from app.compositions import song_as_revision
 from app.config import settings
 from app.db import Base, engine, get_db
 from app.jobs import end_if_stopped
@@ -1133,28 +1134,6 @@ def remove_finding_ack(
         db.delete(row)
     db.commit()
     return None
-
-
-def song_as_revision(project: Project, song: Composition, owner: User) -> Revision:
-    """A written song in the shape exports read; never stored.
-
-    The credits go into the score, so printed sheets, MusicXML and shared copies all carry them.
-    """
-    from solfa_omr.compose import Song, build_song
-
-    from app.compositions import composer_shown
-    from music_engine.solfa.convert import convert_score
-
-    built = build_song(Song.model_validate_json(song.song_json), project.name)
-    # As choir sheets print them: who wrote it and when at the right, what it is for and
-    # whom it is for under the title.
-    built.score.composer = "\n".join(filter(None, [composer_shown(song, owner), song.year])) or None
-    built.score.subtitle = "\n".join(filter(None, [song.subtitle, song.dedication])) or None
-    conversion = convert_score(built.score, built.context)
-    return Revision(
-        number=song.version, tonic=built.context.tonic, mode=built.context.mode, profile_id=conversion.profile_id,
-        score_json=built.score.model_dump_json(), conversion_json=conversion.model_dump_json(), findings_json="[]",
-    )
 
 
 @app.post("/api/v1/projects/{project_id}/share")

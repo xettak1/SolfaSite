@@ -72,9 +72,16 @@ def render_sheet_pdf(
 
 def render_sheet_svg(
     score: NormalizedScore, conversion: ConversionResult | None, profile: ConventionProfile | None, layout: Layout,
+    *, title: str | None = None,
 ) -> str:
-    """Any layout on one endless page for the screen, every bar clickable (see ``render_staff_svg``)."""
-    return _prepared(score, conversion, profile, layout, True)[0].draw_strip()
+    """Any layout on one endless page for the screen, every bar clickable (see ``render_staff_svg``).
+
+    With a ``title`` it is the complete piece: title, key and credits stand over it as on the printed sheet.
+    """
+    sheet, key_line = _prepared(score, conversion, profile, layout, True)
+    if title is None:
+        return sheet.draw_strip()
+    return sheet.draw_strip((title, key_line, score.composer, score.subtitle))
 
 
 def _prepared(
@@ -238,12 +245,19 @@ class _Sheet:
             canvas.label_pages(lambda page, count: (PAGE_WIDTH / 2, 18.0, f"{heading}  –  {page} / {count}"))
         return canvas.to_pdf()
 
-    def draw_strip(self) -> str:
+    def draw_strip(self, heading: tuple[str, str, str | None, str | None] | None = None) -> str:
         systems = self._systems()
         gap = SYSTEM_GAP + 6
-        canvas = SvgCanvas(PAGE_WIDTH, sum(system.height + gap for system in systems) + gap)
+        over = gap
+        if heading:  # drawn once aside, to see how much room it takes
+            aside = SvgCanvas(PAGE_WIDTH, 0.0)
+            aside.new_page()
+            over = -self._draw_heading(aside, *heading, top=0.0)
+        canvas = SvgCanvas(PAGE_WIDTH, sum(system.height + gap for system in systems) + over)
         canvas.new_page()
-        y = canvas.height - gap
+        if heading:
+            self._draw_heading(canvas, *heading, top=canvas.height)
+        y = canvas.height - over
         for system in systems:
             for bar, spots in zip(system.bars, system.places, strict=True):
                 canvas.bar_area(bar.index, spots.x, y + 3, spots.width, system.height + 6)
@@ -252,13 +266,14 @@ class _Sheet:
         return canvas.to_svg()
 
     def _draw_heading(
-        self, canvas: Canvas, heading: str, key_line: str, composer: str | None, subtitle: str | None
+        self, canvas: Canvas, heading: str, key_line: str, composer: str | None, subtitle: str | None,
+        top: float = PAGE_HEIGHT,
     ) -> float:
         """Title in the middle, what it is about under it, who wrote it at the right, as choir sheets do."""
         size = 18.0
         while size > 9 and text_width(heading, "Times-Bold", size) > self.right - self.left:
             size -= 0.5
-        y = PAGE_HEIGHT - MARGIN_TOP - size * 0.7
+        y = top - MARGIN_TOP - size * 0.7
         half = canvas.text(PAGE_WIDTH / 2, y, heading, "Times-Bold", size, "center") / 2
         canvas.line(PAGE_WIDTH / 2 - half, y - 4, PAGE_WIDTH / 2 + half, y - 4, 1.0)
         y -= 5

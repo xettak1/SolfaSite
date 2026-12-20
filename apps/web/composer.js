@@ -110,14 +110,35 @@
     });
   }
 
-  // --- A sheet that could not be read, shown beside the grid to type it from ------
-  function showPictures(files) {
-    const pages = (files || []).flatMap((f) => Array.from({ length: f.pages }, (_, i) => ({ id: f.upload_id, page: i + 1 })));
-    if (!pages.length) return;
+  // --- The uploaded sheet, beside the grid to type from or compare with ------
+  // ``pick(page, x, y)`` hears where the sheet is pressed. The answer's ``follow(places)`` marks
+  // a bar on the sheet, and turns and scrolls to it when it is another bar than before.
+  function showPictures(files, pick) {
+    const pages = (files || []).flatMap((f) => Array.from({ length: f.pages }, (_, i) => ({ id: f.upload_id, page: i + 1, read: f.read })));
+    if (!pages.length) return null;
     $("#picture").classList.remove("hidden");
     $("#grid-area").classList.add("with-picture");
     const img = $("#picture-view img"), urls = new Map();
-    let now = 0, zoom = 100;
+    const view = $("#picture-view"), paper = $("#picture-page");
+    let now = 0, zoom = 100, marked = [], followed = "", due = false;
+    const here = () => marked.filter((place) => pages[now].read && place.page === pages[now].page);
+    const mark = () => {
+      paper.querySelectorAll(".sheet-bar").forEach((el) => el.remove());
+      if (!img.src) return;
+      for (const p of here()) {
+        const box = document.createElement("div");
+        box.className = "sheet-bar";
+        Object.assign(box.style, { left: `${p.left * 100}%`, top: `${p.top * 100}%`, width: `${(p.right - p.left) * 100}%`, height: `${(p.bottom - p.top) * 100}%` });
+        paper.append(box);
+      }
+      const box = due && img.complete && img.naturalWidth && paper.querySelector(".sheet-bar");
+      if (!box) return;
+      due = false;
+      // Only as far as needed: a bar already in view leaves the sheet where it is.
+      const into = (from, size, start, room) => (from >= start && from + size <= start + room ? start : from - Math.max(0, (room - size) / 2));
+      view.scrollTo({ top: into(box.offsetTop, box.offsetHeight, view.scrollTop, view.clientHeight), left: into(box.offsetLeft, box.offsetWidth, view.scrollLeft, view.clientWidth) });
+    };
+    img.addEventListener("load", mark);
     const show = async (n) => {
       now = Math.max(0, Math.min(pages.length - 1, n));
       const wanted = now, { id, page } = pages[now];
@@ -126,15 +147,30 @@
       $("#picture-next").disabled = now === pages.length - 1;
       try {
         if (!urls.has(now)) urls.set(now, URL.createObjectURL(await (await send(`/projects/${encodeURIComponent(projectId)}/uploads/${encodeURIComponent(id)}/preview?page=${page}`)).blob()));
-        if (wanted === now) { img.src = urls.get(now); $("#picture-view").scrollTop = 0; }
+        if (wanted === now) { img.src = urls.get(now); view.scrollTop = 0; mark(); }
       } catch (err) { $("#picture-label").textContent = err.message; }
     };
-    const size = (by) => { zoom = Math.max(50, Math.min(300, zoom + by)); img.style.width = `${zoom}%`; };
+    const size = (by) => { zoom = Math.max(50, Math.min(300, zoom + by)); paper.style.width = `${zoom}%`; due = true; mark(); };
     $("#picture-prev").addEventListener("click", () => show(now - 1));
     $("#picture-next").addEventListener("click", () => show(now + 1));
     $("#picture-out").addEventListener("click", () => size(-25));
     $("#picture-in").addEventListener("click", () => size(25));
+    paper.addEventListener("click", (e) => {
+      const box = paper.getBoundingClientRect();
+      if (pages[now].read) pick(pages[now].page, (e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height);
+    });
     show(0);
+    return {
+      follow(places) {
+        marked = places;
+        const next = JSON.stringify(places);
+        if (next === followed) return;
+        followed = next;
+        due = places.length > 0;
+        const page = due ? pages.findIndex((p) => p.read && p.page === places[0].page) : -1;
+        if (page >= 0 && !here().length) show(page); else mark();
+      },
+    };
   }
 
   // --- An open song ---------------------------------------------------------------
@@ -157,7 +193,13 @@
     $("#editor").classList.remove("hidden");
     song.own_words = song.own_words || [];
     for (const bar of song.bars) bar.part_words = bar.part_words || {};
-    showPictures(pictures);
+    const sheet = showPictures(pictures, (page, x, y) => {
+      const on = (p) => p.page === page && x >= p.left && x <= p.right && y >= p.top && y <= p.bottom;
+      const bar = song.bars.findIndex((b) => (b.sheet || []).some(on));
+      if (bar >= 0) goTo(bar, at.voice, 0);
+    });
+    $("#picture-page").classList.toggle("has-bars", song.bars.some((b) => b.sheet?.length));
+    $("#finish-end").classList.toggle("hidden", !sheet);
 
     const at = { bar: 0, voice: ORDER.find((v) => song.voices.includes(v)), pulse: 0 };  // where the writer is
     // A song read from a sheet: what the grid could not hold exactly, to check against the sheet.
@@ -243,7 +285,7 @@
     function step(from, to) {
       if (!from.length) return;
       to.push(JSON.stringify(song));
-      song = JSON.parse(from.pop());
+      song = { ...JSON.parse(from.pop()), finished: song.finished };
       lastKey = null;
       selected = null;
       touched();
@@ -429,7 +471,10 @@
       const box = input.getBoundingClientRect();  // the dock covers the bottom of the window
       const floor = window.innerHeight - $("#dock").offsetHeight - 90;
       if (box.bottom > floor) window.scrollBy({ top: box.bottom - floor });
-      else if (box.top < 110) window.scrollBy({ top: box.top - 110 });
+      else {  // and on a narrow screen the sheet its top
+        const ceiling = sheet && window.innerWidth < 1100 ? $("#picture").getBoundingClientRect().bottom + 40 : 110;
+        if (box.top < ceiling) window.scrollBy({ top: box.top - ceiling });
+      }
     }
     // One pulse on or back, over barlines; ``grow`` adds a bar after the last one.
     function move(by, grow = false) {
@@ -449,6 +494,7 @@
       return true;
     }
     function showActive() {
+      sheet?.follow(song.bars[at.bar]?.sheet || []);
       showHints();
       showMarks();
       $$(".is-active").forEach((el) => el.classList.remove("is-active"));
@@ -692,7 +738,7 @@
       goTo(bar, at.voice, pulse - 1);
     });
     document.addEventListener("keydown", (e) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.id === "title") return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.id === "title" || song.finished) return;
       const key = e.key.toLowerCase();
       if (key === "z" && !e.shiftKey) { e.preventDefault(); step(undo, redo); }
       else if (key === "y" || key === "z") { e.preventDefault(); step(redo, undo); }
@@ -895,7 +941,7 @@
       selectedAct(act);
     });
     document.addEventListener("paste", (e) => {
-      if (![...(e.clipboardData?.types || [])].includes(CLIP) || !kept() || $("dialog[open]")) return;
+      if (![...(e.clipboardData?.types || [])].includes(CLIP) || !kept() || $("dialog[open]") || song.finished) return;
       e.preventDefault();
       e.stopPropagation();
       pasteBars(at.bar);
@@ -1273,6 +1319,11 @@
       $(`.cbar[data-bar="${index}"]`)?.classList.add("is-playing");
       const area = $(`#staff .bar-area[data-bar="${index}"]`);
       if (area) { area.classList.add("is-playing"); showInStaff(area); }
+      const printed = song.finished && $(`#piece-sheet .bar-area[data-bar="${index}"]`);
+      if (!printed) return;
+      printed.classList.add("is-playing");
+      const box = printed.getBoundingClientRect();
+      if (box.top < 70 || box.bottom > window.innerHeight) window.scrollBy({ top: box.top - 90, behavior: "smooth" });
     }
     function playButton(on) {
       $("#play .material-symbols-outlined").textContent = on ? "stop" : "play_arrow";
@@ -1509,6 +1560,50 @@
       showShared();
       toast(!done.id ? "Taken out of the library" : before ? "The library copy is up to date" : "Shared in the library", "success");
     });
+    // --- The complete piece: after comparing, the song alone in one notation ---------------------
+    let pieceTurn = 0;
+    async function showPiece(notation) {
+      const turn = ++pieceTurn;
+      if (song.finished !== notation) { song.finished = notation; touched(); }
+      choose(null);
+      closeMenu();
+      $("#editor").classList.add("is-finished");
+      $("#piece").classList.remove("hidden");
+      $("#title").readOnly = true;
+      $$("[data-piece]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.piece === notation)));
+      await save();
+      try {
+        if (dirty) throw new Error("The song isn't saved yet. Try again in a moment.");
+        const got = await request(`${path}/piece?notation=${notation}`);
+        if (turn !== pieceTurn) return;
+        $("#piece-sheet").innerHTML = got.svg;
+        const left = problems.length, note = $("#piece-note");
+        note.textContent = left ? `${left === 1 ? "One place" : `${left} places`} in the song could not be read and sound${left === 1 ? "s" : ""} as a rest. Go back to editing to put it right.` : "";
+        note.classList.toggle("hidden", !left);
+      } catch (err) { if (turn === pieceTurn) toast(err.message, "error"); }
+    }
+    function backToEditing() {
+      pieceTurn++;
+      song.finished = null;
+      touched();
+      $("#editor").classList.remove("is-finished");
+      $("#piece").classList.add("hidden");
+      $("#title").readOnly = false;
+      dockHeight();
+      goTo(at.bar, at.voice, at.pulse);
+    }
+    $$("[data-finish]").forEach((b) => b.addEventListener("click", () => {
+      // First in the notation the sheet did not have.
+      showPiece(pictures.find((p) => p.read)?.notation === "solfa" ? "staff" : "solfa");
+      window.scrollTo(0, 0);
+    }));
+    $("#piece").addEventListener("click", (e) => {
+      const notation = e.target.closest("[data-piece]")?.dataset.piece, area = e.target.closest(".bar-area");
+      if (notation && notation !== song.finished) showPiece(notation);
+      else if (area) { if (ScorePlayer.isPlaying()) ScorePlayer.stop(); play(Number(area.dataset.bar)); }
+    });
+    $("#piece-back").addEventListener("click", backToEditing);
+    $("#piece-pdf").addEventListener("click", () => $(`#export-menu [data-fmt="${song.finished === "staff" ? "pdf" : "solfa-pdf"}"]`).click());
     let resizing;
     window.addEventListener("resize", () => {
       clearTimeout(resizing);
@@ -1536,5 +1631,6 @@
     if (was.scrollY !== undefined) requestAnimationFrame(() => { window.scrollTo(0, was.scrollY); $("#staff").scrollTop = was.staff || 0; });
     if (was.draft?.id === "credits-dialog") { $("#credits-btn").click(); restoreDraft(was.draft); }
     showReading();
+    if (song.finished) showPiece(song.finished);
   }
 })();

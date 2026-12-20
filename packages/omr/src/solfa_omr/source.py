@@ -199,9 +199,10 @@ def render_source_preview(
                 raise SourceValidationError("Rendered preview exceeds the pixel limit")
             image = page.render(scale=scale).to_pil()
         elif info.kind == "image":
-            from PIL import Image
+            from PIL import Image, ImageOps
 
-            image = Image.open(io.BytesIO(data)).convert("RGB")
+            # Upright, as it is read: a phone notes on the photo how it was held.
+            image = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
         else:
             raise SourceValidationError("Preview is available for PDF and image uploads")
         image.thumbnail((2400, 2400))

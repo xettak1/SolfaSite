@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from solfa_omr.compose import BuiltSong, Song, SongBar, build_song
-from solfa_omr.sheet import render_staff_svg
+from solfa_omr.sheet import render_sheet_svg, render_staff_svg
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -100,6 +100,25 @@ def _view(built: BuiltSong, composition: Composition, owner: User) -> dict[str, 
             "dedication": composition.dedication,
         },
     }
+
+
+def song_as_revision(project: Project, song: Composition, owner: User) -> Revision:
+    """A written song in the shape exports read; never stored.
+
+    The credits go into the score, so printed sheets, MusicXML and shared copies all carry them.
+    """
+    from music_engine.solfa.convert import convert_score
+
+    built = build_song(Song.model_validate_json(song.song_json), project.name)
+    # As choir sheets print them: who wrote it and when at the right, what it is for and
+    # whom it is for under the title.
+    built.score.composer = "\n".join(filter(None, [composer_shown(song, owner), song.year])) or None
+    built.score.subtitle = "\n".join(filter(None, [song.subtitle, song.dedication])) or None
+    conversion = convert_score(built.score, built.context)
+    return Revision(
+        number=song.version, tonic=built.context.tonic, mode=built.context.mode, profile_id=conversion.profile_id,
+        score_json=built.score.model_dump_json(), conversion_json=conversion.model_dump_json(), findings_json="[]",
+    )
 
 
 @router.post("", status_code=201)
@@ -203,15 +222,24 @@ _PICTURES = (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")
 def opened(db: Session, project: Project, composition: Composition, user: User) -> dict[str, Any]:
     """All that the composer shows of a song."""
     song = Song.model_validate_json(composition.song_json)
+    uploads = [
+        upload
+        for upload in db.scalars(select(Upload).where(Upload.project_id == project.id).order_by(Upload.created_at))
+        if upload.filename.lower().endswith(_PICTURES)
+    ]
+    # The sheet the bars' places are on.
+    read = db.scalar(
+        select(Revision.upload_id).where(Revision.project_id == project.id, Revision.upload_id.is_not(None))
+        .order_by(Revision.number.desc()).limit(1)
+    )
     return {
         "id": project.id, "title": project.name, "version": composition.version,
         "updated_at": composition.updated_at, "song": song.model_dump(),
         "shared_id": db.scalar(select(SharedScore.id).where(SharedScore.project_id == project.id)),
         # The sheet being typed in, when the song started from one.
         "pictures": [
-            {"upload_id": upload.id, "pages": upload.page_count or 1}
-            for upload in db.scalars(select(Upload).where(Upload.project_id == project.id).order_by(Upload.created_at))
-            if upload.filename.lower().endswith(_PICTURES)
+            {"upload_id": upload.id, "pages": upload.page_count or 1, "read": upload.id == read,
+             "notation": upload.notation} for upload in uploads
         ],
         **_view(build_song(song, project.name), composition, user),
     }
@@ -226,6 +254,25 @@ def open_composition(
     project.last_accessed_at = now_utc()
     db.commit()
     return answer
+
+
+@router.get("/{project_id}/piece")
+def complete_piece(
+    project_id: str, notation: Literal["solfa", "staff"], user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """The whole song as a finished sheet for the screen, in one notation, with its title and credits."""
+    from music_engine.models.score import NormalizedScore
+    from music_engine.models.solfa import ConversionResult
+    from music_engine.solfa.profiles import ProfileRegistry
+
+    project, composition = owned_composition(db, project_id, user)
+    made = song_as_revision(project, composition, user)
+    return {"notation": notation, "svg": render_sheet_svg(
+        NormalizedScore.model_validate_json(made.score_json),
+        ConversionResult.model_validate_json(made.conversion_json),
+        ProfileRegistry().get(made.profile_id), notation, title=project.name,
+    )}
 
 
 @router.put("/{project_id}")

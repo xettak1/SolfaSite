@@ -178,3 +178,21 @@ def test_a_large_reply_arrives_whole(client: TestClient) -> None:
     reply = client.get("/api/v1/projects?limit=60", headers=headers)
     assert reply.headers["content-encoding"] == "gzip"
     assert len(reply.json()["items"]) == 60
+
+
+def test_the_complete_piece_is_shown_in_either_notation_and_stays_finished(client: TestClient) -> None:
+    headers = _headers(client, "finished@example.com")
+    song_id = _create(client, headers)
+    url = f"/api/v1/compositions/{song_id}"
+    place = {"page": 1, "left": 0.1, "top": 0.2, "right": 0.3, "bottom": 0.4}
+    song = {**SONG, "finished": "solfa", "bars": [{**SONG["bars"][0], "sheet": [place]}]}
+    assert client.put(url, json={"title": "Glory", "version": 1, "song": song}, headers=headers).status_code == 200
+    kept = client.get(url, headers=headers).json()["song"]
+    assert kept["finished"] == "solfa" and kept["bars"][0]["sheet"] == [place]
+    solfa = client.get(f"{url}/piece?notation=solfa", headers=headers).json()["svg"]
+    staff = client.get(f"{url}/piece?notation=staff", headers=headers).json()["svg"]
+    assert "Glory" in solfa and "Doh" in solfa and "Glory" in staff and "Doh" not in staff
+    assert 'data-bar="0"' in solfa and 'data-bar="0"' in staff
+    assert client.get(f"{url}/piece?notation=both", headers=headers).status_code == 422
+    other = _headers(client, "finished-other@example.com")
+    assert client.get(f"{url}/piece?notation=staff", headers=other).status_code == 404

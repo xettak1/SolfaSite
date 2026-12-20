@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
@@ -71,6 +72,32 @@ def test_a_drawn_sheet_is_read_note_for_note(song) -> None:
     for voice in "SATB":
         expected = [text.replace("(", "").replace(")", "") for line in LINES for text in line[voice]]
         assert [text.replace("(", "").replace(")", "") for text in _cells(made, voice)] == expected
+
+
+def test_every_bar_knows_its_place_on_the_sheet(song) -> None:
+    made, _, _ = song
+    for number, bar in enumerate(made.bars):
+        (place,) = bar.sheet
+        left, top = 150 + 370 * (number % 4), 250 + 420 * (number // 4)  # as the page was drawn
+        assert place.page == 1
+        assert abs(place.left * 1800 - left) < 25 and abs(place.right * 1800 - left - 370) < 25
+        assert abs(place.top * 1300 - top) < 30 and abs(place.bottom * 1300 - top - 225) < 30
+
+
+def test_a_place_found_on_a_straightened_page_is_turned_back() -> None:
+    paper = np.ones((1000, 800))
+    box = BarBox(100.0, 300.0, np.array([400.0, 458.0, 516.0, 574.0]), 0.0)
+    page = Page(paper, paper < 0, np.zeros((0, 2)), [])
+    straight = page.place(1, box)
+    page.tilt = 5.0  # the page had been turned by 5 degrees before it was read
+    turned = page.place(1, box)
+    assert straight is not None and turned is not None
+    assert turned.right - turned.left > straight.right - straight.left  # the box around a leaning bar
+    # Turned as the page was, the middle of the place on the photo is the middle of the bar that was read.
+    middle = [((p.left + p.right) * 400, (p.top + p.bottom) * 500) for p in (straight, turned)]
+    assert abs(middle[0][1] - middle[1][1]) > 15
+    again = cv2.getRotationMatrix2D((400, 500), 5.0, 1) @ np.array([*middle[1], 1])
+    assert np.allclose(again, middle[0], atol=1)
 
 
 def test_a_line_under_notes_is_a_slur(song) -> None:

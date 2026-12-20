@@ -37,7 +37,7 @@ const Bars = (function () {
     for (let n = from; n <= to; n += 1) {
       const bar = { ...empty(), ...whole(song, n), ...keyAndTime(song, n) };
       if (!moved) {
-        Object.assign(bar, { repeat_start: false, repeat_end: false, ending: null });
+        Object.assign(bar, { repeat_start: false, repeat_end: false, ending: null, sheet: [] });  // only the first is on the sheet
         bar.marks = (bar.marks || []).filter((mark) => ["dynamic", "wedge", "words", "fermata"].includes(mark.kind));
       }
       bars.push(bar);

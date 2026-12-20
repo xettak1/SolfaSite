@@ -127,6 +127,15 @@ def test_reads_key_time_and_title_from_the_header() -> None:
     assert not layout.findings
 
 
+def test_every_bar_knows_its_place_on_the_page() -> None:
+    score, _, _ = parse_tonic_pdf(make_tonic_pdf(), source_name="sample.pdf")
+    for index, measure in enumerate(score.measures):
+        (place,) = measure.sheet
+        assert place.page == 1
+        assert abs(place.left * 595 - BARLINES[index]) < 2 and abs(place.right * 595 - BARLINES[index + 1]) < 2
+        assert 842 - 716 < place.top * 842 <= 842 - 710 and 842 - 655 < place.bottom * 842 < 842 - 645
+
+
 def test_sheet_becomes_a_staff_score_with_per_staff_octaves() -> None:
     score, context, findings = parse_tonic_pdf(make_tonic_pdf(), source_name="sample.pdf")
     assert score.movement_title == "Sample Hymn"

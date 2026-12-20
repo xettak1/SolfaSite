@@ -39,6 +39,7 @@ from music_engine.models.score import (
     MusicEvent,
     NormalizedScore,
     Part,
+    SheetPlace,
     TimeSignature,
     WrittenPitch,
     format_fraction,
@@ -208,6 +209,7 @@ class TonicLayout:
     sung: list[SungLine] = field(default_factory=list)
     # Per bar: markings printed above the soprano line, as (x, kind, value, text).
     marks: list[list[tuple[float, str, str, str]]] = field(default_factory=list)
+    places: list[list[SheetPlace]] = field(default_factory=list)  # per bar: where it stands on the sheet
     composer: str | None = None
     subtitle: str | None = None
     # The lower voices whose octave marks count from the soprano's doh (the tenor's "d" is the
@@ -1050,6 +1052,21 @@ def _system_top(system: _System) -> float:
     return max(r.top for r in system.barlines if r.bottom - 2 <= system.lines[0].baseline <= r.top + 2)
 
 
+def _bar_place(page: object, number: int, system: _System, left: float, right: float) -> list[SheetPlace]:
+    """A bar of a system as a box on its page, which is measured from the bottom up."""
+    if page.get_rotation():  # type: ignore[attr-defined]  # the text of a turned page keeps its own directions
+        return []
+    edge, floor, far, ceiling = page.get_cropbox()  # type: ignore[attr-defined]
+    last = [*system.lines, *system.words, *system.lower_words]
+    bottom = min(line.baseline for line in last) - 5
+    width, height = far - edge, ceiling - floor
+    place = SheetPlace.of(
+        number, (left - edge) / width, (ceiling - _system_top(system) - 2) / height,
+        (right - edge) / width, (ceiling - bottom) / height,
+    )
+    return [place] if place else []
+
+
 def _barlines_for(line: TextLine, rules: list[Rule], with_staff: bool = False) -> list[float]:
     xs = sorted(rule.x for rule in rules if with_staff or rule.bottom - 2 <= line.baseline <= rule.top + 2)
     merged: list[float] = []
@@ -1111,6 +1128,7 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
     lower_words: list[list[list[Syllable]]] = []
     top_words: list[list[list[Syllable]]] = []
     marks: list[list[tuple[float, str, str, str]]] = []
+    places: list[list[SheetPlace]] = []
     header_lines: list[TextLine] = []
     stacked_time: tuple[int, int] | None = None
     title = ""
@@ -1198,6 +1216,7 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
                 for cell_index, (left, right, _) in enumerate(line_cells[0]):
                     reach_left = float("-inf") if cell_index == 0 else left
                     reach_right = float("inf") if cell_index == len(line_cells[0]) - 1 else right
+                    places.append(_bar_place(page, page_index + 1, system, left, right))
                     marks.append(
                         _marks_in(system.labels, reach_left, reach_right)
                         + [(x0, kind, value, text) for x0, _x1, kind, value, text in said if left < x0 + 1 < right
@@ -1277,7 +1296,8 @@ def read_tonic_layout(data: bytes) -> TonicLayout:
             one_doh.append(voice)
     return TonicLayout(
         title, doh, minor, numerator, denominator, voice_bars, findings,
-        words=words, lower_words=lower_words, top_words=top_words, marks=marks, composer=composer, subtitle=subtitle,
+        words=words, lower_words=lower_words, top_words=top_words, marks=marks, places=places,
+        composer=composer, subtitle=subtitle,
         one_doh=tuple(one_doh),
     )
 
@@ -1854,6 +1874,7 @@ def layout_to_score(
             start_offset=format_fraction(starts[index]),
             events=events_by_bar[index],
             markings=markings[index],
+            sheet=layout.places[index] if index < len(layout.places) else [],
         )
         for index in range(bar_count)
     ]

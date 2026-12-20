@@ -101,6 +101,7 @@ def song_from_score(
             time=f"{time[0]}/{time[1]}" if bar.index and time != meters[bar.index - 1] else None,
             repeat_start=bar.measure.repeat_start, repeat_end=bar.measure.repeat_end,
             ending=bar.measure.repeat_ending if bar.measure.repeat_ending in (1, 2, 3, 4) else None,
+            sheet=bar.measure.sheet[:4],
         ))
         previous = doh
 

@@ -60,3 +60,10 @@ test("a voice's own words come along to another song", () => {
   Bars.paste(to, Bars.copy(from, 0, 0), 1);
   assert.deepEqual([to.own_words, to.doh, to.bars[1].doh], [["A"], "F", "C"]);
 });
+
+test("a copied bar has no place on the uploaded sheet; a cut one keeps it", () => {
+  const sheet = [{ page: 1, left: 0.1, top: 0.1, right: 0.2, bottom: 0.2 }];
+  const s = { doh: "C", beats: 4, beat_type: 4, pickup: 0, bars: [{ ...Bars.empty(), sheet }] };
+  assert.deepEqual(Bars.copy(s, 0, 0).bars[0].sheet, []);
+  assert.deepEqual(Bars.copy(s, 0, 0, true).bars[0].sheet, sheet);
+});

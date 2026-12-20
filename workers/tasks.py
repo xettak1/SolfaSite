@@ -172,7 +172,7 @@ def _convert(job_id: str, options: dict[str, str | None], *, redelivered: bool) 
             elif is_omr_input:
                 job.stage, job.progress = "recognize", 15
                 db.commit()
-                from solfa_omr.recognised import correct_recognised, drop_empty_parts, fold_stray_parts
+                from solfa_omr.recognised import correct_recognised, drop_empty_parts, fold_stray_parts, mark_places
                 from solfa_omr.source import OMRDocumentError, recognize_source
 
                 try:
@@ -194,6 +194,7 @@ def _convert(job_id: str, options: dict[str, str | None], *, redelivered: bool) 
                 )
                 omr_findings.extend(corrections)
                 score, import_findings = musicxml_to_score(musicxml_bytes, origin=upload.filename)
+                mark_places(score, musicxml_bytes)
                 omr_findings.extend(fold_stray_parts(score) + drop_empty_parts(score))
                 if fallback is not None:
                     omr_findings.append(fallback)
