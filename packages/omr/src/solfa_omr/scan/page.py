@@ -131,12 +131,26 @@ def _grid_votes(level: np.ndarray, first: float) -> np.ndarray:
     return votes
 
 
+_USUAL_SLOPE = 0.06
+
+
 def _bars(chain: list[BarLine], feet: np.ndarray) -> list[BarBox]:
     """The four baselines of every bar. The whole line of music votes on the grid (the first
     baseline stands about 32 under the top of the bar lines); each bar then settles its own."""
     tops = _smooth(np.array([line.x for line in chain]), np.array([line.top for line in chain], float))
-    slopes = np.clip(np.diff(tops) / np.array([b.x - a.right + 1 for a, b in zip(chain, chain[1:], strict=False)]),
-                     -0.06, 0.06)
+    steep = np.diff(tops) / np.array([b.x - a.right + 1 for a, b in zip(chain, chain[1:], strict=False)])
+    steep = np.clip(steep, -0.16, 0.16)
+    slopes = np.clip(steep, -_USUAL_SLOPE, _USUAL_SLOPE)
+    # Steeper than usual: a page held crooked, or a stray mark among the bar lines. The letters tell.
+    fit = np.zeros(2)
+    for number in np.nonzero(steep != slopes)[0]:
+        left, right = chain[number].right, chain[number + 1].x
+        inside = feet[(feet[:, 0] > left + 4) & (feet[:, 0] < right - 4)]
+        for way, slope in enumerate((slopes[number], steep[number])):
+            level = inside[:, 1] - slope * (inside[:, 0] - (left + right) / 2)
+            fit[way] += _grid_votes(level, (tops[number] + tops[number + 1]) / 2 + 32).max()
+    if fit[1] > 1.05 * fit[0]:
+        slopes = steep
     spans = []
     for number in range(len(chain) - 1):
         left, right = chain[number].right, chain[number + 1].x
@@ -170,12 +184,13 @@ def _bars(chain: list[BarLine], feet: np.ndarray) -> list[BarBox]:
     return bars
 
 
-def moved(page: Page, system: System, rows: int) -> System:
-    """The same line of music with its voices sought ``rows`` lower: where the bar lines reach
-    up beside the words of the line before, the first row found can be those words."""
+def moved(page: Page, system: System, rows: tuple[int, int, int, int]) -> System:
+    """The same line of music with each voice sought so many rows lower: where the bar lines
+    reach up beside the words of the line before, the first row found can be those words, and
+    where voices sing words of their own, a row of words stands between the voices."""
     bars = []
     for bar in system.bars:
-        baselines = bar.baselines + rows * float(np.diff(bar.baselines).mean())
+        baselines = bar.baselines + np.array(rows) * float(np.diff(bar.baselines).mean())
         middle = (bar.left + bar.right) / 2
         inside = page.feet[(page.feet[:, 0] > bar.left + 4) & (page.feet[:, 0] < bar.right - 4)]
         level = inside[:, 1] - bar.slope * (inside[:, 0] - middle)
@@ -263,20 +278,41 @@ def _rub_out_strokes(page: Page) -> None:
     page.paper[cv2.dilate(tall, np.ones((9, 7), np.uint8)) > 0] = 1.0
 
 
+def _without_words(page: Page, bar: BarBox, voice: int) -> tuple[np.ndarray, int, int]:
+    """The paper around one voice of a bar without the marks of the rows above and below it:
+    words squeezed in between the voices reach into the row. With its left and top edge."""
+    top = max(int(min(bar.baseline(voice, bar.left), bar.baseline(voice, bar.right))) - 60, 0)
+    bottom = int(max(bar.baseline(voice, bar.left), bar.baseline(voice, bar.right))) + 45
+    left, right = max(int(bar.left), 0), int(bar.right) + 1
+    paper = page.paper[top:bottom, left:right].astype(np.float32)
+    count, marks, boxes, middles = cv2.connectedComponentsWithStats(page.ink[top:bottom, left:right].astype(np.uint8))
+    across = middles[:, 0] + left
+    level = middles[:, 1] + top - np.array([bar.baseline(voice, x) for x in across])
+    stray = (level > 13) | (level < -33)
+    stray[0] = False
+    tall = boxes[:, cv2.CC_STAT_HEIGHT] > 60
+    wiped = cv2.dilate((stray & ~tall)[marks].astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    kept = cv2.dilate((~stray)[marks].astype(np.uint8) * (marks > 0), np.ones((3, 3), np.uint8)) > 0
+    paper[wiped & ~kept] = 1.0
+    return paper, left, top
+
+
 _MARGIN = 7
 _SCALE = HEIGHT / VOICE_GAP
 
 
-def strips(page: Page, bar: BarBox) -> list[np.ndarray]:
-    """The four voices of a bar, each levelled on its baseline."""
+def strips(page: Page, bar: BarBox, crowded: bool = False) -> list[np.ndarray]:
+    """The four voices of a bar, each levelled on its baseline. In a ``crowded`` line of music
+    the marks of the rows beside each voice are taken out first."""
     left, right = bar.left + _MARGIN, bar.right - _MARGIN
     width = max(int((right - left) * _SCALE), 8)
     found = []
     for voice in range(4):
         base = bar.baselines[voice] - 33 / _SCALE - bar.slope * (right - left) / 2
-        move = np.array([[1 / _SCALE, 0, left], [bar.slope / _SCALE, 1 / _SCALE, base]], np.float32)
+        paper, x0, y0 = _without_words(page, bar, voice) if crowded else (page.paper.astype(np.float32), 0, 0)
+        move = np.array([[1 / _SCALE, 0, left - x0], [bar.slope / _SCALE, 1 / _SCALE, base - y0]], np.float32)
         strip = cv2.warpAffine(
-            page.paper.astype(np.float32), move, (width, HEIGHT),
+            paper, move, (width, HEIGHT),
             flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_CONSTANT, borderValue=1.0,
         )
         found.append((255 * strip.clip(0, 1)).astype(np.uint8))

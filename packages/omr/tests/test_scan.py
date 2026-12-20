@@ -9,7 +9,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 from solfa_omr.from_score import song_from_score
 from solfa_omr.scan import parse_scan, parse_solfa_sheet, reader
-from solfa_omr.scan.letters import Reading, _candidates, _places
+from solfa_omr.scan.letters import _INDEX, PAD, Reading, _candidates, _dotted, _places
 from solfa_omr.scan.page import BarBox, Page, System
 from solfa_omr.scan.reader import _Bar, _metre, key_in, time_in
 from solfa_omr.tonic_layout import TonicKeyError, TonicScanError
@@ -23,16 +23,19 @@ LINES = [
 ]
 
 
-def _sheet(lines: list[dict[str, list[str]]] = LINES, shade: bool = True) -> bytes:
+def _sheet(lines: list[dict[str, list[str]]] = LINES, shade: bool = True, words: bool = False) -> bytes:
     page = Image.new("L", (1800, 1300), 255)
     draw = ImageDraw.Draw(page)
     font = ImageFont.load_default(size=40)
     for number, line in enumerate(lines):
-        top, left, width = 250 + number * 420, 150, 370
+        top, left, width, tall = 250 + number * 420, 150, 370, 283 if words else 225
         for edge in range(5):
-            draw.line([(left + edge * width, top), (left + edge * width, top + 225)], fill=0, width=5)
+            draw.line([(left + edge * width, top), (left + edge * width, top + tall)], fill=0, width=5)
         for row, voice in enumerate("SATB"):
-            foot = top + 34 + 58 * row
+            foot = top + 34 + 58 * (row + (words and row > 1))
+            if words and row == 1:
+                for edge in range(4):
+                    draw.text((left + edge * width + 30, foot + 58), "Onyame ne hene", font=font, fill=0, anchor="ls")
             for bar, text in enumerate(line[voice]):
                 start = None
                 for pulse, cell in enumerate(text.split(":")):
@@ -192,8 +195,10 @@ def test_hard_print_is_read_with_checks_and_only_other_print_is_refused(
 ) -> None:
     clear = reader.read_page
 
-    def dim(pages):
-        return [[[Reading(one.text, least, one.columns) for one in bar] for bar in line] for line in clear(pages)]
+    def dim(pages, usual=None):
+        return [
+            [[Reading(one.text, least, one.columns) for one in bar] for bar in line] for line in clear(pages, usual)
+        ]
 
     monkeypatch.setattr(reader, "read_page", dim)
     if refused:
@@ -203,3 +208,34 @@ def test_hard_print_is_read_with_checks_and_only_other_print_is_refused(
     score, _, findings = parse_scan(_sheet(), source_name="drawn", is_pdf=False, tonic="G", mode="major")
     assert len(score.measures) == 8
     assert sum(finding.code == "R_SCAN_UNSURE" for finding in findings) == 8
+
+
+def test_words_between_alto_and_tenor_are_not_taken_for_a_voice() -> None:
+    score, context, _ = parse_scan(_sheet(words=True), source_name="drawn", is_pdf=False, tonic="G", mode="major")
+    made = song_from_score(score, context, "curwen_la_minor_v1").song
+    for voice in "SATB":
+        expected = [text.replace("(", "").replace(")", "") for line in LINES for text in line[voice]]
+        assert [text.replace("(", "").replace(")", "") for text in _cells(made, voice)] == expected
+
+
+@pytest.mark.parametrize(("upper", "likelier"), [(None, "."), (0, ":"), (170, None)])
+def test_one_dot_or_two_is_settled_by_the_ink(upper: int | None, likelier: str | None) -> None:
+    strip = np.full((48, 80), 255, np.uint8)
+    strip[25:30, 40:45] = 0
+    if upper is not None:  # 170: the other dot is worn faint
+        strip[13:18, 40:45] = upper
+    score = np.zeros((40 + 2 * PAD, len(_INDEX) + 1))
+    score[:, 0] = 1.0
+    sure = "." if likelier == ":" else ":"
+    score[15 + PAD, [0, _INDEX[sure]]] = 0.02, 0.98  # named a little before the mark, and wrongly
+    point, colon = _dotted(strip, score)[15 + PAD, [_INDEX["."], _INDEX[":"]]]
+    assert (point < colon) if likelier is None else ((point > colon) == (likelier == "."))
+
+
+def test_a_dot_at_the_foot_is_no_dash() -> None:
+    score = np.zeros((40 + 2 * PAD, len(_INDEX) + 1))
+    score[21 + PAD, _INDEX["-"]] = 0.8
+    dot, dash = (np.full((48, 80), 255, np.uint8) for _ in range(2))
+    dot[25:30, 40:45] = 0
+    dash[17:21, 38:48] = 0
+    assert _dotted(dot, score)[21 + PAD, _INDEX["-"]] < 0.1 and _dotted(dash, score)[21 + PAD, _INDEX["-"]] == 0.8

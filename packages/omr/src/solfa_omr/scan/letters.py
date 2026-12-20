@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 # "1" and "2" are one and two octaves down, "^" one up; "/" is the half-bar stroke.
@@ -23,6 +24,10 @@ _NOTES = "drmfslt"
 _CHROMATIC = {"d": "e", "r": "ea", "m": "a", "f": "e", "s": "e", "l": "ea", "t": "a"}
 _SEPARATORS = ":/.,"
 NOTE = r"[drmfslt][ea]?[12^]?"
+_ONE_DOT = 0.1  # how far one mark alone speaks against ":", whose other dot may be worn away
+_HEARD = 0.3  # the least say the ink has, however sure the network is
+_AHEAD = 28  # pixels
+_WHITE = 225
 _MOST_LOST = 16.0  # how much less likely (in logs, over four voices) a shorter bar may be
 _BEAT = re.compile(r"^(|X|X\.|\.X|X\.X|X\.,X|X,X\.X|X\.X,X|X,X\.X,X|\.,X|\.X,X|,X\.X)$")
 
@@ -69,7 +74,52 @@ def _probabilities(strips: list[np.ndarray]) -> list[np.ndarray]:
     score = x @ layers[6] + layers[7]
     score = np.exp(score - score.max(2, keepdims=True)).astype(np.float64)
     score /= score.sum(2, keepdims=True)
-    return [score[number, :length] for number, length in enumerate(lengths)]
+    return [_dotted(strip, score[number, : lengths[number]]) for number, strip in enumerate(strips)]
+
+
+def _dotted(strip: np.ndarray, score: np.ndarray) -> np.ndarray:
+    """The chances of "." and ":" weighed by the ink: one mark there, or two over each other.
+    The network tells them by the width of the gaps too, and calls many a "." a ":" where short
+    notes stand wide apart. It names a mark as it comes near, so the mark stands a little ahead."""
+    point, colon = _INDEX["."], _INDEX[":"]
+    count, _, boxes, middles = cv2.connectedComponentsWithStats((strip < 150).astype(np.uint8))
+    dots = [
+        middles[n] for n in range(1, count)
+        if 2 <= boxes[n][2] <= 8 and 2 <= boxes[n][3] <= 9 and boxes[n][4] >= 5 and 7 < middles[n][1] < 36
+    ]
+    score = score.copy()
+
+    def alone(across: float, low: float) -> bool:
+        """No trace of a second dot over this one."""
+        over = strip[max(int(low) - 17, 0) : int(low) - 7, max(int(across) - 4, 0) : int(across) + 5]
+        return low >= 20 and over.min() >= _WHITE
+
+    for column in np.nonzero(score[:, point] + score[:, colon] > 0.02)[0]:
+        x = 2 * (column - PAD) + 1
+        ahead = [at for at, _ in dots if -6 <= at - x <= _AHEAD]
+        if not ahead:
+            continue
+        stack = [y for at, y in dots if abs(at - min(ahead)) <= 5]
+        pair = 8 <= max(stack) - min(stack) <= 18
+        if not pair and not alone(min(ahead), max(stack)):
+            continue  # one dot of ":" is worn faint, so the ink does not say
+        both = score[column, point] + score[column, colon]
+        weight = np.maximum(score[column, [point, colon]], _HEARD * both)
+        weight *= (_ONE_DOT, 1.0) if pair else (1.0, _ONE_DOT)
+        score[column, [point, colon]] = both * weight / weight.sum()
+
+    # A "-" is wide and stands at the middle of the letters: where the network is unsure, a round
+    # mark at their feet is a dot.
+    dash = _INDEX["-"]
+    marks = [(middles[n], boxes[n][2], boxes[n][3]) for n in range(1, count) if boxes[n][4] >= 5]
+    for column in np.nonzero(score[:, dash] > 0.02)[0]:
+        x = 2 * (column - PAD) + 1
+        under = [(y, wide, high) for (at, y), wide, high in marks if abs(at - x) <= 8 + wide / 2]
+        unsure = score[column, dash] < 0.9
+        if x < -2 or (unsure and under and all(y >= 22 and wide <= high + 1 and high <= 9 for y, wide, high in under)):
+            score[column, 0] += 0.95 * score[column, dash]
+            score[column, dash] *= 0.05
+    return score
 
 
 def _may_follow(before: str, letter: str) -> bool:
@@ -187,7 +237,8 @@ def _shortened(voices: list[np.ndarray], readings: list[Reading], most: int) -> 
         return readings
     free = [max((chance for _, chance in _candidates(columns)), default=0.0) for columns in voices]
     lost = sum(np.log(was + 1e-12) - np.log(now[0][1] + 1e-12) for was, now in zip(free, found, strict=True))
-    if lost > _MOST_LOST:
+    dropped = max(len(beats(reading.text)) for reading in readings) - most
+    if lost > _MOST_LOST * max(dropped, 1):
         return readings
     again = _read_bar(voices, found)
     # The ink said something else first, so a voice that had to change is never called certain.
@@ -197,8 +248,16 @@ def _shortened(voices: list[np.ndarray], readings: list[Reading], most: int) -> 
     ]
 
 
-def read_page(lines: list[list[list[np.ndarray]]]) -> list[list[list[Reading]]]:
-    """The lines of music of one page, each as bars of four voice strips -> their readings."""
+def usual_beats(lines: list[list[list[Reading]]]) -> int | None:
+    """How many beat marks most bars of a page have, when the page says so clearly."""
+    lengths = Counter(len(beats(bar[0].text)) for bars in lines for bar in bars)
+    usual, count = lengths.most_common(1)[0] if lengths else (0, 0)
+    return usual if count >= 4 and 5 * count >= 2 * sum(lengths.values()) else None
+
+
+def read_page(lines: list[list[list[np.ndarray]]], usual: int | None = None) -> list[list[list[Reading]]]:
+    """The lines of music of one page, each as bars of four voice strips -> their readings.
+    ``usual`` is the number of beat marks in a bar, when the rest of the page has told it."""
     voices = []
     for bars in lines:
         columns = _probabilities([strip for bar in bars for strip in bar])
@@ -208,9 +267,9 @@ def read_page(lines: list[list[list[np.ndarray]]]) -> list[list[list[Reading]]]:
     def longest(at: int) -> int:
         return max(len(beats(reading.text)) for reading in read[at])
 
-    lengths = Counter(len(beats(bar[0].text)) for bar in read)
-    usual, count = lengths.most_common(1)[0] if lengths else (0, 0)
-    if count >= 4 and 5 * count >= 2 * len(read):  # else the page does not say how long its bars are
+    if usual is None:
+        usual = usual_beats([read])
+    if usual is not None:  # else the page does not say how long its bars are
         for at in range(len(read)):
             if longest(at) > usual:
                 read[at] = _shortened(voices[at], read[at], usual)

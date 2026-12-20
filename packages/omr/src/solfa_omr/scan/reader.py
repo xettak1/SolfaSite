@@ -18,7 +18,7 @@ from music_engine.models.findings import VerificationFinding
 from music_engine.models.score import KeyContext, NormalizedScore
 from music_engine.solfa.profiles import DEFAULT_PROFILE_ID, ProfileRegistry
 from music_engine.theory.keys import TonicPitch, parse_tonic, transpose_tonic
-from solfa_omr.scan.letters import NOTE, Reading, beats, read_page
+from solfa_omr.scan.letters import NOTE, Reading, beats, read_page, usual_beats
 from solfa_omr.scan.page import Page, System, find_music, levelled, moved, place_of, slurs, strips
 from solfa_omr.tonic_layout import (
     VOICE_LABELS,
@@ -36,6 +36,9 @@ from solfa_omr.tonic_layout import (
 
 _SURE = 0.85  # a reading less certain than this is put up for checking
 _SOLFA = 0.3  # a line whose middle reading is less certain than this is not sol-fa at all
+# Where else the four voices may stand, in rows below the place first found for them: all a row
+# lower or higher, or with words between alto and tenor, between soprano and alto, or between both.
+_ROWS = ((0, 0, 0, 0), (1, 1, 1, 1), (-1, -1, -1, -1), (0, 0, 1, 1), (0, 1, 1, 1), (0, 1, 2, 2))
 _PAGE_WIDTH = 2500  # pixels a PDF page is drawn at before it is brought to the reader's size
 # Places on one line of music stay apart from those on every other.
 _LINE = 100_000.0
@@ -253,15 +256,20 @@ def _doubtful(readings: list[list[Reading]]) -> float:
 
 def _read_systems(page: Page) -> list[tuple[System, list[list[Reading]]]]:
     """Every line of music on a page with its bars read. A line that reads badly is tried
-    again a row lower and a row higher, as its first row may have been a line of words."""
+    again with its voices in other rows, as some of the rows found may be words."""
+
+    def clear(readings: list[list[Reading]]) -> float:
+        return float(np.mean([reading.confidence for bar in readings for reading in bar])) if readings else 0.0
+
     read = read_page([[strips(page, box) for box in system.bars] for system in page.systems])
+    usual = usual_beats(read)
     best = []
     for system, readings in zip(page.systems, read, strict=True):
         if _doubtful(readings) > 0.4:
-            others = [moved(page, system, rows) for rows in (1, -1)]
-            tries = read_page([[strips(page, box) for box in other.bars] for other in others])
+            others = [moved(page, system, rows) for rows in _ROWS]
+            tries = read_page([[strips(page, box, crowded=True) for box in other.bars] for other in others], usual)
             for other, again in zip(others, tries, strict=True):
-                if _doubtful(again) < _doubtful(readings) - 0.1:
+                if clear(again) > clear(readings) + 0.05:
                     system, readings = other, again
         best.append((system, readings))
     return best
