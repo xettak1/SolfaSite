@@ -44,9 +44,25 @@ _TOKEN = re.compile(rf"(?P<note>{NOTE})|(?P<hold>-)|(?P<sep>[:/])|(?P<sub>[.,])"
 _SMALL = r"(?:[drmfslt][ea]?[12^]?|-)?"
 _WELL_FORMED = re.compile(rf"^{_SMALL}(?:[.,]{{0,2}}{_SMALL})*(?:[:/]{_SMALL}(?:[.,]{{0,2}}{_SMALL})*)*$")
 _RANKS = {"1": -1, "2": -2, "^": 1}
-# "Doh = E Flat", as the letters of an old book come out of the text reader.
-_KEY = re.compile(
-    r"\b[D0O][o0aceu]h?\s*(?:[=:~\-—–]+|is\b)\s*([A-G])\s*(flat|sharp|[b#♭♯])?(?![a-z])", re.IGNORECASE
+# The key as a heading gives it, with the letters and signs an old book comes out of the
+# text reader with: "Doh = E Flat", "Doh ::: G", "Key B♭", "Key of F", "Lah = E".
+# Worn print gives "Flat" as "Flac", "Fiz" or "Flt".
+_NOTE = r"([A-G])\s{0,2}(flat|sharp|f[a-z]{2,3}\b|sh[a-z]{2,3}\b|[b#♭♯])?(?![a-z])"
+_SIGN = r"[=:~\-—–_.≡«»]"
+_KEYS = (
+    re.compile(rf"\b(?:[D0O][o0aceu][hnb]?)\s*(?:(?:{_SIGN}\s*)+|is\b)\s*{_NOTE}", re.IGNORECASE),
+    re.compile(rf"\b(?:[D0O]oh|[Kk](?:ey|EY))\s*(?:of\b|is\b|{_SIGN}+)?\s*(?-i:(?=[A-G])){_NOTE}", re.IGNORECASE),
+    # "DOM =G", "Coh =F": a short word like Doh, where an equals sign and a capital follow.
+    re.compile(rf"\b(?:[D0O][^\W\d_]{{1,4}}|[A-Z]oh)\s*[=≡]+\s*(?-i:(?=[A-G])){_NOTE}", re.IGNORECASE),
+)
+_CLEAR_KEY = re.compile(
+    r"\b(?:Doh|DOH|Key|KEY|Lah|LAH)\s*(?:=|is|of|:)?\s*[A-G]"
+    r"(?:\s?(?:[Ff]lat|[Ss]harp|[b#♭♯]))?(?![\w♭♯]|\s{0,2}[FfSs][a-z]{2})"
+)
+_LAH = re.compile(rf"\bLah?\s*(?:(?:{_SIGN}\s*)+|is\b)\s*{_NOTE}", re.IGNORECASE)
+# A tune's heading, not a line of words: the key's own word, a verse metre (8.7.8.7., C.M.) or a lone number.
+_HEADED = re.compile(
+    r"\b[D0O][o0ae]h\b|\bkey\b|\d\s?\.\s?\d|\b[CLS]\.\s?M\b|^\W*\d{1,3}\W*$", re.IGNORECASE | re.MULTILINE
 )
 _ACCIDENTALS = {"": "", "b": "b", "♭": "b", "flat": "b", "#": "#", "♯": "#", "sharp": "#"}
 
@@ -68,6 +84,7 @@ class _Line:
     key: TonicPitch | None = None
     minor: bool = False
     time: tuple[int, int] | None = None
+    key_unclear: bool = False
 
 
 def _pictures(data: bytes, is_pdf: bool) -> list[np.ndarray]:
@@ -91,17 +108,17 @@ def _pictures(data: bytes, is_pdf: bool) -> list[np.ndarray]:
 # --------------------------------------------------------------------------- the key line
 
 
-def _printed_text(picture: np.ndarray) -> str:
+def _printed_text(picture: np.ndarray, layout: int = 6) -> str:
     """Plain print read by Tesseract; nothing when it is not installed."""
     executable = shutil.which("tesseract")
-    if not executable:
+    if not executable or not picture.size:
         return ""
     done, encoded = cv2.imencode(".png", picture)
     if not done:
         return ""
     try:
         result = subprocess.run(
-            [executable, "stdin", "stdout", "--psm", "6"], input=encoded.tobytes(),
+            [executable, "stdin", "stdout", "--psm", str(layout)], input=encoded.tobytes(),
             capture_output=True, timeout=45, check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -110,13 +127,22 @@ def _printed_text(picture: np.ndarray) -> str:
 
 
 def key_in(text: str) -> tuple[TonicPitch | None, bool]:
-    """The key a heading states ("Doh = E Flat"), and whether it is minor."""
-    match = _KEY.search(text)
+    """Doh as a heading states it ("Doh = E Flat"), and whether the tune is minor."""
+    text = re.sub(r"=[\s:]*&(?=\s*flat\b)", "= E", text, flags=re.IGNORECASE)
+    lah = _LAH.search(text)
+    match = next((found for form in _KEYS if (found := form.search(text))), None) or lah
     if match is None:
         return None, False
-    accidental = _ACCIDENTALS[(match.group(2) or "").lower()]
+    sign = (match.group(2) or "").lower()
+    accidental = _ACCIDENTALS.get(sign, "b" if sign.startswith("f") else "#")
+    step = match.group(1).upper()
+    if step + accidental == "Fb":
+        step = "E"  # no tune is in F flat: the foot of the E is worn away
+    named = parse_tonic(step + accidental)
+    if match is lah:
+        return transpose_tonic(named, 2, 3), True
     line = text[match.start() :].splitlines()[0]
-    return parse_tonic(match.group(1).upper() + accidental), bool(re.search(r"\bminor\b", line, re.I))
+    return named, bool(re.search(r"\bminor\b", line, re.I))
 
 
 def time_in(text: str) -> tuple[int, int] | None:
@@ -125,18 +151,48 @@ def time_in(text: str) -> tuple[int, int] | None:
     return (int(match.group(1)), int(match.group(2))) if match and 1 < int(match.group(1)) <= 12 else None
 
 
+def _band(page: Page, system: System, height: int) -> np.ndarray:
+    """The print above a line of music, made level: on a page that slopes, the key at the
+    left stands lower than the music at the right."""
+    middles = [(bar.left + bar.right) / 2 for bar in system.bars]
+    across = np.arange(page.paper.shape[1], dtype=np.float32)
+    soprano = np.interp(across, middles, [bar.baselines[0] for bar in system.bars])
+    first, last = system.bars[0], system.bars[-1]
+    soprano = np.where(across < middles[0], first.baselines[0] + first.slope * (across - middles[0]), soprano)
+    soprano = np.where(across > middles[-1], last.baselines[0] + last.slope * (across - middles[-1]), soprano)
+    rows = np.arange(height, dtype=np.float32)[:, None] - height - 26 + soprano[None].astype(np.float32)
+    level = cv2.remap(
+        page.paper.astype(np.float32), np.broadcast_to(across, rows.shape).copy(), rows.astype(np.float32),
+        cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=1.0,
+    )
+    return (255 * level.clip(0, 1)).astype(np.uint8)
+
+
 def _heading(page: Page, system: System, above: System | None) -> str:
-    """What is printed between this line of music and the one before, if it names a key."""
-    top = int(max(above.bottom + 10 if above else 0, system.top - 260, 0))
-    bottom = int(system.top + 20)  # the line may slope, so the key can stand level with the last bar's top
-    if above is not None and bottom - top < 110:
+    """What is printed over this line of music, if it names a key."""
+    room = system.top - above.bottom if above else 400
+    if room < 80:
         return ""  # only words stand between these lines
-    heading = (255 * page.paper[top:bottom].clip(0, 1)).astype(np.uint8)
-    for across in (0.5, 1.0):  # the key stands at the left; the whole width only adds other print
-        text = _printed_text(heading[:, : int(heading.shape[1] * across)])
+    band = _band(page, system, int(min(room + 20, 400)))
+    left = band[:, : band.shape[1] // 2]  # the key stands at the left; the whole width only adds other print
+    text = _printed_text(left)
+    if key_in(text)[0] is not None and _CLEAR_KEY.search(text):
+        return text
+    if above is not None and not _HEADED.search(text):
+        return ""
+    # Faint or broken print: larger, then blacker, then only the row next to the music.
+    # Without one clear reading, the key most of them give is taken.
+    found = [text] if key_in(text)[0] is not None else []
+    large = cv2.resize(left, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    black = 255 - cv2.convertScaleAbs(255 - cv2.erode(large, np.ones((3, 3), np.uint8)), alpha=1.6)
+    for picture, layout in ((large, 6), (black, 6), (large[-150:], 11), (black[-150:], 11), (band, 6)):
+        text = _printed_text(picture, layout)
         if key_in(text)[0] is not None:
-            return text
-    return ""
+            if _CLEAR_KEY.search(text):
+                return text
+            found.append(text)
+    named = [key_in(text) for text in found]
+    return found[named.index(Counter(named).most_common(1)[0][0])] if found else ""
 
 
 # --------------------------------------------------------------------------- bars
@@ -307,6 +363,7 @@ def read_scan_layout(data: bytes, *, is_pdf: bool) -> TonicLayout:
             elif line.bars:
                 text = _heading(page, system, systems[number - 1] if number else None)
                 (line.key, line.minor), line.time = key_in(text), time_in(text)
+                line.key_unclear = line.key is not None and not _CLEAR_KEY.search(text)
                 lines.append(line)
     if not lines:
         raise TonicScanError("The pages are pictures, and no printed sol-fa in four voices could be read on them")
@@ -320,6 +377,11 @@ def read_scan_layout(data: bytes, *, is_pdf: bool) -> TonicLayout:
         findings.append(VerificationFinding(
             code="R_TONIC_TIME_INFERRED", severity="review", affected=["time signature"],
             message=f"The time was worked out as {numerator}/{denominator} from the beats in the bars.",
+        ))
+    if lines[0].key is not None and lines[0].key_unclear:
+        findings.append(VerificationFinding(
+            code="R_SCAN_KEY_UNSURE", severity="review", affected=["key signature"],
+            message=f"The key line is hard to read. Doh was taken as {lines[0].key.name()}. Check it on the sheet.",
         ))
     if tunes > 1:
         findings.append(VerificationFinding(

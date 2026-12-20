@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 from solfa_omr.from_score import song_from_score
 from solfa_omr.scan import parse_scan, parse_solfa_sheet, reader
 from solfa_omr.scan.letters import Reading, _candidates, _places
+from solfa_omr.scan.page import BarBox, Page, System
 from solfa_omr.scan.reader import _Bar, _metre, key_in, time_in
 from solfa_omr.tonic_layout import TonicKeyError, TonicScanError
 
@@ -77,7 +78,7 @@ def test_a_line_under_notes_is_a_slur(song) -> None:
 
 
 def test_a_sheet_without_a_key_asks_for_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(reader, "_printed_text", lambda picture: "")
+    monkeypatch.setattr(reader, "_printed_text", lambda picture, layout=6: "")
     with pytest.raises(TonicKeyError):
         parse_scan(_sheet(), source_name="drawn", is_pdf=False)
 
@@ -100,11 +101,39 @@ def test_a_picture_without_sol_fa_is_refused() -> None:
 @pytest.mark.parametrize(
     ("text", "key"),
     [("FROGMORE.\nDoh = E Flat", "Eb"), ("Doh =F", "F"), ("Doh = A    9.8.9.8.D.", "A"), ("Doh—B♭", "Bb"),
-     ("Doh = G 4.4.8.D.", "G"), ("Onyame ne hene", None), ("Doh = Frank", None)],
+     ("Doh = G 4.4.8.D.", "G"), ("Onyame ne hene", None), ("Doh = Frank", None),
+     ("Doh ::: E Flat", "Eb"), ("Key G  7.6.7.6.", "G"), ("KEY: B flat", "Bb"), ("Key of F#", "F#"), ("Do a di", None),
+     ("Dch=B Faz 8.7", "Bb"), ("Deh = E Flac", "Eb"), ("DOM =G", "G"), ("Coh =F 8.7", "F"), ("Doh =: & Flat", "Eb"),
+     ("Doh = & Flat", "Eb"), ("Doh = F Flat", "Eb"),
+     ("Da Emmanuel", None)],
 )
 def test_the_key_line(text: str, key: str | None) -> None:
     found, minor = key_in(text)
     assert (found.name() if found else None) == key and not minor
+
+
+def test_an_unclear_key_is_taken_by_most_readings_and_listed_for_checking(monkeypatch: pytest.MonkeyPatch) -> None:
+    words = iter(["Doh = E Faz", "Dch=B Fiz", "Deh = B Flt", "", "", ""])
+    monkeypatch.setattr(reader, "_printed_text", lambda picture, layout=6: next(words, ""))
+    _, context, findings = parse_scan(_sheet(LINES[:1]), source_name="drawn", is_pdf=False)
+    assert context.tonic == "Bb"
+    assert "R_SCAN_KEY_UNSURE" in {finding.code for finding in findings}
+
+
+def test_lah_names_a_minor_key() -> None:
+    found, minor = key_in("Lah = E")
+    assert found is not None and found.name() == "G" and minor
+
+
+def test_the_band_over_a_sloping_line_is_level_and_ends_at_the_music() -> None:
+    paper = np.ones((600, 1000), np.float32)
+    for x in range(100, 900):  # a line of print over music that climbs to the right
+        paper[int(400 - 0.1 * x) : int(400 - 0.1 * x) + 6, x] = 0
+    feet = np.array([460, 518, 576, 634])
+    bars = [BarBox(left, left + 200, feet - 0.1 * (left + 100), -0.1) for left in (100, 400, 700)]
+    band = reader._band(Page(paper, paper < 0.5, np.zeros((0, 2)), []), System(330, 640, bars), 200)
+    rows = np.nonzero((band[:, 100:900] < 128).sum(1) > 400)[0]
+    assert rows.size and rows[-1] - rows[0] < 9
 
 
 def _columns(text: str) -> np.ndarray:

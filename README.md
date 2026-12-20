@@ -97,7 +97,7 @@ apps/tests/                node tests for the browser's chord hints and singing 
 - Printed four-voice tonic sol-fa is read from scans and photos too
   (`packages/omr/src/solfa_omr/scan/`, a small network of our own that needs no
   graphics card). Notes, octaves, rhythm, slurs (the line under the notes) and the
-  key line are read; the words, the title, key changes and `D.C.` are not, and only
+  key line (`Doh = F`, `Key G`) are read; the words, the title, key changes and `D.C.` are not, and only
   the first tune on a page is taken. Bars it is unsure of are listed for checking.
   Handwriting is not covered.
 - Reverse conversion supports
