@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -40,7 +41,7 @@ from app.db import Base, engine, get_db
 from app.jobs import end_if_stopped
 from app.library import ShareRequest, share, solfa_key_label
 from app.library import router as library_router
-from app.limits import upload_rate_limit
+from app.limits import look_rate_limit, upload_rate_limit
 from app.mfa import issue_login_code
 from app.mfa import router as mfa_router
 from app.models import (
@@ -449,6 +450,49 @@ def delete_project(project_id: str, user: User = Depends(current_user), db: Sess
     return None
 
 
+_CAN_BE_READ = {".xml", ".musicxml", ".mxl", ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp",
+                ".heic", ".heif", ".webp"}
+
+
+async def _sent_file(file: UploadFile) -> tuple[bytes, str]:
+    """The bytes and the bare name of a file sent by the browser."""
+    filename = (file.filename or "upload").replace("\\", "/").split("/")[-1]
+    if Path(filename).suffix.lower() not in _CAN_BE_READ:
+        raise HTTPException(415, "This kind of file can't be read. Use a PDF, a picture or MusicXML.")
+    data = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
+    if len(data) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"This file is too large. The limit is {settings.max_upload_mb} MB.")
+    return data, filename
+
+
+@app.post("/api/v1/sheets/notation")
+async def look_at_sheet(
+    file: UploadFile = File(...), user: User = Depends(current_user), _: None = Depends(look_rate_limit)
+) -> dict[str, str | None]:
+    """Whether a file shows staff notation, sol-fa or both, to choose it on the upload page.
+
+    Nothing is kept. ``null`` when it is not clear: the user says it then.
+    """
+    from solfa_omr.accept import ready_to_read
+    from solfa_omr.detect import detect_notation
+    from solfa_omr.source import SourceValidationError, validate_source
+
+    data, filename = await _sent_file(file)
+
+    def look() -> str | None:
+        ready, name = ready_to_read(data, filename)
+        kind = validate_source(ready, name).kind
+        return None if kind == "musicxml" else detect_notation(ready, is_pdf=kind == "pdf")
+
+    try:
+        return {"notation": await run_in_threadpool(look)}
+    except SourceValidationError as exc:
+        raise HTTPException(422, upload_message(str(exc))) from exc
+    except Exception:
+        logger.exception("the kind of sheet could not be told")
+        return {"notation": None}
+
+
 @app.post("/api/v1/projects/{project_id}/uploads", status_code=201)
 async def upload_file(
     project_id: str,
@@ -458,17 +502,12 @@ async def upload_file(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     project = owned_project(db, project_id, user)
-    filename = (file.filename or "upload").replace("\\", "/").split("/")[-1]
-    suffix = Path(filename).suffix.lower()
-    supported = {".xml", ".musicxml", ".mxl", ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
-    if suffix not in supported:
-        raise HTTPException(415, "This kind of file can't be read. Use a PDF, a picture or MusicXML.")
-    data = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
-    if len(data) > settings.max_upload_mb * 1024 * 1024:
-        raise HTTPException(413, f"This file is too large. The limit is {settings.max_upload_mb} MB.")
+    data, filename = await _sent_file(file)
     try:
+        from solfa_omr.accept import ready_to_read
         from solfa_omr.source import SourceValidationError, validate_source
 
+        data, filename = await run_in_threadpool(ready_to_read, data, filename)
         source_info = validate_source(
             data, filename, max_bytes=settings.max_upload_mb * 1024 * 1024
         )

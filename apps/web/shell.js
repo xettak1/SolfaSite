@@ -513,7 +513,7 @@ const CHECK_GROUPS = {
 };
 const checkGroup = (f) => (CHECK_GROUPS[f.category] ? f.category : "general");
 
-// The two kinds of sheet. Each has its own reader; nothing is guessed.
+// The kinds of sheet. Each has its own reader; the upload page suggests one and the user can change it.
 const SCORE_TYPES = {
   staff: { name: "Staff notation", icon: "music_note", detail: "Notes on five-line staves. PDF, scan or photo." },
   solfa: { name: "Tonic sol-fa", icon: "table_rows", detail: "Letters like d :r :m, for four voices. Typed PDF, or a clear scan or photo of print." },

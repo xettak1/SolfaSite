@@ -7,6 +7,7 @@ dependencies = [
     "music-engine",
     "pypdfium2>=4.30,<6",
     "pillow>=10,<13",
+    "pillow-heif>=1.8,<1.9",
     "numpy>=2,<3",
     "opencv-python-headless>=4.10,<6",
 ]

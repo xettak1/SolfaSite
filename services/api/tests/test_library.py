@@ -224,3 +224,30 @@ def test_bars_a_scan_was_unsure_of_are_named_by_place() -> None:
     assert [(note["bar"], note["category"], note["message"]) for note in notes] == [
         (2, "print", "This bar (alto): hard to read.")
     ]
+
+
+def test_a_sheet_is_looked_at_and_a_phone_photo_is_taken(client: TestClient) -> None:
+    from PIL import Image, ImageDraw
+
+    from app.limits import look_rate_limit
+
+    app.dependency_overrides[look_rate_limit] = lambda: None
+    page = Image.new("RGB", (1200, 1600), "white")
+    draw = ImageDraw.Draw(page)
+    for system in range(5):
+        for line in range(5):
+            draw.line([(100, 200 + 250 * system + 12 * line), (1100, 200 + 250 * system + 12 * line)], "black", 2)
+    out = io.BytesIO()
+    page.save(out, "WEBP", lossless=True)
+    sheet = {"file": ("photo.webp", out.getvalue(), "image/webp")}
+    url = "/api/v1/sheets/notation"
+    assert client.post(url, files=sheet).status_code == 401
+    headers = _headers(client, "phone@example.com")
+    assert client.post(url, files=sheet, headers=headers).json()["notation"] == "staff"
+    assert client.post(url, files={"file": ("a.docx", b"PK", "x/y")}, headers=headers).status_code == 415
+    assert client.post(url, files={"file": ("a.png", b"none", "image/png")}, headers=headers).status_code == 422
+
+    project = client.post("/api/v1/projects", json={"name": "Photo"}, headers=headers).json()["id"]
+    sent = client.post(f"/api/v1/projects/{project}/uploads", files=sheet, headers=headers)
+    assert sent.status_code == 201, sent.text
+    assert (sent.json()["filename"], sent.json()["content_type"]) == ("photo.jpg", "image/jpeg")

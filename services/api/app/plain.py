@@ -49,7 +49,7 @@ def job_message(code: str | None) -> str | None:
 def upload_message(reason: str) -> str:
     """Why a file was refused."""
     if "multi-frame" in reason or "page limit" in reason:
-        return "This file has too many pages. Upload up to 30 pages at a time, one picture per file."
+        return "This file has too many pages. Upload up to 30 pages at a time."
     if "pixel limit" in reason:
         return "The pages are too large to read. Save the file at a smaller size and try again."
     if "empty" in reason or "no pages" in reason:

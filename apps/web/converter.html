@@ -27,7 +27,7 @@
     <span class="text-ink" id="crumb">Upload</span>
   </nav>
   <h1 class="page-title" id="page-title">Upload a score</h1>
-  <p class="page-lead mb-7">Choose the file and say what kind of score it is. You get it back in staff notation and in tonic sol-fa.</p>
+  <p class="page-lead mb-7">Choose the file and check the kind of score we find in it. You get it back in staff notation and in tonic sol-fa.</p>
 
   <form id="upload-form" class="flex flex-col gap-5" novalidate>
     <!-- File -->
@@ -35,9 +35,9 @@
       <label for="file-input" id="dropzone" class="flex flex-col items-center justify-center text-center gap-2 rounded-xl border-2 border-dashed border-[#cfd5d5] px-6 py-10 cursor-pointer transition-colors hover:border-brand-400 hover:bg-[#fafbfb]">
         <span class="w-12 h-12 rounded-full bg-brand-50 text-brand-600 flex items-center justify-center"><span class="material-symbols-outlined">upload_file</span></span>
         <span class="text-[15px] font-medium">Drop a file here, or <span class="text-brand-600 underline underline-offset-2">browse</span></span>
-        <span class="text-[13px] text-muted">A PDF, a picture (PNG, JPG, TIFF, BMP) or a MusicXML file. Up to 25 MB.</span>
+        <span class="text-[13px] text-muted">A PDF, a photo or picture (JPG, PNG, HEIC, WebP, TIFF, BMP) or a MusicXML file. Up to 25 MB.</span>
       </label>
-      <input class="sr-only" id="file-input" type="file" accept=".xml,.musicxml,.mxl,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp"/>
+      <input class="sr-only" id="file-input" type="file" accept=".xml,.musicxml,.mxl,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.heic,.heif,.webp"/>
 
       <div id="file-chip" class="hidden flex items-center gap-3 rounded-xl border border-line bg-[#fafbfb] px-4 py-3">
         <span class="w-10 h-10 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center shrink-0"><span class="material-symbols-outlined" id="file-icon">description</span></span>
@@ -51,6 +51,7 @@
       <fieldset class="mt-5" id="type-box">
         <legend class="label">What kind of score is it?</legend>
         <div class="grid md:grid-cols-3 gap-3" id="type-group"></div>
+        <p class="hint hidden" id="type-found" role="status"></p>
         <p class="hint hidden" id="type-hint">Printed sol-fa can be read from a clear, straight picture. The notes and the words are both read; check them in the composer. Handwriting can't be read yet, but you can type it in with the picture beside you.</p>
       </fieldset>
 
@@ -125,7 +126,7 @@
   const fileInput = $("#file-input"), dropzone = $("#dropzone"), convertBtn = $("#convert-btn");
   const errorBox = $("#upload-error");
   const MAX_BYTES = 25 * 1024 * 1024;
-  const ALLOWED = [".xml", ".musicxml", ".mxl", ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"];
+  const ALLOWED = [".xml", ".musicxml", ".mxl", ".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".heic", ".heif", ".webp"];
 
   // Sol-fa style choices
   $("#profile-group").innerHTML = Object.entries(PROFILES).map(([id, p]) => `
@@ -138,13 +139,50 @@
   const scoreType = () => $('input[name="score_type"]:checked')?.value || "";
   // MusicXML already says what it holds; everything else is read by the reader chosen here.
   const isData = () => /\.(xml|musicxml|mxl)$/i.test(file?.name || "");
-  const isPicture = () => /\.(png|jpe?g|tiff?|bmp)$/i.test(file?.name || "");
+  const isPicture = () => /\.(png|jpe?g|tiff?|bmp|heic|heif|webp)$/i.test(file?.name || "");
   function refresh() {
     $("#type-box").classList.toggle("hidden", isData());
     $("#type-hint").classList.toggle("hidden", !(isPicture() && scoreType() === "solfa"));
     convertBtn.disabled = !file || !(isData() || scoreType());
   }
-  $("#type-group").addEventListener("change", () => { hideError(); refresh(); });
+  // What the user chooses stands, whatever the look at the sheet says later.
+  $("#type-group").addEventListener("change", () => { looked = null; $("#type-found").classList.add("hidden"); hideError(); refresh(); });
+
+  // Looks at the sheet and chooses the kind of score, unless the user does.
+  let looked = null;
+  async function look() {
+    const asked = looked = {}, note = $("#type-found");
+    $$('input[name="score_type"]').forEach((radio) => { radio.checked = false; });
+    const say = (text) => { note.textContent = text; note.classList.toggle("hidden", !text); };
+    if (isData()) { say(""); return; }
+    say("Looking at the sheet…");
+    let found = null;
+    try {
+      const body = new FormData(), small = isPicture() ? await smaller(file) : null;
+      if (small) body.append("file", small, "sheet.jpg"); else body.append("file", file);
+      if (looked !== asked) return;
+      found = (await request("/sheets/notation", { method: "POST", body })).notation;
+    } catch { /* the user chooses; what is wrong with the file is said when it is sent */ }
+    if (looked !== asked) return;  // another file, or the user was quicker
+    const radio = found && $(`input[name="score_type"][value="${found}"]`);
+    if (radio) radio.checked = true;
+    say(radio ? `This looks like ${{ staff: "staff notation", solfa: "tonic sol-fa", both: "staff and sol-fa together" }[found]}. Choose another if that is wrong.` : "We couldn't tell what this sheet shows. Choose it above.");
+    refresh();
+  }
+  // A photo is several megabytes and a look needs little of it. Null when the browser can't open it.
+  async function smaller(photo) {
+    try {
+      const image = await createImageBitmap(photo, { imageOrientation: "from-image" });
+      const share = Math.min(1, 2000 / Math.max(image.width, image.height)), canvas = document.createElement("canvas");
+      canvas.width = Math.round(image.width * share);
+      canvas.height = Math.round(image.height * share);
+      const paper = canvas.getContext("2d");
+      paper.fillStyle = "#fff";
+      paper.fillRect(0, 0, canvas.width, canvas.height);
+      paper.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.9));
+    } catch { return null; }
+  }
 
   if (projectId) {
     $("#title-box").classList.add("hidden");
@@ -171,6 +209,7 @@
   $("#profile-group").addEventListener("change", summary);
   summary();
 
+  let named = "";  // the title as filled in from the file
   function pick(chosen) {
     hideError();
     if (!chosen) return;
@@ -184,9 +223,10 @@
     $("#file-icon").textContent = kind === "Image" ? "image" : kind === "PDF" ? "picture_as_pdf" : "music_note";
     dropzone.classList.add("hidden");
     $("#file-chip").classList.remove("hidden");
-    if (!projectId && !$("#title-input").value.trim()) {
-      $("#title-input").value = chosen.name.replace(/\.[^.]+$/, "").replace(/\s*\((staff|tonic|sol-?fa)\)\s*$/i, "").replace(/[_-]+/g, " ").trim();
+    if (!projectId && ["", named].includes($("#title-input").value.trim())) {  // not over a title the user typed
+      $("#title-input").value = named = chosen.name.replace(/\.[^.]+$/, "").replace(/\s*\((staff|tonic|sol-?fa)\)\s*$/i, "").replace(/[_-]+/g, " ").trim();
     }
+    look();
     refresh();
   }
   fileInput.addEventListener("change", () => pick(fileInput.files[0]));

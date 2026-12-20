@@ -305,6 +305,11 @@ def find_music(grey: np.ndarray) -> Page:
     return page
 
 
+def bars_at_a_glance(grey: np.ndarray) -> int:
+    """About how many bars of sol-fa stand on a picture, from one look and no reading."""
+    return sum(len(system.bars) for system in _find(resized(grey, _WIDTHS[0])).systems)
+
+
 def resized(grey: np.ndarray, width: int) -> np.ndarray:
     scale = width / grey.shape[1]
     way = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
