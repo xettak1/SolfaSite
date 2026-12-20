@@ -154,3 +154,23 @@
 @media (max-width: 640px) { #editor.is-selecting #dock { display: none; } #select-text { flex-basis: 100%; margin: 0; text-align: center; } }
 #select-text { margin-right: 8px; font-weight: 500; }
 #bar-menu { max-height: calc(100vh - 16px); overflow-y: auto; }
+
+/* Versions: the list, and what differs between two */
+.vr-keep { display: flex; gap: 8px; margin-bottom: 10px; }
+.vr-keep .input { flex: 1; min-width: 0; }
+.vr-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.vr-what { flex: 1 1 220px; min-width: 0; }
+.vr-what b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.vr-what small, .vr-row > small { color: var(--muted); font-size: 12.5px; }
+.vr-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; font-size: 13px; }
+.vr-pick .select { width: auto; max-width: 190px; }
+#versions-dialog .modal-body { max-height: 70vh; overflow-y: auto; }
+.vr-row { padding: 10px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.vr-kind { margin: 0 8px; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--surface-2); color: var(--muted); }
+.vr-kind.is-added { background: #e3f4ea; color: #17613a; }
+.vr-kind.is-removed { background: #fbe9e7; color: #8a2217; }
+.vr-part { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 4px; }
+.vr-part i { flex: 0 0 130px; font-style: normal; color: var(--muted); }
+.vr-part :is(del, ins) { padding: 0 5px; border-radius: 4px; text-decoration: none; font: 500 13px "JetBrains Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
+.vr-part del { background: #fbe9e7; color: #8a2217; }
+.vr-part ins { background: #e3f4ea; color: #17613a; }

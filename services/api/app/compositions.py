@@ -200,13 +200,10 @@ def _unsure_bars(score: NormalizedScore, findings_json: str) -> list[dict[str, A
 _PICTURES = (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")
 
 
-@router.get("/{project_id}")
-def open_composition(
-    project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
-) -> dict[str, Any]:
-    project, composition = owned_composition(db, project_id, user)
+def opened(db: Session, project: Project, composition: Composition, user: User) -> dict[str, Any]:
+    """All that the composer shows of a song."""
     song = Song.model_validate_json(composition.song_json)
-    answer = {
+    return {
         "id": project.id, "title": project.name, "version": composition.version,
         "updated_at": composition.updated_at, "song": song.model_dump(),
         "shared_id": db.scalar(select(SharedScore.id).where(SharedScore.project_id == project.id)),
@@ -218,6 +215,14 @@ def open_composition(
         ],
         **_view(build_song(song, project.name), composition, user),
     }
+
+
+@router.get("/{project_id}")
+def open_composition(
+    project_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    project, composition = owned_composition(db, project_id, user)
+    answer = opened(db, project, composition, user)
     project.last_accessed_at = now_utc()
     db.commit()
     return answer

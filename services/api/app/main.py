@@ -72,6 +72,7 @@ from app.schemas import (
     SolfaToStaffRequest,
 )
 from app.storage import storage
+from app.versions import router as versions_router
 from music_engine.editing import ScoreEditBatch
 
 logging.basicConfig(level=logging.INFO)
@@ -197,6 +198,7 @@ async def internal_error(request: Request, exc: Exception) -> JSONResponse:
     return error_response(request, 500, "internal_error", "Something went wrong on our side. Please try again.")
 
 app.include_router(compositions_router)
+app.include_router(versions_router)
 app.include_router(library_router)
 app.include_router(passwords_router)
 app.include_router(mfa_router)

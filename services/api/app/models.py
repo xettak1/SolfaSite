@@ -88,6 +88,7 @@ class Project(Base):
     last_accessed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)
     owner: Mapped[User] = relationship(back_populates="projects")
     composition: Mapped[Composition | None] = relationship(cascade="all, delete-orphan")
+    song_versions: Mapped[list[CompositionVersion]] = relationship(cascade="all, delete-orphan")
     uploads: Mapped[list[Upload]] = relationship(cascade="all, delete-orphan")
     jobs: Mapped[list[Job]] = relationship(cascade="all, delete-orphan")
     revisions: Mapped[list[Revision]] = relationship(cascade="all, delete-orphan")
@@ -107,6 +108,23 @@ class Composition(Base):
     year: Mapped[str | None] = mapped_column(String(20), nullable=True)
     dedication: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class CompositionVersion(Base):
+    """A song as it was when its writer gave it a name ("Choir version"). It never changes."""
+
+    __tablename__ = "composition_versions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    title: Mapped[str] = mapped_column(String(200))
+    song_json: Mapped[str] = mapped_column(Text)
+    composer: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    subtitle: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    year: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    dedication: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_composition_version_name"),)
 
 
 class Upload(Base):

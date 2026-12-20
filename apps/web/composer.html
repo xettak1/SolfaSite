@@ -80,6 +80,7 @@
       <div class="set" role="group" aria-label="Voices with words of their own" title="A voice switched on here gets its own line of words; the others sing the main words">Own words <span class="seg" id="own-words"></span></div>
       <button class="btn btn-ghost btn-sm" id="add-verse" type="button"><span class="material-symbols-outlined icon-xs">add</span>Verse</button>
       <label class="set cursor-pointer"><input type="checkbox" id="hints-on" class="accent-[#1f5f64]"/>Chord hints</label>
+      <button class="btn btn-ghost btn-sm" id="versions-btn" type="button" aria-label="Versions" title="Keep the song under a name, compare it, go back to it"><span class="material-symbols-outlined icon-xs">history</span><span data-label>Versions</span></button>
     </div></div>
   </div>
 
@@ -135,6 +136,7 @@
 <script src="/harmony.js"></script>
 <script src="/transpose.js"></script>
 <script src="/bars.js"></script>
+<script src="/versions.js"></script>
 <!-- Composer, year, description, dedication: printed at the top of the sheets -->
 <dialog class="modal" id="credits-dialog">
   <form method="dialog">
@@ -167,6 +169,22 @@
     </div>
     <div class="modal-footer"><button class="btn btn-secondary" type="button" data-close>Cancel</button><button class="btn btn-primary" id="tr-ok" value="ok">Transpose</button></div>
   </form>
+</dialog>
+
+<!-- Named versions of the song: keep, compare, go back -->
+<dialog class="modal modal-wide" id="versions-dialog" aria-labelledby="vr-title">
+  <div class="modal-header"><h2 id="vr-title">Versions</h2><button class="btn btn-ghost btn-icon btn-sm" type="button" data-close aria-label="Close"><span class="material-symbols-outlined icon-sm">close</span></button></div>
+  <div class="modal-body">
+    <div id="vr-all">
+      <form class="vr-keep" id="vr-form"><input class="input" id="vr-name" data-letters maxlength="100" autocomplete="off" aria-label="Name for this version" placeholder="Name it, e.g. Choir version"/><button class="btn btn-primary" id="vr-keep">Keep this version</button></form>
+      <div id="vr-list"></div>
+    </div>
+    <div id="vr-compare" class="hidden">
+      <div class="vr-pick"><button class="btn btn-ghost btn-sm" type="button" id="vr-back"><span class="material-symbols-outlined icon-xs">arrow_back</span>All versions</button>
+        <label>From <select class="select select-sm" id="vr-old"></select></label><label>to <select class="select select-sm" id="vr-now"></select></label></div>
+      <div id="vr-diff" role="status"></div>
+    </div>
+  </div>
 </dialog>
 
 <script src="/composer.js"></script>

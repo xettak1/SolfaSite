@@ -1126,6 +1126,132 @@
       toast(`${moved} now ${now}.${far.map((r) => ` ${NAMES[r.voice]} goes ${strain(r, doh)}.`).join("")}`, far.length ? "warning" : "success");
     });
 
+    // --- Versions: the song kept under a name --------------------------------------------------
+    const vrDialog = $("#versions-dialog"), vrPath = `${path}/versions`, NOW = "now";
+    let vrItems = [];
+    closeOnBackdrop(vrDialog);
+    $("[data-close]", vrDialog).addEventListener("click", () => vrDialog.close());
+    const vrAt = (id) => `${vrPath}/${encodeURIComponent(id)}`;
+    const vrBusy = async (work) => { try { await work(); } catch (err) { toast(err.message, "error"); } };
+    // The server keeps the song as it was last saved, so what is on the page goes there first.
+    async function settled() {
+      await save();
+      if (dirty) throw new Error("The song isn't saved yet. Try again in a moment.");
+    }
+    async function listVersions() {
+      vrItems = (await request(vrPath)).items;
+      const button = (act, label, more = "") => `<button class="btn btn-secondary btn-sm" type="button" data-vr="${act}"${more}>${label}</button>`;
+      const icon = (act, name, label) => `<button class="btn btn-ghost btn-icon btn-sm" type="button" data-vr="${act}" title="${label}" aria-label="${label}"><span class="material-symbols-outlined icon-sm">${name}</span></button>`;
+      $("#vr-list").innerHTML = vrItems.map((v) => `<div class="vr-item" data-id="${esc(v.id)}"><div class="vr-what"><b>${esc(v.name)}</b><small>${fmtDate(v.created_at)}, ${fmtTime(v.created_at)} · ${countBars(v.bars)} · Doh ${keyName(v.doh)} · ${v.time}</small></div>
+        ${button("compare", "Compare")}${button("restore", "Go back to it")}${icon("rename", "edit", "Rename")}${icon("delete", "delete", "Delete")}</div>`).join("")
+        || `<p class="hint">No versions yet. Keep one before a big change, such as a new arrangement: you can compare with it and go back to it at any time.</p>`;
+    }
+    const showAll = (all) => { $("#vr-all").classList.toggle("hidden", !all); $("#vr-compare").classList.toggle("hidden", all); };
+    $("#versions-btn").addEventListener("click", () => vrBusy(async () => {
+      await listVersions();
+      showAll(true);
+      $("#vr-name").value = "";
+      vrDialog.showModal();
+      $("#vr-name").focus();
+    }));
+    $("#vr-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = $("#vr-name").value.trim();
+      if (!name) { toast("Give the version a name first", "error"); return; }
+      $("#vr-keep").disabled = true;
+      vrBusy(async () => {
+        await settled();
+        await postJson(vrPath, { name });
+        $("#vr-name").value = "";
+        await listVersions();
+      }).finally(() => { $("#vr-keep").disabled = false; });
+    });
+    $("#vr-list").addEventListener("click", (e) => {
+      const act = e.target.closest("[data-vr]")?.dataset.vr, row = e.target.closest("[data-id]"), item = vrItems.find((v) => v.id === row?.dataset.id);
+      if (!act || !item) return;
+      vrBusy(async () => {
+        if (act === "compare") await compare(item.id, NOW);
+        else if (act === "restore") await goBack(item);
+        else if (act === "rename") rename(row, item);
+        else if (await confirmDialog({ title: `Delete “${item.name}”?`, message: "This version is deleted for good. The song itself stays as it is.", confirmLabel: "Delete", danger: true })) {
+          await request(vrAt(item.id), { method: "DELETE" });
+          await listVersions();
+        }
+      });
+    });
+    // The name becomes a box to type in: Enter keeps it, Escape leaves it as it was.
+    function rename(row, item) {
+      const box = document.createElement("input");
+      Object.assign(box, { className: "input input-sm", value: item.name, maxLength: 100 });
+      box.setAttribute("aria-label", "New name");
+      $("b", row).replaceWith(box);
+      box.select();
+      let done = false;
+      const finish = (keepIt) => {
+        if (done) return;
+        done = true;
+        const name = box.value.trim();
+        vrBusy(async () => {
+          if (keepIt && name && name !== item.name) await request(vrAt(item.id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+        }).then(() => vrBusy(listVersions));
+      };
+      box.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        finish(e.key === "Enter");
+      });
+      box.addEventListener("blur", () => finish(true));
+    }
+    async function goBack(item) {
+      if (!await confirmDialog({ title: `Go back to “${item.name}”?`, message: "The song becomes what it was in this version. The song as it is now is kept as a version too, so you can return to it.", confirmLabel: "Go back to it" })) return;
+      await settled();
+      const before = JSON.stringify(song), got = await postJson(`${vrAt(item.id)}/restore`, { version });
+      undo.push(before);
+      redo.length = 0;
+      lastKey = null;
+      selected = null;
+      ({ song, title, version, score, problems } = got);
+      song.own_words = song.own_words || [];
+      credits = { composer: got.credits.composer, subtitle: got.credits.subtitle, year: got.credits.year, dedication: got.credits.dedication };
+      composerShown = got.credits.composer_shown ?? null;
+      $("#staff").innerHTML = got.staff_svg;
+      dropCopy();
+      vrDialog.close();
+      settings();
+      goTo(at.bar, at.voice, at.pulse);
+      showState("Saved");
+      carryOn();
+      toast(`The song is now “${item.name}”.${got.kept_as ? ` What it was is kept as “${got.kept_as}”.` : ""}`, "success");
+    }
+    // One version (or the song now) as {song, title, credits}.
+    const vrContent = (id) => (id === NOW ? { song, title, credits } : request(vrAt(id)));
+    async function compare(oldId, nowId) {
+      const choices = `<option value="${NOW}">The song now</option>${vrItems.map((v) => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("")}`;
+      for (const [id, value] of [["#vr-old", oldId], ["#vr-now", nowId]]) { $(id).innerHTML = choices; $(id).value = value; }
+      const [old, now] = await Promise.all([vrContent(oldId), vrContent(nowId)]);
+      const rows = Versions.bars(old.song, now.song), whole = Versions.whole(old, now), changed = rows.filter((row) => row.kind !== "same");
+      const nameIn = (side, n) => (side.song.pickup ? (n === 0 ? "Pickup" : `Bar ${n}`) : `Bar ${n + 1}`);
+      const sides = (a, b) => `<del>${esc(a) || "nothing"}</del><ins>${esc(b) || "nothing"}</ins>`;
+      const shown = (row) => {
+        const a = row.before === null ? {} : Versions.parts(old.song, row.before), b = row.after === null ? {} : Versions.parts(now.song, row.after);
+        const here = row.after === null ? nameIn(old, row.before) : nameIn(now, row.after);
+        if (row.kind !== "changed") {
+          const all = row.kind === "added" ? b : a, text = Object.entries(all).filter(([name, value]) => value && (name.endsWith("notes") || name.endsWith("words")));
+          return `<div class="vr-row"><b>${here}</b><span class="vr-kind is-${row.kind}">${row.kind === "added" ? "Added" : "Taken out"}</span>${text.map(([name, value]) => `<div class="vr-part"><i>${esc(name)}</i><${row.kind === "added" ? "ins" : "del"}>${esc(value)}</${row.kind === "added" ? "ins" : "del"}></div>`).join("")}</div>`;
+        }
+        const moved = row.before !== null && nameIn(old, row.before) !== here ? `<small>was ${nameIn(old, row.before).toLowerCase()}</small>` : "";
+        const told = (name, text) => (name === "key" ? keyName(text) : text);
+        return `<div class="vr-row"><b>${here}</b><span class="vr-kind">Changed</span>${moved}${row.what.filter((name) => name !== "length").map((name) => `<div class="vr-part"><i>${esc(name)}</i>${sides(told(name, a[name] || ""), told(name, b[name] || ""))}</div>`).join("")}</div>`;
+      };
+      $("#vr-diff").innerHTML = `<p class="hint">${changed.length || whole.length ? `${changed.length ? `${countBars(changed.length)} differ${changed.length === 1 ? "s" : ""}` : "Every bar is the same"}, ${countBars(rows.length - changed.length)} the same.` : "These two are the same."}</p>`
+        + (whole.length ? `<div class="vr-row"><b>The song</b>${whole.map(([name, a, b]) => `<div class="vr-part"><i>${name}</i>${sides(a, b)}</div>`).join("")}</div>` : "")
+        + changed.map(shown).join("");
+      showAll(false);
+    }
+    $("#vr-back").addEventListener("click", () => showAll(true));
+    for (const id of ["#vr-old", "#vr-now"]) $(id).addEventListener("change", () => vrBusy(() => compare($("#vr-old").value, $("#vr-now").value)));
+
     // --- Listening --------------------------------------------------------------------------------
     const quarters = (text) => { const [n, d] = String(text).split("/"); return Number(n) / Number(d || 1); };
     function fromBar(whole, first) {
