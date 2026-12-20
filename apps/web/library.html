@@ -14,11 +14,11 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml"/>
 </head>
 <body>
-<main class="max-w-[1100px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
+<main class="max-w-[1160px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
   <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
     <div>
-      <h1 class="text-[26px] font-semibold">Scores</h1>
-      <p class="text-muted mt-0.5"><span id="stat-total">0</span> <span id="stat-noun">scores</span> in your library</p>
+      <h1 class="page-title">Scores</h1>
+      <p class="page-lead"><span id="stat-total">0</span> <span id="stat-noun">scores</span> in your library</p>
     </div>
     <div class="flex flex-wrap gap-2">
       <a href="/composer.html" class="btn btn-secondary"><span class="material-symbols-outlined icon-sm">edit_note</span>Write a song</a>
@@ -46,6 +46,7 @@
       </div>
     </div>
 
+    <div class="score-row score-head-row hidden" id="score-heads" aria-hidden="true"><span>Title</span><span>Kind</span><span>Versions</span><span>Added</span><span></span></div>
     <ul id="score-list" class="divide-y divide-line" aria-live="polite">
       <li class="px-5 py-10 text-center text-muted">Loading your scores…</li>
     </ul>
@@ -144,15 +145,16 @@
     const status = song ? `<span class="badge badge-brand"><span class="material-symbols-outlined">edit_note</span>Written here</span>` : converted
       ? `<span class="badge badge-success"><span class="material-symbols-outlined">check_circle</span>Converted</span>`
       : `<span class="badge badge-warning"><span class="material-symbols-outlined">upload_file</span>Needs a file</span>`;
-    const versions = song ? "Song" : converted ? `${p.revision_count} version${p.revision_count === 1 ? "" : "s"}` : "No versions yet";
-    return `<li class="group relative flex items-center gap-4 px-4 sm:px-5 py-3.5 hover:bg-[#fafbfb] transition-colors">
-      <div class="w-10 h-10 rounded-lg ${converted ? "bg-brand-50 text-brand-600" : "bg-[#f2f4f4] text-[#8a9493]"} flex items-center justify-center shrink-0"><span class="material-symbols-outlined">music_note</span></div>
-      <div class="min-w-0 flex-1">
-        <a href="${href}" class="font-medium text-[15px] text-ink truncate block after:absolute after:inset-0 focus:outline-none" title="${esc(p.name)}">${esc(p.name)}</a>
-        <div class="text-[13px] text-muted mt-0.5 flex flex-wrap gap-x-2"><span>Added ${esc(fmtDate(p.created_at))}</span><span aria-hidden="true">·</span><span>${versions}</span></div>
+    const kind = song ? "Written here" : converted ? "Converted" : "Needs a file";
+    return `<li class="score-row">
+      <div class="min-w-0">
+        <a href="${href}" class="score-open font-semibold text-[15px] text-ink truncate block after:absolute after:inset-0 focus:outline-none" title="${esc(p.name)}">${esc(p.name)}</a>
+        <div class="text-[13px] text-muted mt-0.5 min-[861px]:hidden">${kind} · ${esc(fmtDate(p.created_at))}</div>
       </div>
-      <div class="hidden sm:block">${status}</div>
-      <div class="relative z-10 flex items-center gap-1">
+      <div class="score-cell">${status}</div>
+      <div class="score-cell">${song || !converted ? "–" : p.revision_count}</div>
+      <div class="score-cell">${esc(fmtDate(p.created_at))}</div>
+      <div class="relative z-10 flex items-center justify-end gap-1">
         <a href="${href}" class="btn btn-secondary btn-sm">${converted ? "Open" : "Add file"}</a>
         <button class="btn btn-ghost btn-icon btn-sm delete-btn" data-id="${esc(p.id)}" data-name="${esc(p.name)}" type="button" aria-label="Delete ${esc(p.name)}" title="Delete"><span class="material-symbols-outlined icon-sm">delete</span></button>
       </div>
@@ -185,7 +187,7 @@
     $("#empty-text").textContent = searching
       ? `Nothing in your library matches "${state.query}".`
       : "Upload a score in staff notation or tonic sol-fa. You'll get both back, ready to check and print.";
-    list.classList.toggle("hidden", empty);
+    list.classList.toggle("hidden", empty); $("#score-heads").classList.toggle("hidden", empty);
     const paged = !empty && (state.offset > 0 || hasNext);
     $("#pagination-bar").classList.toggle("hidden", !paged);
     $("#page-label").textContent = `${state.offset + 1}–${state.offset + items.length} of ${result.total}`;

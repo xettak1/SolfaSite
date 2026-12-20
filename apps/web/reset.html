@@ -23,15 +23,18 @@
 <main class="min-h-screen flex items-center justify-center p-6 bg-white">
   <div class="w-full max-w-[380px]">
     <a class="flex items-center gap-2.5 mb-10" href="/index.html">
-      <span class="w-9 h-9 rounded-lg bg-brand-600 text-white flex items-center justify-center font-mono text-[14px] font-bold">d·r</span>
-      <span class="font-semibold text-[17px]">SolfaSite</span></a>
-    <h1 class="text-[24px] font-semibold">Choose a new password</h1>
+      <span class="brand-mark is-dark">d·r</span>
+      <span class="brand-name">SolfaSite</span></a>
+    <h1 class="page-title !text-[26px]">Choose a new password</h1>
     <p class="text-muted mt-1 mb-6" id="lead">You will be signed out everywhere, then sign in with the new one.</p>
     <form class="flex flex-col gap-4" id="reset-form" novalidate>
       <div><label class="label" for="password">New password</label>
-        <div class="relative"><input class="input pr-16" id="password" type="password" autocomplete="new-password" maxlength="256"/>
-          <button class="btn btn-ghost btn-sm absolute right-1 top-1/2 -translate-y-1/2" id="show" type="button" aria-label="Show password">Show</button></div>
+        <div class="with-eye"><input class="input" id="password" type="password" autocomplete="new-password" maxlength="256"/>
+          <button type="button" class="eye" data-eye="password" aria-label="Show password" aria-pressed="false" title="Show password"><span class="material-symbols-outlined">visibility</span></button></div>
         <p class="hint">At least 12 characters. A few words in a row are easy to remember.</p></div>
+      <div><label class="label" for="confirm">Confirm new password</label>
+        <div class="with-eye"><input class="input" id="confirm" type="password" autocomplete="new-password" maxlength="256"/>
+          <button type="button" class="eye" data-eye="confirm" aria-label="Show password" aria-pressed="false" title="Show password"><span class="material-symbols-outlined">visibility</span></button></div></div>
       <button class="btn btn-primary btn-lg w-full" id="save" type="submit">Save password</button>
     </form>
     <div class="notice notice-danger mt-4 hidden" id="problem" role="alert"><span class="material-symbols-outlined">error</span><span></span></div>
@@ -47,18 +50,16 @@
     if (dead) { $("#reset-form").classList.add("hidden"); $("#lead").classList.add("hidden"); $("#again").classList.remove("hidden"); }
   };
   if (!resetToken) return problem("This link is not complete. Open it from the email again, or ask for a new one.", true);
-  const password = $("#password");
+  const password = $("#password"), confirm = $("#confirm");
   password.focus();
-  $("#show").addEventListener("click", (e) => {
-    const show = password.type === "password";
-    password.type = show ? "text" : "password";
-    e.currentTarget.textContent = show ? "Hide" : "Show";
-    e.currentTarget.setAttribute("aria-label", show ? "Hide password" : "Show password");
-  });
   $("#reset-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     $("#problem").classList.add("hidden");
     if (password.value.length < 12) return problem("The password must be at least 12 characters.");
+    if (confirm.value !== password.value) {
+      confirm.focus();
+      return problem(confirm.value ? "The two passwords are not the same." : "Type the password again to confirm it.");
+    }
     $("#save").disabled = true;
     try {
       await postJson("/auth/reset", { token: resetToken, password: password.value });

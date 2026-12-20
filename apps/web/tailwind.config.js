@@ -9,9 +9,9 @@ tailwind.config = {
           500: "#2f777c", 600: "#1f5f64", 700: "#184c50", 800: "#133d40", 900: "#0e2f32",
         },
         ink: "#15201f",
-        muted: "#5b6766",
-        line: "#e2e6e6",
-        canvas: "#f6f7f7",
+        muted: "#566362",
+        line: "#dde4e4",
+        canvas: "#f2f5f5",
       },
       fontFamily: {
         sans: ["Inter", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],

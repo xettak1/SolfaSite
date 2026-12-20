@@ -198,20 +198,19 @@ const NAV_ITEMS = [
 function buildShell(activeId) {
   const user = sessionStorage.getItem("solfasite-user") || "";
   const initial = esc((user[0] || "?").toUpperCase());
-  const nav = NAV_ITEMS.map((n) => `<a href="${n.href}" class="${n.id === "settings" ? "hidden sm:inline-flex" : "inline-flex"} px-2 sm:px-3 h-9 items-center rounded-lg text-[14px] font-medium transition-colors ${
-    n.id === activeId ? "text-ink bg-[#eef1f1]" : "text-muted hover:text-ink hover:bg-[#f2f4f4]"}"${n.id === activeId ? ' aria-current="page"' : ""}>${n.label}</a>`).join("");
+  const nav = NAV_ITEMS.map((n) => `<a href="${n.href}" class="topbar-link${n.id === "settings" ? " max-sm:hidden" : ""}"${n.id === activeId ? ' aria-current="page"' : ""}>${n.label}</a>`).join("");
   const header = `
-<header class="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-line">
-  <div class="max-w-[1400px] mx-auto h-14 px-3 sm:px-6 flex items-center gap-1.5 sm:gap-4">
+<header class="topbar">
+  <div class="max-w-[1400px] mx-auto h-14 px-3 sm:px-6 flex items-center gap-1.5 sm:gap-6">
     <a href="/library.html" class="flex items-center gap-2.5 shrink-0" aria-label="SolfaSite home">
-      <span class="w-8 h-8 rounded-lg bg-brand-600 text-white flex items-center justify-center font-mono text-[13px] font-bold tracking-tight">d·r</span>
-      <span class="font-semibold text-[15px] text-ink hidden sm:inline">SolfaSite</span>
+      <span class="brand-mark">d·r</span>
+      <span class="brand-name hidden sm:inline">SolfaSite</span>
     </a>
-    <nav class="flex items-center sm:gap-1" aria-label="Main">${nav}</nav>
+    <nav class="topbar-nav" aria-label="Main">${nav}</nav>
     <div class="ml-auto flex items-center gap-2">
       <a href="/converter.html" class="btn btn-primary btn-sm"><span class="material-symbols-outlined icon-xs">add</span><span class="hidden sm:inline">New score</span></a>
       <div class="relative">
-        <button type="button" id="user-menu-btn" class="w-9 h-9 rounded-full bg-brand-50 text-brand-700 font-semibold text-[13px] flex items-center justify-center hover:bg-brand-100 transition-colors" aria-haspopup="menu" aria-expanded="false" aria-label="Account">${initial}</button>
+        <button type="button" id="user-menu-btn" class="avatar" aria-haspopup="menu" aria-expanded="false" aria-label="Account">${initial}</button>
         <div id="user-menu" class="menu hidden right-0 mt-2" role="menu">
           <div class="px-2.5 py-2"><div class="text-[12px] text-muted">Signed in as</div><div class="text-[13.5px] font-medium truncate max-w-[220px]">${esc(user) || "—"}</div></div>
           <div class="menu-sep"></div>
@@ -255,6 +254,18 @@ function bindMenu(button, menu) {
   document.addEventListener("click", (e) => { if (!menu.contains(e.target)) close(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 }
+
+// The eye in a password box shows or hides what is typed there.
+document.addEventListener("click", (e) => {
+  const eye = e.target.closest?.("[data-eye]");
+  if (!eye) return;
+  const box = $(`#${eye.dataset.eye}`), show = box.type === "password", name = show ? "Hide password" : "Show password";
+  box.type = show ? "text" : "password";
+  eye.firstElementChild.textContent = show ? "visibility_off" : "visibility";
+  eye.setAttribute("aria-pressed", String(show));
+  eye.setAttribute("aria-label", name);
+  eye.title = name;
+});
 
 // --- Toasts and dialogs -------------------------------------------------------
 function toast(message, kind = "info") {

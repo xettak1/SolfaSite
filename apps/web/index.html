@@ -16,20 +16,20 @@
 <body>
 <main class="min-h-screen grid lg:grid-cols-[1fr_minmax(440px,520px)]">
   <!-- Brand panel -->
-  <section class="hidden lg:flex flex-col justify-between bg-brand-800 text-white p-12 relative overflow-hidden">
+  <section class="hidden lg:flex flex-col justify-between bg-brand-900 text-white p-12 xl:p-16 relative overflow-hidden">
     <div class="flex items-center gap-2.5">
-      <span class="w-9 h-9 rounded-lg bg-white text-brand-800 flex items-center justify-center font-mono text-[14px] font-bold">d·r</span>
-      <span class="font-semibold text-[17px]">SolfaSite</span>
+      <span class="brand-mark">d·r</span>
+      <span class="brand-name">SolfaSite</span>
     </div>
     <div class="max-w-lg">
-      <h1 class="text-[34px] leading-[1.15] font-semibold">Turn printed scores into tonic sol-fa, and sol-fa back into staff notation.</h1>
+      <h1 class="text-[38px] leading-[1.12] font-bold tracking-[-.025em] [text-wrap:balance]">Turn printed scores into tonic sol-fa, and sol-fa back into staff notation.</h1>
       <p class="mt-4 text-[15px] text-brand-100/90 leading-relaxed">Upload a MusicXML file, a staff PDF or a printed sol-fa sheet. SolfaSite reads it, writes it out in the other notation, and flags anything a musician should check.</p>
-      <div class="mt-10 rounded-xl bg-white/[.07] border border-white/10 p-5 font-mono text-[14px] leading-7 text-brand-50">
-        <div class="text-[12px] font-sans text-brand-200 mb-2">Doh is F · 3/4</div>
-        <div><span class="text-brand-200 mr-3">S</span>| d   :m   :s   | l   :-   .s  :f   |</div>
-        <div><span class="text-brand-200 mr-3">A</span>| s₁  :d   :m   | f   :-   .m  :r   |</div>
-        <div><span class="text-brand-200 mr-3">T</span>| m   :s   :d¹  | d¹  :-   .d¹ :l   |</div>
-        <div><span class="text-brand-200 mr-3">B</span>| d   :d   :d   | f₁  :-   .f₁ :f₁  |</div>
+      <div class="mt-10 rounded-[4px] bg-white text-[#111] p-6 shadow-2xl" aria-hidden="true">
+        <div class="flex justify-between text-[13px] font-semibold mb-3"><span>Doh = F</span><span class="text-muted">3/4</span></div>
+        <div class="grid grid-cols-[auto_repeat(3,1fr)] border-[1.5px] border-[#222] font-mono text-[14px]">
+          <div class="flex flex-col gap-1.5 px-3 py-3 font-sans text-[12px] leading-[21px] font-semibold text-muted"><span>S</span><span>A</span><span>T</span><span>B</span></div>
+          <div class="flex flex-col gap-1.5 px-3 py-3 border-l border-[#b9c4c4]"><span class="whitespace-pre">d  :m  :s </span><span class="whitespace-pre">s₁ :d  :m </span><span class="whitespace-pre">m  :s  :d¹</span><span class="whitespace-pre">d  :d  :d </span></div><div class="flex flex-col gap-1.5 px-3 py-3 border-l border-[#b9c4c4]"><span class="whitespace-pre">l  :- .s  :f </span><span class="whitespace-pre">f  :- .m  :r </span><span class="whitespace-pre">d¹ :- .d¹ :l </span><span class="whitespace-pre">f₁ :- .f₁ :f₁</span></div><div class="flex flex-col gap-1.5 px-3 py-3 border-l border-[#b9c4c4]"><span class="whitespace-pre">m  :-  :- </span><span class="whitespace-pre">d  :-  :- </span><span class="whitespace-pre">s  :-  :- </span><span class="whitespace-pre">d₁ :-  :- </span></div>
+        </div>
       </div>
     </div>
     <ul class="flex flex-wrap gap-x-8 gap-y-2 text-[13.5px] text-brand-100/90">
@@ -43,10 +43,10 @@
   <section class="flex items-center justify-center p-6 sm:p-10 bg-white">
     <div class="w-full max-w-[380px]">
       <div class="lg:hidden flex items-center gap-2.5 mb-10">
-        <span class="w-9 h-9 rounded-lg bg-brand-600 text-white flex items-center justify-center font-mono text-[14px] font-bold">d·r</span>
-        <span class="font-semibold text-[17px]">SolfaSite</span>
+        <span class="brand-mark is-dark">d·r</span>
+        <span class="brand-name">SolfaSite</span>
       </div>
-      <h2 class="text-[24px] font-semibold" id="form-title">Welcome back</h2>
+      <h2 class="page-title !text-[26px]" id="form-title">Welcome back</h2>
       <p class="text-muted mt-1 mb-6" id="form-subtitle">Sign in to open your scores.</p>
 
       <div class="seg w-full mb-6" role="tablist" id="mode-tabs">
@@ -64,11 +64,18 @@
         <div id="password-box">
           <div class="flex items-baseline justify-between"><label class="label" for="password">Password</label>
             <button class="text-[13px] text-brand-600 hover:underline" id="forgot-link" type="button">Forgot password?</button></div>
-          <div class="relative">
-            <input class="input pr-16" id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required/>
-            <button type="button" class="btn btn-ghost btn-sm absolute right-1 top-1/2 -translate-y-1/2" id="toggle-password" aria-label="Show password">Show</button>
+          <div class="with-eye">
+            <input class="input" id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required/>
+            <button type="button" class="eye" data-eye="password" aria-label="Show password" aria-pressed="false" title="Show password"><span class="material-symbols-outlined">visibility</span></button>
           </div>
           <p class="hint hidden" id="password-hint">At least 12 characters.</p>
+        </div>
+        <div id="confirm-box" class="hidden">
+          <label class="label" for="confirm">Confirm password</label>
+          <div class="with-eye">
+            <input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password" maxlength="256"/>
+            <button type="button" class="eye" data-eye="confirm" aria-label="Show password" aria-pressed="false" title="Show password"><span class="material-symbols-outlined">visibility</span></button>
+          </div>
         </div>
         <div id="mfa-code-box" class="hidden">
           <label class="label" for="mfa-code">Email verification code</label>
@@ -92,7 +99,7 @@
   if (query.get("idle")) $("#session-alert span:last-child").textContent = "You were signed out because the page was not in use. Sign in to carry on where you left off.";
   if (query.get("idle") || query.get("expired")) $("#session-alert").classList.remove("hidden");
   const form = $("#auth-form"), submit = $("#auth-submit"), errorBox = $("#auth-error");
-  const password = $("#password"), mfaCode = $("#mfa-code");
+  const password = $("#password"), confirm = $("#confirm"), mfaCode = $("#mfa-code");
   let mode = "signin";
   let mfaChallenge = null;
 
@@ -108,6 +115,8 @@
     $("#back-link").classList.toggle("hidden", !forgot && !mfa);
     $("#forgot-sent").classList.add("hidden");
     $("#password-box").classList.toggle("hidden", forgot || mfa);
+    $("#confirm-box").classList.toggle("hidden", !register);
+    if (!register) confirm.value = "";
     $("#email-box").classList.toggle("hidden", mfa);
     $("#mfa-code-box").classList.toggle("hidden", !mfa);
     $("#form-title").textContent = mfa ? "Check your email" : forgot ? "Reset your password" : signin ? "Welcome back" : "Create your account";
@@ -129,13 +138,6 @@
     $("#session-alert").innerHTML = '<span class="material-symbols-outlined">check_circle</span><span>Your password is changed. Sign in with the new one.</span>';
   }
 
-  $("#toggle-password").addEventListener("click", (e) => {
-    const show = password.type === "password";
-    password.type = show ? "text" : "password";
-    e.currentTarget.textContent = show ? "Hide" : "Show";
-    e.currentTarget.setAttribute("aria-label", show ? "Hide password" : "Show password");
-  });
-
   function showError(message) { errorBox.querySelector("span:last-child").textContent = message; errorBox.classList.remove("hidden"); }
 
   form.addEventListener("submit", async (e) => {
@@ -144,6 +146,10 @@
     const email = $("#email").value.trim();
     if (mode !== "mfa" && (!email || !$("#email").checkValidity())) return showError("Enter a valid email address.");
     if (mode !== "forgot" && mode !== "mfa" && password.value.length < 12) return showError("The password must be at least 12 characters.");
+    if (mode === "register" && confirm.value !== password.value) {
+      confirm.focus();
+      return showError(confirm.value ? "The two passwords are not the same." : "Type the password again to confirm it.");
+    }
     if (mode === "mfa" && !/^\d{6}$/.test(mfaCode.value)) return showError("Enter the 6-digit code from your email.");
     submit.disabled = true;
     const label = submit.textContent;

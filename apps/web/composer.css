@@ -1,6 +1,6 @@
 /* The composer: a grid of sol-fa cells above a docked staff. */
 .title-input { font: 600 18px Inter, system-ui, sans-serif; color: var(--ink); background: transparent; border: 1px solid transparent;
-  border-radius: 8px; padding: 4px 8px; margin-left: -8px; min-width: 0; width: min(360px, 100%); }
+  border-radius: 8px; padding: 4px 8px; margin-left: -8px; min-width: 0; flex: 1 1 200px; max-width: 360px; }
 .title-input:hover { border-color: var(--line-strong); }
 .title-input:focus { outline: none; border-color: var(--brand); background: #fff; }
 .set { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
@@ -13,7 +13,7 @@
 .gutter + .cbar { border-left-width: 1px; }
 .cbar.repeat-start { border-left: 5px double #222; }
 .cbar.repeat-end { border-right: 5px double #222; }
-.cbar.is-active { background: #f7fafa; }
+.cbar.is-active { background: #f4f9f9; }
 .cbar.is-playing { background: #fff4d6; }
 .cbar-head { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
 .bar-no { font: 500 12px Inter, sans-serif; color: var(--muted); background: none; border: 0; border-radius: 5px; padding: 1px 6px; margin-left: -4px; cursor: pointer; }
@@ -87,7 +87,7 @@
   #problem:empty { display: none; }
   /* Settings fold away behind a button; the music gets the room. */
   #settings-toggle { display: inline-flex; }
-  #editor:not(.show-settings) :is(#song-settings, #listen, #play-here) { display: none; }
+  #editor:not(.show-settings) :is(.toolstrip, #listen, #play-here) { display: none; }
   #settings-toggle[aria-expanded="true"] { background: var(--brand-soft); border-color: var(--brand); }
   #song-actions { gap: 6px; margin-left: 0; }
   #share-btn [data-label] { display: none; }

@@ -18,8 +18,8 @@
 
 <!-- Start a song -->
 <main id="start" class="hidden max-w-[620px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
-  <h1 class="text-[26px] font-semibold">Write a song</h1>
-  <p class="text-muted mt-1">Type it in tonic sol-fa. The staff notation is written for you as you go.</p>
+  <h1 class="page-title">Write a song</h1>
+  <p class="page-lead">Type it in tonic sol-fa. The staff notation is written for you as you go.</p>
   <form id="start-form" class="card mt-6">
     <div class="card-body grid gap-4">
       <div><label class="label" for="new-title">Title</label>
@@ -70,7 +70,7 @@
         </div>
       </div>
     </div>
-    <div class="max-w-[1400px] mx-auto px-4 sm:px-6 pb-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]" id="song-settings">
+    <div class="toolstrip"><div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]" id="song-settings">
       <label class="set">Doh <select class="select select-sm" id="doh"></select></label>
       <label class="set">Time <select class="select select-sm" id="time"></select></label>
       <label class="set">Pulses before bar 1 <select class="select select-sm" id="pickup"></select></label>
@@ -79,7 +79,7 @@
       <div class="set" role="group" aria-label="Voices with words of their own" title="A voice switched on here gets its own line of words; the others sing the main words">Own words <span class="seg" id="own-words"></span></div>
       <button class="btn btn-ghost btn-sm" id="add-verse" type="button"><span class="material-symbols-outlined icon-xs">add</span>Verse</button>
       <label class="set cursor-pointer"><input type="checkbox" id="hints-on" class="accent-[#1f5f64]"/>Chord hints</label>
-    </div>
+    </div></div>
   </div>
 
   <main class="max-w-[1400px] mx-auto px-4 sm:px-6 py-5" id="grid-area">

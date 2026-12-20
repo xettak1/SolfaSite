@@ -20,14 +20,14 @@
   </style>
 </head>
 <body>
-<main class="max-w-[720px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
+<main class="max-w-[860px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
   <nav class="text-[13px] text-muted mb-4 flex items-center gap-1.5" aria-label="Breadcrumb">
     <a href="/library.html" class="hover:text-ink">Scores</a>
     <span class="material-symbols-outlined icon-xs">chevron_right</span>
     <span class="text-ink" id="crumb">Upload</span>
   </nav>
-  <h1 class="text-[26px] font-semibold" id="page-title">Upload a score</h1>
-  <p class="text-muted mt-1 mb-7">Choose the file and say what kind of score it is. You get it back in staff notation and in tonic sol-fa.</p>
+  <h1 class="page-title" id="page-title">Upload a score</h1>
+  <p class="page-lead mb-7">Choose the file and say what kind of score it is. You get it back in staff notation and in tonic sol-fa.</p>
 
   <form id="upload-form" class="flex flex-col gap-5" novalidate>
     <!-- File -->
@@ -50,7 +50,7 @@
 
       <fieldset class="mt-5" id="type-box">
         <legend class="label">What kind of score is it?</legend>
-        <div class="grid sm:grid-cols-2 gap-3" id="type-group"></div>
+        <div class="grid md:grid-cols-3 gap-3" id="type-group"></div>
         <p class="hint hidden" id="type-hint">Printed sol-fa can be read from a clear, straight picture. The notes are read, not the words. Handwriting can't be read yet, but you can type it in with the picture beside you.</p>
       </fieldset>
 
