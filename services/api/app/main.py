@@ -88,8 +88,14 @@ async def lifespan(_: FastAPI) -> Any:
     yield
 
 
-app = FastAPI(title="SolfaSite API", version="1.0.0", lifespan=lifespan)
-if os.getenv("APP_ENV", "development") == "production" and len(settings.secret_key) < 32:
+_PRODUCTION = os.getenv("APP_ENV", "development") == "production"
+# The API's own pages (/docs, /redoc) map every route for anyone; they stay on the developer's computer.
+app = FastAPI(
+    title="SolfaSite API", version="1.0.0", lifespan=lifespan,
+    docs_url=None if _PRODUCTION else "/docs", redoc_url=None if _PRODUCTION else "/redoc",
+    openapi_url=None if _PRODUCTION else "/openapi.json",
+)
+if _PRODUCTION and len(settings.secret_key) < 32:
     raise RuntimeError("SECRET_KEY must contain at least 32 characters in production")
 app.add_middleware(
     CORSMiddleware,
@@ -100,6 +106,33 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
+
+
+# Sent with every answer. The pages load only from here, from Google's fonts and from the Tailwind
+# script; their own scripts are inline, so 'unsafe-inline' stays until they move into files.
+_CONTENT = "; ".join((
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data: blob:",  # the sheet beside the composer is shown from a blob
+    "media-src 'self' blob:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",  # no other site may show these pages inside its own
+))
+SECURITY_HEADERS = {
+    "Content-Security-Policy": _CONTENT,
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    # Browsers heed it only over HTTPS: a year of HTTPS only, for the site and its www.
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
 
 
 @app.middleware("http")
@@ -127,6 +160,8 @@ async def request_id_middleware(request: Request, call_next: Any) -> Response:
         except (json.JSONDecodeError, UnicodeDecodeError):
             pass
     response.headers["X-Request-ID"] = request_id
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
     logger.info(
         "request_id=%s method=%s path=%s status=%d duration_ms=%d",
         request_id,

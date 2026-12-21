@@ -923,3 +923,12 @@ def test_idle_sessions_are_cleaned_up_on_schedule(client: TestClient) -> None:
     with SessionLocal() as db:
         assert db.query(UserSession).count() == 1
     assert client.get("/api/v1/projects", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+
+
+def test_every_answer_carries_the_security_headers(client: TestClient) -> None:
+    for path in ("/", "/composer.html", "/ui.css", "/health", "/api/v1/projects", "/no-such-page"):
+        headers = client.get(path).headers
+        assert headers["x-frame-options"] == "DENY" and headers["x-content-type-options"] == "nosniff"
+        assert headers["strict-transport-security"].startswith("max-age=31536000")
+        policy = headers["content-security-policy"]
+        assert "frame-ancestors 'none'" in policy and "object-src 'none'" in policy and "default-src 'self'" in policy
